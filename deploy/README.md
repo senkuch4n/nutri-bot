@@ -142,6 +142,91 @@ el `pg_dump` del deploy): `DROP TABLE "GoogleCalendarOAuthState"; DROP TABLE "Go
 **Después, en otra publicación:** 028b-2 (contracción): borra las columnas viejas de `Professional`, el traslado
 y `GOOGLE_CALENDAR_OWNER_EMAIL`, y `migrate` vuelve al comando de una línea.
 
+## IA por consultorio (HU-028c)
+
+La migración `ai_usage_per_tenant` agrega `BotAiQuestion.tenantId` (backfill desde el paciente, `NOT NULL`, FK
+compuesta con `Patient(id, tenantId)`) y crea `TenantAiSettings` (topes del bot por consultorio, vacía) y
+`PanelAiUsage` (consumo de la IA del panel). No borra ni cambia filas salvo el backfill. Orden real
+(`deploy.sh`): `pg_dump` → `build web bot` → `docker compose run --rm migrate` (**con web y bot viejos
+corriendo**) → `up -d`.
+
+**Antes de mergear a `main`**, en producción y solo lectura:
+- `SELECT count(*) FROM "BotAiQuestion" q JOIN "Patient" p ON p.id = q."patientId" WHERE p."tenantId" IS NULL;` → 0
+  (si no, el `migrate` corta a propósito y siguen los contenedores viejos. Prisma muestra
+  `current transaction is aborted`; el motivo `HU-028c: …` queda en el log de Postgres:
+  `docker compose logs db --since 10m | grep HU-028c`).
+- `SELECT p."tenantId", count(*) FROM "BotAiQuestion" q JOIN "Patient" p ON p.id = q."patientId" GROUP BY 1;` →
+  solo `legacy-tenant` (anotar el número).
+- `grep -E '^BOT_AI_DAILY_(PER_PATIENT|GLOBAL)=' deploy/.env` → anotar los valores: siguen siendo los topes de
+  Daiana (no hace falta crear fila en `TenantAiSettings`).
+
+**Ventana entre `migrate` y `up -d` (segundos):** el bot viejo inserta `BotAiQuestion` sin `tenantId` → el insert
+falla (`NOT NULL`) y esa pregunta responde `AI_ERROR` (el paciente puede repetirla). Conteos, panel y el resto del
+bot no se afectan. Deployar fuera del horario de consultas.
+
+**Después del deploy:**
+- `SELECT "tenantId", count(*) FROM "BotAiQuestion" GROUP BY 1;` = el número anotado, todo `legacy-tenant`.
+- Una pregunta por WhatsApp (opción 5) responde igual que antes y su fila tiene `tenantId = 'legacy-tenant'`.
+- Usar el asistente y `SELECT feature, outcome, "inputTokens" > 0 FROM "PanelAiUsage" ORDER BY "usedAt" DESC LIMIT 3;`
+  → `ASSISTANT | OK | t`, `tenantId = 'legacy-tenant'`.
+- `docker compose run --rm migrate npx --no-install tsx packages/db/scripts/ai-limits.ts show --tenant legacy-tenant`
+  → nulls (= defaults del `.env`).
+
+**Topes por consultorio (D10a):** `ai-limits` (dry-run por defecto, `--apply` escribe):
+`docker compose run --rm migrate npx --no-install tsx packages/db/scripts/ai-limits.ts set --tenant <id> --per-tenant <n|default> [--per-patient <n|default>] --apply`.
+`BOT_AI_DAILY_GLOBAL` pasa a ser el default del tope diario **por consultorio** (con un solo consultorio, mismo
+efecto). Sin variables nuevas.
+
+**Rollback:** código y base juntos con el `pg_dump` del deploy. Volver **solo el código** con la base migrada
+rompe el registro de preguntas del bot viejo (`NOT NULL`): si hiciera falta, a mano
+`ALTER TABLE "BotAiQuestion" ALTER COLUMN "tenantId" DROP NOT NULL;` (las tablas nuevas no molestan al código viejo).
+Si el `migrate` cortó por el fail closed, Prisma deja la migración marcada como fallida: después de resolver los
+datos, `prisma migrate resolve --rolled-back <carpeta>` antes de volver a deployar.
+En producción, desde `/opt/nutribot/deploy`:
+`docker compose run --rm migrate npx --no-install prisma migrate resolve --rolled-back 20261127190208_ai_usage_per_tenant --schema packages/db/prisma/schema.prisma`.
+
+## Suscripción de Arzium con Mercado Pago (HU-029b)
+
+La migración `tenant_subscriptions` es **aditiva**: crea `SubscriptionPlan`, `SubscriptionPlanOffer`,
+`TenantSubscription` y `SubscriptionEvent` (seis enums nuevos, índices parciales y CHECK) y siembra el plan
+mensual por defecto ($60.000 ARS, 7 días de prueba) en `LIVE` y `SANDBOX`. No toca tablas existentes: el
+binario viejo sigue andando en la ventana `migrate` → `up -d`.
+
+- **Variables:** agregar `ARZIUM_SUBSCRIPTIONS_ENABLED=false` (explícito) al `.env` de producción. El resto
+  (`ARZIUM_MERCADOPAGO_MODE`, `ARZIUM_MERCADOPAGO_ACCESS_TOKEN`, `ARZIUM_MERCADOPAGO_WEBHOOK_SECRET`,
+  `ARZIUM_SUBSCRIPTIONS_BACK_URL`) puede quedar vacío: con `ENABLED` distinto de `"true"` la pantalla muestra
+  "todavía no está disponible" y el webhook nuevo responde 503 (sin secreto) o 200 ignorado.
+- **`ARZIUM_MERCADOPAGO_USER_ID`:** **no** setearla en producción hasta que `legacy-tenant` esté conectado a la
+  cuenta de MP de **Daiana** para señas (D2). Chequeo de solo lectura antes de setearla:
+  `SELECT "tenantId", "userId" FROM "MercadoPagoAccount";` ≠ el `user_id` de Arzium. Con ella seteada, el
+  webhook de señas ignora las notificaciones de esa cuenta.
+- **HU-026 (onboarding):** al desplegar 029b el gate de onboarding deja de ser el stub `"pending"`. Con el
+  cobro apagado (`not_required`), las titulares que estaban en "Suscripción pendiente" pasan a operativas
+  (decisión del anexo de la SDD). **Avisar a Leo antes del deploy.**
+- **Aplicación de MP de Arzium (D3a), cuando se habilite:** URL de notificaciones
+  `https://numa.arzium.com.ar/api/webhooks/mercadopago-suscripciones`, tópicos de suscripciones y pagos
+  (`subscription_preapproval`, `subscription_authorized_payment`, `payment`). Caddy sin cambios.
+- **Dato personal nuevo:** `TenantSubscription.checkoutPayerEmail` (email de la cuenta de MP de la titular) solo
+  vive mientras el checkout está sin autorizar; el CHECK `TenantSubscription_payer_email_transient` impide que
+  quede en una suscripción autorizada o cancelada.
+- **Después del deploy (solo lectura):**
+  `SELECT code, mode, amount, "trialLength", "trialUnit", "isDefault" FROM "SubscriptionPlan";` → 2 filas
+  (`mensual`, 60000.00, 7, DAYS, true) y
+  `SELECT conname FROM pg_constraint WHERE conname LIKE 'TenantSubscription_payer_email%';` → 2 filas.
+- **Habilitar cobros reales** (`ENABLED=true`, `MODE=live`) es de **HU-031**, con aprobación explícita.
+- **Rollback:** código y base juntos con el `pg_dump` del deploy. Volver solo el código deja tablas nuevas sin
+  uso (inocuo). A mano, solo con el dump: `DROP TABLE` de `SubscriptionEvent`, `TenantSubscription`,
+  `SubscriptionPlanOffer`, `SubscriptionPlan` (en ese orden) y `DROP TYPE` de los seis enums.
+
+**Planes y ofertas (sin consola de Arzium):** script `subscription-plans` (lo corre Arzium, nunca un agente):
+`docker compose run --rm migrate npx --no-install tsx packages/db/scripts/subscription-plans.ts <comando>`.
+Comandos: `list [--mode live|sandbox]`, `create --mode <m> --code <c> --name <n> --amount <a> --frequency <f>
+--unit days|months [--trial <n> --trial-unit days|months] [--private] [--default]`, `set-default`, `deactivate`,
+`offer --tenant <id> --mode <m> --code <c> [--allow-trial] [--expires YYYY-MM-DD]`, `revoke-offer`. Los planes no
+se editan (cambiar el precio = plan nuevo con otro `code` + `deactivate` del viejo). Importe entre $15 y
+$2.000.000; `--cycles` (packs) da `cycles_not_supported` hasta que una corrida en sandbox confirme G4.
+En desarrollo: `npm run subscription-plans --workspace packages/db -- <comando>`.
+
 ## Útiles
 
 ```bash

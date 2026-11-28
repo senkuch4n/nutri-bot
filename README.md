@@ -153,7 +153,10 @@ docker compose run --rm web node -e "require('child_process')"  # (opcional) see
 docker compose logs -f bot   # para escanear el QR la primera vez
 ```
 
-El volumen `whatsapp-auth` persiste la sesión de WhatsApp entre reinicios.
+El volumen `whatsapp-auth` conserva la sesión original de WhatsApp. El volumen separado
+`whatsapp-auth-sessions` conserva las credenciales de las sesiones vinculadas desde el
+panel, en carpetas por consultorio y vinculación. No montes el volumen nuevo dentro
+de la carpeta de la sesión original.
 
 La carga de SARA 2 va **después** de `migrate deploy` y se puede repetir en cada deploy: lee
 `packages/db/data/sara2/alimentos.json` (versionado), no necesita `pdftotext` y nunca toca los
@@ -235,6 +238,24 @@ Usa `deepseek-chat` vía `API_KEY_IA_DEEPSEEK` (formato compatible con la API de
 
 Ambos usos mandan datos del consultorio (y, en el resumen de paciente, antecedentes/objetivos
 clínicos) a la API de DeepSeek. Tenelo en cuenta para lo que cargues en la ficha clínica.
+
+### IA por consultorio (HU-028c)
+
+- **IA del bot:** cada pregunta (`BotAiQuestion`) queda en el consultorio de su paciente (`tenantId`,
+  garantizado por una FK compuesta). El tope diario "global" es **por consultorio** (el uso de uno no consume
+  el cupo de otro) y el del paciente se cuenta dentro de su consultorio. Las tools de la IA (servicios,
+  disponibilidad, mis turnos, datos del consultorio) leen solo el consultorio de la conversación.
+- **Topes:** sin valor propio, cada consultorio usa `BOT_AI_DAILY_PER_PATIENT` / `BOT_AI_DAILY_GLOBAL` del
+  `.env`. Arzium los cambia por script (sin UI), con dry-run por defecto:
+  ```bash
+  DATABASE_URL=... npm run ai-limits --workspace packages/db -- show --tenant <id>
+  DATABASE_URL=... npm run ai-limits --workspace packages/db -- set --tenant <id> --per-tenant 50 [--per-patient default] --apply
+  ```
+  Valores 0..100000 o `default` (vuelve al `.env`).
+- **IA del panel** (asistente y "Generar con IA"): cada uso deja una fila en `PanelAiUsage` (consultorio,
+  función, fecha, proveedor, modelo, tokens, llamadas, resultado) **sin** la pregunta, la respuesta ni datos de
+  pacientes. No bloquea ni se le muestra a la profesional (el tope del panel llega con HU-030).
+- Probe en Postgres descartable: `npm run test:ai-tenants --workspace packages/db`.
 
 ### Portal del paciente
 
