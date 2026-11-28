@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   nutritionPlan: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  documentDesign: { findFirst: vi.fn() },
   planMeal: { create: vi.fn(), update: vi.fn(), delete: vi.fn(), count: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn() },
   planMealItem: { create: vi.fn(), update: vi.fn(), delete: vi.fn(), findFirst: vi.fn() },
   nutritionPrescription: { findFirst: vi.fn() },
@@ -14,7 +15,7 @@ vi.mock("../index", () => ({ prisma: db }));
 
 import {
   addMeal, addMealItem, deleteMeal, deleteMealItem, deletePlan, enqueuePlanPdfMessage, getPlan,
-  getPlanConsultationId, getPlanTarget, listPatientPlans, savePlanPdf, updateMeal, updateMealItem, updatePlan,
+  getPlanConsultationId, getPlanPdfDesignInfo, getPlanTarget, listPatientPlans, savePlanPdf, updateMeal, updateMealItem, updatePlan,
 } from "./nutritionPlans";
 import { MealOwnershipError, copyDay, nextItemOrder, setMealMode } from "./weeklyMenu";
 
@@ -99,5 +100,38 @@ describe("menú semanal de un plan", () => {
     db.nutritionPlan.findUnique.mockResolvedValue(null);
     await expect(copyDay("plan", "plan-b", { from: "MON", to: ["TUE"] }, "tenant-a")).rejects.toBeInstanceOf(MealOwnershipError);
     expect(db.nutritionPlan.findUnique.mock.calls[0]![0].where).toEqual({ id: "plan-b", tenantId: "tenant-a" });
+  });
+});
+
+describe("HU-032a: diseño del PDF del plan", () => {
+  it("savePlanPdf sin design escribe null en los dos campos; con design, los dos", async () => {
+    db.nutritionPlan.update.mockResolvedValue({});
+    await savePlanPdf(A, "plan", { data: Buffer.from("x"), fileName: "f.pdf" });
+    await savePlanPdf(A, "plan", { data: Buffer.from("x"), fileName: "f.pdf", design: null });
+    await savePlanPdf(A, "plan", { data: Buffer.from("y"), fileName: "g.pdf", design: { id: "d1", revision: 4 } });
+    const [legacy, legacyNull, designed] = db.nutritionPlan.update.mock.calls.map((c) => c[0]!);
+    for (const c of [legacy, legacyNull]) {
+      expect(c.where).toEqual({ id: "plan", ...OWNED });
+      expect(c.data).toMatchObject({ pdfFileName: "f.pdf", pdfDesignId: null, pdfDesignRevision: null });
+    }
+    expect(designed.data).toMatchObject({ pdfFileName: "g.pdf", pdfDesignId: "d1", pdfDesignRevision: 4 });
+    expect(designed.data.pdfGeneratedAt).toBeInstanceOf(Date);
+  });
+
+  it("getPlanPdfDesignInfo: plan y predeterminado del consultorio; plan ajeno → null", async () => {
+    db.nutritionPlan.findUnique.mockResolvedValueOnce({ pdfDesignRevision: 2, pdfDesign: { id: "d1", name: "Plan verde", revision: 3 } });
+    db.documentDesign.findFirst.mockResolvedValue({ id: "d1", name: "Plan verde", revision: 3 });
+    await expect(getPlanPdfDesignInfo(A, "plan")).resolves.toEqual({
+      last: { id: "d1", name: "Plan verde", revision: 3 },
+      lastRevision: 2,
+      current: { id: "d1", name: "Plan verde", revision: 3 },
+    });
+    expect(db.nutritionPlan.findUnique.mock.calls[0]![0].where).toEqual({ id: "plan", ...OWNED });
+    expect(db.documentDesign.findFirst.mock.calls[0]![0].where).toEqual({
+      tenantId: "tenant-a", kind: "PLAN", isDefault: true, status: "ACTIVE",
+    });
+    expect(db.documentDesign.findFirst.mock.calls[0]![0].select).toEqual({ id: true, name: true, revision: true });
+    db.nutritionPlan.findUnique.mockResolvedValueOnce(null);
+    await expect(getPlanPdfDesignInfo(A, "plan-b")).resolves.toBeNull();
   });
 });
