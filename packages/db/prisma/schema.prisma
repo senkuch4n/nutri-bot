@@ -38,6 +38,9 @@ model Tenant {
   subscriptions          TenantSubscription[]
   subscriptionOffers     SubscriptionPlanOffer[]
   subscriptionEvents     SubscriptionEvent[]
+  /// HU-032a: diseños de documentos e imágenes del consultorio.
+  documentDesigns        DocumentDesign[]
+  documentAssets         DocumentAsset[]
 }
 
 model User {
@@ -891,6 +894,11 @@ model NutritionPlan {
   pdfData        Bytes?
   pdfFileName    String?
   pdfGeneratedAt DateTime?
+  /// HU-032a (D7): diseño y revisión con que se generó el último PDF. null = PDF legacy (o anterior a 032a).
+  /// Se escriben junto con pdfData en savePlanPdf. FK compuesta: el diseño es del mismo consultorio que el plan.
+  pdfDesignId       String?
+  pdfDesignRevision Int?
+  pdfDesign         DocumentDesign? @relation("NutritionPlanPdfDesign", fields: [pdfDesignId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction)
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
@@ -1642,4 +1650,101 @@ model SubscriptionEvent {
   @@index([subscriptionId, createdAt])
   @@index([tenantId, createdAt])
   @@index([createdAt])
+}
+
+// ─── HU-032a: NutriBot Studio (diseños de PDF) ──────────────────────────────────
+
+/// HU-032a: tipo de documento de un diseño. Solo PLAN en el MVP (032e agrega más).
+enum DocumentKind {
+  PLAN
+}
+
+enum DocumentDesignStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+/// HU-032a: BLANK = "Nuevo diseño" en blanco; SYSTEM_COPY = copia de "Clásico"; DESIGN_COPY = duplicado
+/// de otro diseño (también "Guardar como copia" del conflicto).
+enum DocumentDesignOrigin {
+  BLANK
+  SYSTEM_COPY
+  DESIGN_COPY
+}
+
+/// HU-032a (NutriBot Studio): plantilla VISUAL de un documento del consultorio (cómo se ve, no qué se
+/// come: eso es PlanTemplate). `content` es el contrato JSON validado por @nutri-bot/core/document-design
+/// (parseDocumentDesign); nunca contiene datos de pacientes (los bloques dinámicos son referencias).
+/// "Clásico" no está acá: vive en código (CLASSIC_PLAN_DESIGN, D5).
+/// Un solo predeterminado por (tenantId, kind): índice único parcial DocumentDesign_default_per_tenant_kind_key
+/// (solo en el SQL de la migración). Archivado ⇒ no predeterminado (CHECK).
+model DocumentDesign {
+  id              String                @id @default(cuid())
+  tenantId        String
+  tenant          Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  kind            DocumentKind          @default(PLAN)
+  /// 1..80 caracteres, sin espacios al borde (CHECK + validateDesignName de core).
+  name            String
+  status          DocumentDesignStatus  @default(ACTIVE)
+  isDefault       Boolean               @default(false)
+  /// schemaVersion con el que se GUARDÓ `content`. Al leer se migra en memoria (migrateDocumentDesign);
+  /// al guardar se escribe la versión vigente.
+  schemaVersion   Int
+  content         Json
+  /// Concurrencia optimista: sube en cada guardado del editor y en cada renombre. Archivar, restaurar y
+  /// marcar predeterminado no la cambian.
+  revision        Int                   @default(1)
+  origin          DocumentDesignOrigin
+  /// Diseño del que se copió (DESIGN_COPY). Sin FK: solo trazabilidad.
+  sourceDesignId  String?
+  /// Auditoría mínima: User.id de la sesión (sin FK, sin contenido clínico).
+  createdByUserId String
+  updatedByUserId String
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  archivedAt      DateTime?
+  assets          DocumentDesignAsset[]
+  /// Planes cuyo último PDF salió con este diseño (NutritionPlan.pdfDesignId).
+  plansGenerated  NutritionPlan[]       @relation("NutritionPlanPdfDesign")
+
+  @@unique([id, tenantId])
+  @@index([tenantId, kind, status, updatedAt])
+}
+
+/// HU-032a (D4): imagen propia del consultorio para los diseños. PNG o JPG normalizada con sharp (sin
+/// metadatos, lado mayor ≤ 3000 px), máx. 2 MB, máx. 30 por consultorio (DOCUMENT_DESIGN_LIMITS).
+/// Solo se lee con domain/documentDesigns.ts (ruta del panel y render), siempre por (id, tenantId).
+model DocumentAsset {
+  id              String                @id @default(cuid())
+  tenantId        String
+  tenant          Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  data            Bytes
+  /// "image/png" | "image/jpeg", por magic bytes de los bytes normalizados.
+  mimeType        String
+  byteSize        Int
+  width           Int
+  height          Int
+  /// sha256 hex de `data`: la misma imagen subida dos veces en el consultorio se reusa.
+  sha256          String
+  createdByUserId String
+  createdAt       DateTime              @default(now())
+  designs         DocumentDesignAsset[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, sha256])
+  @@index([tenantId, createdAt])
+}
+
+/// HU-032a: qué imágenes usa cada diseño. Se reescribe en cada guardado, en la misma transacción.
+/// Las dos FK compuestas con el MISMO tenantId garantizan en la base que un diseño solo referencia
+/// imágenes de su consultorio. Borrar una imagen en uso falla (Restrict).
+model DocumentDesignAsset {
+  designId String
+  assetId  String
+  tenantId String
+  design   DocumentDesign @relation(fields: [designId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: NoAction)
+  asset    DocumentAsset  @relation(fields: [assetId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([designId, assetId])
+  @@index([assetId, tenantId])
 }
