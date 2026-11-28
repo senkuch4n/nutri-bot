@@ -106,7 +106,9 @@ describe("decidePostSetupOnboardingAccess", () => {
   it("returns onboarding for OWNER and subscription_pending for STAFF when pending or missing", () => {
     expect(decidePostSetupOnboardingAccess(ownerGrant, completeClinic, "pending")).toEqual({
       kind: "onboarding",
+      tenantId: clinicId,
       clinicName: completeClinic.name,
+      timeZone: completeClinic.timeZone,
     });
     expect(decidePostSetupOnboardingAccess(staffGrant, completeClinic, "pending")).toEqual({
       kind: "denied",
@@ -114,7 +116,9 @@ describe("decidePostSetupOnboardingAccess", () => {
     });
     expect(decidePostSetupOnboardingAccess(ownerGrant, completeClinic, null)).toEqual({
       kind: "onboarding",
+      tenantId: clinicId,
       clinicName: completeClinic.name,
+      timeZone: completeClinic.timeZone,
     });
   });
 });
@@ -165,7 +169,7 @@ describe("decideOnboardingAccess", () => {
         clinic: completeClinic,
         subscriptionGate: "pending",
       }),
-    ).toEqual({ kind: "onboarding", clinicName: completeClinic.name });
+    ).toEqual({ kind: "onboarding", tenantId: clinicId, clinicName: completeClinic.name, timeZone: completeClinic.timeZone });
 
     expect(
       decideOnboardingAccess({

@@ -15,7 +15,7 @@ export type OnboardedClinicProfile = {
 export type OnboardingAccess =
   | { kind: "operational"; grant: AccessGrant }
   | { kind: "setup"; tenantId: string; clinicName: string; timeZone: string }
-  | { kind: "onboarding"; clinicName: string }
+  | { kind: "onboarding"; tenantId: string; clinicName: string; timeZone: string }
   | { kind: "denied"; reason: AccessDenial | "unauthenticated" | "subscription_pending" };
 
 /**
@@ -80,7 +80,7 @@ export function decidePostSetupOnboardingAccess(
     return { kind: "operational", grant };
   }
   if (grant.kind === "member" && grant.role === "OWNER") {
-    return { kind: "onboarding", clinicName: clinic.name };
+    return { kind: "onboarding", tenantId: grant.tenantId, clinicName: clinic.name, timeZone: clinic.timeZone };
   }
   return { kind: "denied", reason: "subscription_pending" };
 }
