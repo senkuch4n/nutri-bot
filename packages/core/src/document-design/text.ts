@@ -1,5 +1,6 @@
 // HU-032a: textos exactos de la UI de "Diseños de PDF" (SDD 5.2, voseo).
-// El nombre de una copia ("X (copia)", "X (copia 2)") lo arma copyDesignName (helpers.ts).
+// Subpath propio (`@nutri-bot/core/document-design/text`): los componentes cliente lo importan sin
+// arrastrar zod al bundle. El nombre de una copia ("X (copia)", "X (copia 2)") lo arma copyDesignName (helpers.ts).
 
 export const DESIGN_TEXT = {
   classicName: "Clásico",

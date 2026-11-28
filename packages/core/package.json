@@ -10,7 +10,8 @@
     "./sara2": "./src/sara2/index.ts",
     "./recipe-import": "./src/recipe-import/index.ts",
     "./plan-import": "./src/plan-import/index.ts",
-    "./document-design": "./src/document-design/index.ts"
+    "./document-design": "./src/document-design/index.ts",
+    "./document-design/text": "./src/document-design/text.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

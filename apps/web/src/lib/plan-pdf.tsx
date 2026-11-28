@@ -6,13 +6,12 @@ import {
   computeWeeklyTotals,
   formatMacrosLine,
   itemsForDay,
-  measureWithGramsText,
-  recipePortionText,
 } from "@nutri-bot/core";
 import type { MealItemView, MealView } from "@/components/meals-editor";
 import type { RecipeItemView } from "@/components/recipe-picker/types";
 import { PdfFooter, PdfHeader, buildCommonStyles, pdfLogoSrc } from "@/lib/pdf-common";
 import { DEFAULT_PDF_ACCENT, pdfColors } from "@/lib/pdf-theme";
+import { planItemLabel, planItemQuantityText, planRecipeDetailText } from "@/lib/plan-pdf-text";
 
 // ─── Estilos ───────────────────────────────────────────────────────────────────
 // Tipografía, encabezado, pie y estilos base en pdf-common.tsx (compartidos con el informe
@@ -83,9 +82,7 @@ type PlanStyles = ReturnType<typeof buildStyles>;
  * son de la HU-015.
  */
 function RecipeRow({ item, recipe, styles }: { item: MealItemView; recipe: RecipeItemView; styles: PlanStyles }) {
-  const detail = [recipePortionText(recipe.portions, recipe.portionHousehold), recipe.sourceName ? `Fuente: ${recipe.sourceName}` : null]
-    .filter(Boolean)
-    .join(" · ");
+  const detail = planRecipeDetailText(recipe);
   return (
     <View style={styles.itemRow}>
       <View style={styles.itemName}>
@@ -106,16 +103,10 @@ function ItemRows({ items, styles }: { items: MealItemView[]; styles: PlanStyles
         ) : (
           <View key={item.id} style={styles.itemRow}>
             <View style={styles.itemName}>
-              <Text>{item.foodName ?? item.customLabel ?? "—"}</Text>
+              <Text>{planItemLabel(item)}</Text>
               {item.notes ? <Text style={styles.itemNote}>{item.notes}</Text> : null}
             </View>
-            {item.measure ? (
-              <Text style={styles.itemQtyMeasure}>
-                {measureWithGramsText(item.measure.qty, item.measure, Number(item.quantityGrams))}
-              </Text>
-            ) : (
-              <Text style={styles.itemQty}>{item.quantityGrams ? `${item.quantityGrams} g` : ""}</Text>
-            )}
+            <Text style={item.measure ? styles.itemQtyMeasure : styles.itemQty}>{planItemQuantityText(item)}</Text>
           </View>
         ),
       )}
