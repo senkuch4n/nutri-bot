@@ -7,7 +7,7 @@ Disposable local exercise; not VPS or live WhatsApp capacity evidence.
 - S3: “Cortar una sesión mientras la otra sigue trabajando y después reiniciar el bot. Verificar que ambas se recuperen sin cruzar mensajes ni duplicar envíos durante la prueba.”
 
 ## Tasks
-- T1 [S1–S3] Build and run a local diagnostic harness against isolated fixtures, no production code or migrations changed — delegated, verified S1–S3 in Docker after recovery; diagnostic-only work unit.
+- T1 [S1–S3] Build and run a local diagnostic harness against isolated fixtures, no production code or migrations changed — delegated, verified S1–S3 in Docker after recovery; diagnostic-only work unit `9971beb` (454 authored additions including notes; separate from migration).
 
 ## Log
 - L1: “vamos con eso enteonces”, approving S1–S3.
