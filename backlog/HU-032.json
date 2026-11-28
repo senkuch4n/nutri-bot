@@ -4,7 +4,7 @@
   "slug": "nutribot-studio",
   "titulo": "NutriBot Studio: editor visual de documentos clínico-nutricionales",
   "origen": "Issue #90 (creado por imleticio, tomado por senkuch4n el 2026-11-27).",
-  "estado": "implementada",
+  "estado": "en_revision",
   "lote": "lote-2-studio",
   "intentos_revision": 0,
   "hu": "docs/hu-nutribot-studio.md",
@@ -22,5 +22,6 @@
     "migracion-prisma",
     "ui",
     "apple-design"
-  ]
+  ],
+  "modelo_reviewer": "sonnet"
 }
