@@ -4,7 +4,7 @@
   "slug": "nutribot-studio",
   "titulo": "NutriBot Studio: editor visual de documentos clínico-nutricionales",
   "origen": "Issue #90 (creado por imleticio, tomado por senkuch4n el 2026-11-27).",
-  "estado": "en_revision",
+  "estado": "arquitectura_lista",
   "lote": "lote-2-studio",
   "intentos_revision": 0,
   "hu": "docs/hu-nutribot-studio.md",
@@ -16,12 +16,26 @@
     "migracion-prisma",
     "ui"
   ],
-  "entrega_actual": "032a-1",
-  "modelo": "opus",
-  "skills_implementer": [
-    "migracion-prisma",
-    "ui",
-    "apple-design"
-  ],
-  "modelo_reviewer": "sonnet"
+  "entrega_actual": "032a-2",
+  "entregas": {
+    "032a-1": {
+      "estado": "aprobada",
+      "migracion": true,
+      "modelo": "opus",
+      "modelo_reviewer": "sonnet",
+      "skills": [
+        "migracion-prisma",
+        "ui",
+        "apple-design"
+      ],
+      "impl": "progress/impl_HU-032a-1.md",
+      "commits": "c24578f..267c41c",
+      "review": "progress/review_HU-032a-1.md",
+      "pendiente": "medición en VPS (A7.2, p95 ≤ 2,5 s)"
+    },
+    "032a-2": {
+      "estado": "arquitectura_lista",
+      "migracion": false
+    }
+  }
 }
