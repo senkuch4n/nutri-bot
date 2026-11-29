@@ -88,19 +88,80 @@ describe("decideTenantAccess", () => {
     expect(decideTenantAccess(odd)).toEqual({ ok: false, reason: "no_membership" });
   });
 
-  it("025a: hechos de plataforma sin membresía no dan acceso (falla cerrado)", () => {
-    expect(decideTenantAccess(facts({
-      platformOperator: true,
-      activeSupportGrants: [{ id: "g", tenantId: "legacy-tenant", mode: "READ_WRITE", expiresAt: new Date() }],
-    }))).toEqual({ ok: false, reason: "no_membership" });
-  });
-
   it("membresía + permiso de soporte → manda la membresía", () => {
     expect(decideTenantAccess(facts({
       memberships: [{ tenantId: "legacy-tenant", role: "STAFF" }],
       platformOperator: true,
       activeSupportGrants: [{ id: "g", tenantId: "otro", mode: "READ_WRITE", expiresAt: new Date() }],
     }))).toEqual({ ok: true, grant: { kind: "member", tenantId: "legacy-tenant", role: "STAFF" } });
+  });
+});
+
+describe("decideTenantAccess · soporte (025d)", () => {
+  const exp = new Date("2026-12-01T12:00:00.000Z");
+  const g = (over: Partial<AccessFacts["activeSupportGrants"][number]> = {}) => ({
+    id: "grant-1", tenantId: "legacy-tenant", mode: "READ_ONLY" as const, expiresAt: exp, ...over,
+  });
+
+  it("operador sin grants → support_no_grant", () => {
+    expect(decideTenantAccess(facts({ platformOperator: true }))).toEqual({ ok: false, reason: "support_no_grant" });
+  });
+
+  it("operador con 1 grant → support con grantId, mode y expiresAt, sin role", () => {
+    const d = decideTenantAccess(facts({ platformOperator: true, activeSupportGrants: [g({ mode: "READ_WRITE" })] }));
+    expect(d).toEqual({
+      ok: true,
+      grant: { kind: "support", tenantId: "legacy-tenant", grantId: "grant-1", mode: "READ_WRITE", expiresAt: exp },
+    });
+    expect(d.ok && "role" in d.grant).toBe(false);
+  });
+
+  it("dos grants vigentes → support_multiple_grants", () => {
+    expect(decideTenantAccess(facts({
+      platformOperator: true,
+      activeSupportGrants: [g(), g({ id: "grant-2", tenantId: "tenant-b" })],
+    }))).toEqual({ ok: false, reason: "support_multiple_grants" });
+  });
+
+  it("platformOperator false con grants (hechos inconsistentes) → no_membership", () => {
+    expect(decideTenantAccess(facts({ platformOperator: false, activeSupportGrants: [g()] })))
+      .toEqual({ ok: false, reason: "no_membership" });
+  });
+
+  it("membresía + operador + grant de otro tenant → member del suyo (invariante 4)", () => {
+    expect(decideTenantAccess(facts({
+      memberships: [{ tenantId: "mio", role: "OWNER" }],
+      platformOperator: true,
+      activeSupportGrants: [g({ tenantId: "otro" })],
+    }))).toEqual({ ok: true, grant: { kind: "member", tenantId: "mio", role: "OWNER" } });
+  });
+
+  it("grant con mode desconocido → support_no_grant", () => {
+    expect(decideTenantAccess(facts({ platformOperator: true, activeSupportGrants: [g({ mode: "ADMIN" as never })] })))
+      .toEqual({ ok: false, reason: "support_no_grant" });
+  });
+
+  it("enabledTenantIds sin el tenant del grant → tenant_not_enabled", () => {
+    expect(decideTenantAccess(facts({ platformOperator: true, activeSupportGrants: [g({ tenantId: "tenant-b" })] }), {
+      enabledTenantIds: ["legacy-tenant"],
+    })).toEqual({ ok: false, reason: "tenant_not_enabled" });
+  });
+
+  it("enabledTenantIds con el tenant del grant → support", () => {
+    const d = decideTenantAccess(facts({ platformOperator: true, activeSupportGrants: [g()] }), {
+      enabledTenantIds: ["legacy-tenant"],
+    });
+    expect(d.ok && d.grant.kind).toBe("support");
+  });
+
+  it("!linked con grant → unlinked", () => {
+    expect(decideTenantAccess(facts({ linked: false, platformOperator: true, activeSupportGrants: [g()] })))
+      .toEqual({ ok: false, reason: "unlinked" });
+  });
+
+  it("platformOperator truthy no booleano → no da acceso (falla cerrado)", () => {
+    expect(decideTenantAccess(facts({ platformOperator: "yes" as never, activeSupportGrants: [g()] })))
+      .toEqual({ ok: false, reason: "no_membership" });
   });
 });
 

@@ -10,9 +10,9 @@ export type AccessFacts = {
   linked: boolean;
   /** Como mucho 2 (take: 2): alcanza para detectar ambigüedad. */
   memberships: { tenantId: string; role: MembershipRole }[];
-  /** 025a: siempre false. */
+  /** PlatformOperator con revokedAt null (025d). */
   platformOperator: boolean;
-  /** 025a: siempre []. */
+  /** Permisos vigentes del operador (take: 2); [] si no es operador activo (025d). */
   activeSupportGrants: { id: string; tenantId: string; mode: SupportMode; expiresAt: Date }[];
 };
 
@@ -30,30 +30,52 @@ export type AccessGrant =
 
 export type AccessDecision = { ok: true; grant: AccessGrant } | { ok: false; reason: AccessDenial };
 
-/** Precedencia: con ≥1 membresía manda la membresía (un permiso de soporte no se suma).
- *  Sin membresía y operador activo: exactamente un permiso vigente.
- *
- *  025a: el acceso de plataforma todavía no existe (llega en 025d), así que un User sin
- *  membresía siempre queda como identidad pendiente (`no_membership`), aunque los hechos
- *  dijeran otra cosa. Falla cerrado. */
+/** Precedencia (sin cambios para miembros):
+ *  1. sin facts o !linked → unlinked
+ *  2. >1 membresía → multiple_memberships; 1 membresía → member (rol desconocido → no_membership; enabled)
+ *  3. sin membresía y !platformOperator → no_membership
+ *  4. sin membresía y platformOperator (025d):
+ *     - 0 grants → support_no_grant; >1 → support_multiple_grants
+ *     - mode distinto de READ_ONLY/READ_WRITE (defensa) → support_no_grant
+ *     - opts.enabledTenantIds definido y no incluye grant.tenantId → tenant_not_enabled
+ *     - si no: { ok: true, grant: { kind: "support", tenantId, grantId: id, mode, expiresAt } }
+ *  La vigencia (startsAt ≤ now < expiresAt, revokedAt null, operador no revocado) la filtra loadAccessFacts.
+ *  El tenant del soporte sale solo del grant leído en la base: nada del request lo elige. */
 export function decideTenantAccess(
   facts: AccessFacts | null,
   opts?: { enabledTenantIds?: readonly string[] },
 ): AccessDecision {
   if (!facts || !facts.linked) return { ok: false, reason: "unlinked" };
   const { memberships } = facts;
+  const enabled = opts?.enabledTenantIds;
   if (memberships.length > 1) return { ok: false, reason: "multiple_memberships" };
   const [membership] = memberships;
-  if (!membership) return { ok: false, reason: "no_membership" };
-  if (membership.role !== "OWNER" && membership.role !== "STAFF") {
-    // Defensa ante un rol desconocido que llegue desde la base: sin acceso.
-    return { ok: false, reason: "no_membership" };
+  if (membership) {
+    if (membership.role !== "OWNER" && membership.role !== "STAFF") {
+      // Defensa ante un rol desconocido que llegue desde la base: sin acceso.
+      return { ok: false, reason: "no_membership" };
+    }
+    if (enabled && !enabled.includes(membership.tenantId)) {
+      return { ok: false, reason: "tenant_not_enabled" };
+    }
+    return { ok: true, grant: { kind: "member", tenantId: membership.tenantId, role: membership.role } };
   }
-  const enabled = opts?.enabledTenantIds;
-  if (enabled && !enabled.includes(membership.tenantId)) {
+  if (facts.platformOperator !== true) return { ok: false, reason: "no_membership" };
+  const grants = facts.activeSupportGrants;
+  if (grants.length > 1) return { ok: false, reason: "support_multiple_grants" };
+  const [grant] = grants;
+  if (!grant) return { ok: false, reason: "support_no_grant" };
+  if (grant.mode !== "READ_ONLY" && grant.mode !== "READ_WRITE") {
+    // Defensa ante un modo desconocido que llegue desde la base: sin acceso.
+    return { ok: false, reason: "support_no_grant" };
+  }
+  if (enabled && !enabled.includes(grant.tenantId)) {
     return { ok: false, reason: "tenant_not_enabled" };
   }
-  return { ok: true, grant: { kind: "member", tenantId: membership.tenantId, role: membership.role } };
+  return {
+    ok: true,
+    grant: { kind: "support", tenantId: grant.tenantId, grantId: grant.id, mode: grant.mode, expiresAt: grant.expiresAt },
+  };
 }
 
 /** trim + toLowerCase. Misma regla que legacy-memberships.ts (HU-024). */
