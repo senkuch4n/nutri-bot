@@ -40,7 +40,7 @@ describe("askAssistantAction", () => {
       .mockResolvedValueOnce({ choices: [{ message: { content: "Listo" } }] });
     const res = await askAssistantAction([], "¿Quién es Bruno?");
     expect(res).toMatchObject({ ok: true });
-    expect(mocks.ctx).toHaveBeenCalledWith("read");
+    expect(mocks.ctx).toHaveBeenCalledWith("write"); // 025d (Δ9): soporte READ_ONLY no usa el asistente
     expect(mocks.professional).toHaveBeenCalledWith("tenant-a");
     expect(mocks.buscarPaciente).toHaveBeenCalledWith(CTX_A, "Bruno");
     const sent = mocks.create.mock.calls.at(-1)![0].messages as { role: string; content: string | null }[];
