@@ -90,6 +90,8 @@ export default async function AjustesPage() {
   const ctx = await requirePageContext();
   // HU-025 (7.2.1, D4): Equipo solo para la responsable; soporte (025d) nunca.
   const isOwner = ctx.access.kind === "member" && ctx.access.role === "OWNER";
+  // 025d (C2): en modo soporte la firma no se muestra (ni se puede cambiar).
+  const isSupport = ctx.access.kind === "support";
   const [pro, botStatus, logo, mp, gc, members, subscriptionView] = await Promise.all([
     getTenantProfessional(ctx.tenantId),
     // HU-025: el estado de WhatsApp y el logo son los del consultorio de la sesión.
@@ -313,6 +315,7 @@ export default async function AjustesPage() {
             hasSignature={pro.signatureMimeType !== null}
             version={pro.updatedAt.getTime()}
             lines={professionalSignatureLines({ title: pro.title, name: pro.name, licenseNumber: pro.licenseNumber })}
+            hiddenInSupport={isSupport}
           />
         </div>
       </section>

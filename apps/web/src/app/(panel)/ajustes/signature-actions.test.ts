@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
 }));
-vi.mock("@/lib/tenant-context", () => ({ requireTenantContext: mocks.auth }));
+vi.mock("@/lib/tenant-context", () => ({ requireMemberContext: mocks.auth }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@nutri-bot/db/domain", () => ({
   updateProfessionalSignature: mocks.update,
@@ -17,7 +17,7 @@ vi.mock("@nutri-bot/db/domain", () => ({
 import { removeSignatureAction, uploadSignatureAction } from "./signature-actions";
 
 const INITIAL = { ok: false };
-// HU-025: `auth` es el mock de requireTenantContext (contexto del consultorio).
+// HU-025: `auth` es el mock de requireMemberContext (contexto del consultorio; 025d: nunca soporte).
 const CTX = { userId: "u", tenantId: "legacy-tenant", agendaId: "legacy-agenda", professionalId: 1, access: { kind: "member", tenantId: "legacy-tenant", role: "OWNER" } };
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 1, 2, 3]);
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 7, 7]);
@@ -129,5 +129,29 @@ describe("removeSignatureAction", () => {
     mocks.remove.mockRejectedValue(Object.assign(new Error("boom"), { code: "P1001" }));
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await removeSignatureAction(INITIAL)).toEqual({ ok: false, error: "No se pudo quitar la firma. Probá de nuevo." });
+  });
+});
+
+describe("firma en modo soporte (025d, C2)", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    // requireMemberContext real rechaza cualquier soporte con blocked_in_support (ver tenant-context.test.ts).
+    mocks.auth.mockRejectedValue(Object.assign(new Error("tenant_access:blocked_in_support"), { code: "blocked_in_support" }));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("soporte READ_WRITE → no sube la firma y avisa que no está disponible", async () => {
+    const r = await uploadSignatureAction(INITIAL, form(file(PNG, "firma.png", "image/png")));
+    expect(r).toEqual({ ok: false, error: "Esta sección no está disponible en modo soporte." });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.auth).toHaveBeenCalledWith("write");
+  });
+
+  it("soporte READ_WRITE → no borra la firma", async () => {
+    const r = await removeSignatureAction(INITIAL);
+    expect(r).toEqual({ ok: false, error: "Esta sección no está disponible en modo soporte." });
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 });

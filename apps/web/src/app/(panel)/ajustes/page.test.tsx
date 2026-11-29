@@ -6,6 +6,7 @@ import { isValidElement, type ReactElement } from "react";
 
 const mocks = vi.hoisted(() => ({ ctx: vi.fn(), members: vi.fn(), botStatus: vi.fn(), logo: vi.fn(), mpView: vi.fn(), gcView: vi.fn(), subView: vi.fn() }));
 const Null = vi.hoisted(() => () => null);
+const SigForm = vi.hoisted(() => () => null);
 const MP = vi.hoisted(() => ({
   MercadoPagoCallbackBanner: () => null,
   MercadoPagoConnectButton: () => null,
@@ -51,7 +52,7 @@ vi.mock("./google-calendar-form", () => GC);
 vi.mock("./logo-form", () => ({ LogoForm: Null }));
 vi.mock("./mercadopago-section", () => MP);
 vi.mock("./pdf-style-form", () => ({ PdfStyleForm: Null }));
-vi.mock("./signature-form", () => ({ SignatureForm: Null }));
+vi.mock("./signature-form", () => ({ SignatureForm: SigForm }));
 vi.mock("./signature-identity-form", () => ({ SignatureIdentityForm: Null }));
 vi.mock("./team-section", () => ({ TeamSection: Null }));
 
@@ -271,5 +272,37 @@ describe("Ajustes → Suscripción", () => {
     mocks.subView.mockResolvedValue(view);
     const el = (await AjustesPage()) as ReactElement<TabsProps>;
     expect(el.props.summaries.suscripcion).toBe(summary);
+  });
+});
+
+/** Busca en el árbol (sin renderizar) el primer elemento del tipo dado. */
+function findElement(node: unknown, type: unknown): ReactElement<Record<string, unknown>> | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const hit = findElement(child, type);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (!isValidElement(node)) return null;
+  if (node.type === type) return node as ReactElement<Record<string, unknown>>;
+  return findElement((node.props as { children?: unknown }).children, type);
+}
+
+describe("Ajustes → firma en modo soporte (025d)", () => {
+  const supportCtx = {
+    userId: "op", tenantId: "tenant-a", agendaId: "agenda-a", professionalId: 1,
+    access: { kind: "support", tenantId: "tenant-a", grantId: "g", mode: "READ_WRITE", expiresAt: new Date("2030-01-01") },
+  };
+
+  it.each([
+    ["soporte", supportCtx, true],
+    ["OWNER", ctx("OWNER"), false],
+    ["STAFF", ctx("STAFF"), false],
+  ] as const)("%s → SignatureForm hiddenInSupport", async (_n, c, hidden) => {
+    mocks.ctx.mockResolvedValue(c);
+    const el = (await AjustesPage()) as ReactElement<TabsProps>;
+    const form = findElement(el.props.panels.pdf, SigForm);
+    expect(form?.props.hiddenInSupport).toBe(hidden);
   });
 });
