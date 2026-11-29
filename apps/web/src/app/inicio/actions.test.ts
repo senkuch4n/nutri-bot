@@ -175,4 +175,24 @@ describe("submitOnboardingClinicAction", () => {
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["operador sin permiso", { kind: "denied", reason: "support_no_grant" }],
+    ["operador con dos permisos", { kind: "denied", reason: "support_multiple_grants" }],
+    ["soporte operativo", { kind: "operational", grant: { kind: "support", tenantId: "legacy-tenant", grantId: "g", mode: "READ_WRITE", expiresAt: new Date() } }],
+    ["miembro operativo", { kind: "operational", grant: { kind: "member", tenantId: "c1", role: "OWNER" } }],
+    ["titular en onboarding", { kind: "onboarding", clinicName: "Consultorio Sur" }],
+    ["identidad sin vincular", { kind: "denied", reason: "unlinked" }],
+  ])("025d (Δ5 a): %s con alta pública habilitada → no llama a submit y devuelve el error genérico", async (_name, current) => {
+    mocks.isPublicOnboardingEnabled.mockReturnValue(true);
+    mocks.resolve.mockResolvedValue(current);
+    const result = await submitOnboardingClinicAction(null, form());
+    expect(result).toEqual({
+      error: "No pudimos guardar la configuración. Intentá de nuevo en unos momentos.",
+      values: { name: "Consultorio Sur", professionalName: "Dra. Ana Sur", timeZone: "America/Montevideo" },
+    });
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
 });
