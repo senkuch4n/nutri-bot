@@ -1,4 +1,12 @@
-import { canRemoveMember, canonicalEmail, type AccessFacts, type MembershipRole, type RemoveMemberCheck } from "@nutri-bot/core";
+import {
+  auditPath,
+  canRemoveMember,
+  canonicalEmail,
+  type AccessFacts,
+  type MembershipRole,
+  type RemoveMemberCheck,
+  type SupportMode,
+} from "@nutri-bot/core";
 import { prisma, type Prisma, type PrismaClient } from "../index";
 
 // HU-025: identidad de Google verificada y hechos de acceso a un consultorio.
@@ -65,30 +73,115 @@ export async function registerGoogleIdentity(
   }
 }
 
-/** Lee los hechos para decideTenantAccess. memberships take 2 (alcanza para detectar ambigüedad).
- *  025a: sin acceso de plataforma todavía (platformOperator false, activeSupportGrants []); `now` lo usa 025d
- *  para los permisos vigentes. Consume: web (middleware, tenant-context, auth.ts). */
+/** Lee los hechos para decideTenantAccess en una sola lectura: User + membresías (take 2) + operador.
+ *  Si el operador no existe o está revocado: platformOperator false y activeSupportGrants [].
+ *  Grants vigentes (025d): revokedAt null, startsAt <= now, expiresAt > now, orderBy expiresAt asc, take 2
+ *  (alcanza para detectar ambigüedad). Consume: web (middleware, tenant-context, auth.ts). */
 export async function loadAccessFacts(
   userId: string,
   now: Date,
   db: AccessFactsClient = prisma,
 ): Promise<AccessFacts | null> {
-  void now;
   if (!userId) return null;
   const user = await db.user.findUnique({
     where: { id: userId },
     select: {
       googleSubject: true,
       memberships: { take: 2, orderBy: { tenantId: "asc" }, select: { tenantId: true, role: true } },
+      platformOperator: {
+        select: {
+          revokedAt: true,
+          supportGrants: {
+            where: { revokedAt: null, startsAt: { lte: now }, expiresAt: { gt: now } },
+            orderBy: { expiresAt: "asc" },
+            take: 2,
+            select: { id: true, tenantId: true, mode: true, expiresAt: true },
+          },
+        },
+      },
     },
   });
   if (!user) return null;
+  const operator = user.platformOperator;
+  const activeOperator = operator !== null && operator !== undefined && operator.revokedAt === null;
   return {
     linked: user.googleSubject !== null,
     memberships: user.memberships.map(({ tenantId, role }) => ({ tenantId, role: role as MembershipRole })),
-    platformOperator: false,
-    activeSupportGrants: [],
+    platformOperator: activeOperator,
+    activeSupportGrants: activeOperator
+      ? operator.supportGrants.map(({ id, tenantId, mode, expiresAt }) => ({ id, tenantId, mode: mode as SupportMode, expiresAt }))
+      : [],
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Soporte de plataforma (025d, 16.5.3 de la SDD).
+// ---------------------------------------------------------------------------------------------
+
+export type SupportAuditClient = Pick<Prisma.TransactionClient, "platformAuditEvent">;
+
+/** Inserta un SUPPORT_REQUEST en la auditoría append-only. path pasa por auditPath (o null). method en
+ *  mayúsculas, máx. 10. Nunca guarda query, cuerpo, headers ni contenido.
+ *  Nunca tira: devuelve false ante error y loguea `[support] audit_write_failed code=<código Prisma o "unknown">`.
+ *  Consume: web (middleware y tenant-context). */
+export async function recordSupportRequest(
+  p: {
+    actorUserId: string;
+    tenantId: string;
+    grantId: string;
+    kind: "PAGE" | "ACTION" | "API";
+    method: string;
+    path: string | null;
+    outcome: "ALLOWED" | "DENIED_READ_ONLY" | "DENIED_BLOCKED";
+  },
+  db: SupportAuditClient = prisma,
+): Promise<boolean> {
+  try {
+    await db.platformAuditEvent.create({
+      data: {
+        action: "SUPPORT_REQUEST",
+        actorUserId: p.actorUserId,
+        tenantId: p.tenantId,
+        grantId: p.grantId,
+        requestKind: p.kind,
+        outcome: p.outcome,
+        method: (p.method || "UNKNOWN").toUpperCase().slice(0, 10),
+        path: p.path === null ? null : auditPath(p.path),
+      },
+      select: { id: true },
+    });
+    return true;
+  } catch (error) {
+    console.error(`[support] audit_write_failed code=${prismaErrorCode(error)}`);
+    return false;
+  }
+}
+
+/** Equipo (C4): permisos de soporte vigentes del consultorio. Solo modo y vencimiento: ni operador, ni email,
+ *  ni motivo. Excluye permisos de operadores revocados (no dan acceso). Consume: web (Ajustes). */
+export async function listActiveSupportGrants(
+  tenantId: string,
+  now: Date,
+  db: Pick<Prisma.TransactionClient, "supportGrant"> = prisma,
+): Promise<{ mode: "READ_ONLY" | "READ_WRITE"; expiresAt: Date }[]> {
+  if (!tenantId) return [];
+  const rows = await db.supportGrant.findMany({
+    where: {
+      tenantId,
+      revokedAt: null,
+      startsAt: { lte: now },
+      expiresAt: { gt: now },
+      operator: { revokedAt: null },
+    },
+    orderBy: { expiresAt: "asc" },
+    select: { mode: true, expiresAt: true },
+  });
+  return rows.map(({ mode, expiresAt }) => ({ mode, expiresAt }));
+}
+
+function prismaErrorCode(error: unknown): string {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return typeof code === "string" && /^[A-Za-z0-9_]{1,16}$/.test(code) ? code : "unknown";
 }
 
 // ---------------------------------------------------------------------------------------------
