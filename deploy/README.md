@@ -71,6 +71,37 @@ ta forget-pending --email <cuenta de prueba> --apply         # borrar una identi
 - **Rollback:** `deploy.sh <sha de 025a-1>` (vuelve a entrar por la lista). Por eso la línea
   `ALLOWED_EMAILS` se deja en `deploy/.env` hasta que 025b-1 esté en producción y estable.
 
+### Fase 5: acceso de soporte de Arzium (HU-033 / 025d)
+
+Un operador de Arzium entra al panel de **un** consultorio solo con un permiso temporal (`SupportGrant`), creado
+por script con motivo obligatorio, modo `read-only` (default) o `read-write`, y vencimiento de 1 a 168 horas
+(24 por defecto). Mientras está vigente ve una franja fija "modo soporte"; cada request queda en la auditoría
+append-only (ids, método, pathname sin query y resultado; nunca contenido). Nunca WhatsApp, firma, Mercado
+Pago, Google Calendar ni Equipo. La responsable ve el permiso en Ajustes → Equipo. Detalle en
+[`Refactorizaciones/autenticacion-permisos-tenant.md`, sección 16.7](../Refactorizaciones/autenticacion-permisos-tenant.md#167-cómo-se-crea-y-revoca-un-permiso-packagesdbscriptstenant-accessts).
+
+```bash
+cd /opt/nutribot/deploy
+ta() { docker compose run --rm migrate npx --no-install tsx packages/db/scripts/tenant-access.ts "$@"; }
+# 1. El operador entra con Google a https://numa.arzium.com.ar para que exista su User (sale en `ta pending`).
+# 2. Darlo de alta como operador (no puede tener membresía en ningún consultorio):
+ta operator-grant --email <operador>                         # dry-run; repetir con --apply
+# 3. Permiso sobre un consultorio (un solo permiso vigente por operador):
+ta support-grant --email <operador> --tenant legacy-tenant --mode read-only --reason "<motivo, sin datos de pacientes>"
+ta support-grant --email <operador> --tenant legacy-tenant --mode read-only --reason "<motivo>" --hours 4 --apply
+# 4. Verificar: el operador recarga y ve la franja; la auditoría lista sus requests.
+ta support-list --tenant legacy-tenant
+ta audit --tenant legacy-tenant --since 1h
+# 5. Al terminar, revocar (o dejar que venza):
+ta support-revoke --grant <id> --apply
+# Quitar el rol de operador (revoca también sus permisos vigentes):
+ta operator-revoke --email <operador> --apply
+```
+
+- Un permiso no se edita ni se borra (trigger en la base): para cambiar modo o vencimiento, revocarlo y crear otro.
+- Si la base no puede registrar la auditoría, el request de soporte se corta con 503 (no afecta a la responsable).
+- Un consultorio nuevo solo admite soporte con el alta completa y la suscripción operativa.
+
 ## Mercado Pago de señas por consultorio (HU-028a)
 
 La migración `mercadopago_account_per_tenant` pasa `MercadoPagoAccount` a una fila por consultorio
