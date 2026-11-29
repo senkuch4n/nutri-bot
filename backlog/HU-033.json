@@ -4,7 +4,7 @@
   "slug": "portal-por-consultorio",
   "titulo": "Resto de 025c/025d: portal, booking y soporte por consultorio",
   "origen": "Issue #91: entregas 025c/025d de la HU-025 que nunca se hicieron (detectado por el architect de la 028c).",
-  "estado": "arquitectura_lista",
+  "estado": "implementando",
   "lote": "lote-3-portal",
   "intentos_revision": 0,
   "hu": "docs/hu-autenticacion-permisos-tenant.md",
@@ -27,7 +27,7 @@
       "pr": "#92 (mergeado 2026-11-27; se descartó el commit de ENABLED_TENANT_IDS por HU-026)"
     },
     "025d": {
-      "estado": "arquitectura_lista",
+      "estado": "implementando",
       "migracion": true,
       "nota": "SupportGrant; espera el turno de migración",
       "skills_architect": [
@@ -36,7 +36,11 @@
       "worktree": "../Nutri-Bot-HU033d",
       "rama": "feat/HU-033-025d-soporte",
       "sdd": "Refactorizaciones/autenticacion-permisos-tenant.md §16 (2026-11-27)",
-      "migracion_nombre": "platform_support_access"
+      "migracion_nombre": "platform_support_access",
+      "modelo": "opus",
+      "skills": [
+        "migracion-prisma"
+      ]
     }
   },
   "notas": "025c sin migración: se puede implementar en paralelo al candado de migraciones.",
