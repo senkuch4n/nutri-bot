@@ -20,7 +20,7 @@ export function SupportModeBanner({ name, until, mode }: { name: string | null; 
         <ShieldAlert className="mt-0.5 size-4 shrink-0 sm:mt-0" strokeWidth={2} aria-hidden />
         <p className="min-w-0 flex-1 text-pretty">
           <span className="text-foreground">{title}</span>{" "}
-          <span className="whitespace-nowrap font-semibold">{detail}</span>
+          <span className="block font-semibold sm:inline">{detail}</span>
         </p>
       </div>
       <Suspense fallback={null}>
