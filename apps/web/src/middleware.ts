@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { Session } from "next-auth";
-import { loadAccessFacts } from "@nutri-bot/db/domain";
+import { decideSupportRequest, type AccessGrant, type SupportRequestKind } from "@nutri-bot/core";
+import { loadAccessFacts, recordSupportRequest } from "@nutri-bot/db/domain";
 import { auth } from "@/auth";
 import { createOnboardingAccessAdapter } from "@/lib/onboarding-access-adapter";
 import { loadOnboardedClinic } from "@/lib/onboarding-server";
@@ -53,7 +54,50 @@ export async function panelGate(req: NextRequest & { auth: Session | null }): Pr
     console.warn(`[auth] access_denied reason=${reason}`);
     return deny();
   }
+  if (access.grant.kind === "support") {
+    const kind: SupportRequestKind = isServerAction(req) ? "ACTION" : isApi ? "API" : "PAGE";
+    return supportGate(req, { userId, grant: access.grant, kind, pathname });
+  }
   return NextResponse.next();
+}
+
+const SUPPORT_AUDIT_UNAVAILABLE_PAGE = "No pudimos registrar el acceso de soporte. Probá de nuevo en unos minutos.";
+
+/** 025d (16.6.1): modo soporte. El adapter ya autorizó el request (permiso vigente sobre un consultorio que
+ *  opera); acá se decide qué puede hacer y se audita cada request. Si no se puede auditar, se corta (Q3).
+ *  Las server actions en READ_ONLY pasan al handler: requireTenantContext("write") las rechaza y audita.
+ *  Nunca se guarda query, cuerpo ni headers; en el log no van path ni ids. */
+async function supportGate(
+  req: NextRequest,
+  p: { userId: string; grant: Extract<AccessGrant, { kind: "support" }>; kind: SupportRequestKind; pathname: string },
+): Promise<Response> {
+  const { userId, grant, kind, pathname } = p;
+  const outcome = decideSupportRequest({ mode: grant.mode, kind, method: req.method, pathname });
+  const audited = await recordSupportRequest({
+    actorUserId: userId,
+    tenantId: grant.tenantId,
+    grantId: grant.grantId,
+    kind,
+    method: req.method,
+    path: pathname,
+    outcome,
+  });
+  if (!audited) {
+    return kind === "PAGE"
+      ? new Response(SUPPORT_AUDIT_UNAVAILABLE_PAGE, { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } })
+      : NextResponse.json({ error: "support_audit_unavailable" }, { status: 503 });
+  }
+  if (outcome === "ALLOWED") return NextResponse.next();
+
+  const reason = outcome === "DENIED_BLOCKED" ? "blocked" : "read_only";
+  console.warn(`[support] denied reason=${reason} kind=${kind}`);
+  if (kind === "PAGE") {
+    const target = new URL("/", req.nextUrl);
+    target.search = "";
+    target.searchParams.set("soporte", reason === "blocked" ? "bloqueado" : "solo-lectura");
+    return NextResponse.redirect(target);
+  }
+  return NextResponse.json({ error: reason === "blocked" ? "blocked_in_support" : "read_only" }, { status: 403 });
 }
 
 export default auth(panelGate);

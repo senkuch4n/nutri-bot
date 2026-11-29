@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadAccessFacts: vi.fn(),
+  recordSupportRequest: vi.fn(),
   loadOnboardedClinic: vi.fn(),
   getTenantSubscriptionGate: vi.fn(),
 }));
@@ -13,7 +14,10 @@ vi.mock("@/auth", () => ({ auth: (handler: unknown) => handler }));
 vi.mock("@/lib/tenant-context", () => ({ ENABLED_TENANT_IDS: ["legacy-tenant"] }));
 vi.mock("@/lib/onboarding-server", () => ({ loadOnboardedClinic: mocks.loadOnboardedClinic }));
 vi.mock("@/lib/onboarding-subscription-gate", () => ({ getTenantSubscriptionGate: mocks.getTenantSubscriptionGate }));
-vi.mock("@nutri-bot/db/domain", () => ({ loadAccessFacts: mocks.loadAccessFacts }));
+vi.mock("@nutri-bot/db/domain", () => ({
+  loadAccessFacts: mocks.loadAccessFacts,
+  recordSupportRequest: mocks.recordSupportRequest,
+}));
 
 import middleware, { config, panelGate } from "./middleware";
 
@@ -266,4 +270,136 @@ describe("matcher", () => {
       expect(matcher.test(pathname)).toBe(false);
     },
   );
+});
+
+describe("middleware · modo soporte (025d, 16.6.1)", () => {
+  const expiresAt = new Date("2030-01-01T00:00:00.000Z");
+  const support = (mode: "READ_ONLY" | "READ_WRITE") => ({
+    linked: true, memberships: [], platformOperator: true,
+    activeSupportGrants: [{ id: "grant-1", tenantId: "legacy-tenant", mode, expiresAt }],
+  });
+  const opSession = { userId: "operator", user: { email: "op@arzium.test" }, expires: "2030-01-01" };
+  const row = (kind: string, method: string, path: string, outcome: string) => ({
+    actorUserId: "operator", tenantId: "legacy-tenant", grantId: "grant-1", kind, method, path, outcome,
+  });
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.loadAccessFacts.mockResolvedValue(support("READ_ONLY"));
+    mocks.loadOnboardedClinic.mockResolvedValue(null);
+    mocks.getTenantSubscriptionGate.mockResolvedValue("pending");
+    mocks.recordSupportRequest.mockResolvedValue(true);
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  it("página en READ_ONLY → next() + una fila PAGE/ALLOWED con el path sin query", async () => {
+    passes(await panelGate(request("/pacientes/abc?token=secreto", { auth: opSession })));
+    expect(mocks.recordSupportRequest).toHaveBeenCalledOnce();
+    expect(mocks.recordSupportRequest).toHaveBeenCalledWith(row("PAGE", "GET", "/pacientes/abc", "ALLOWED"));
+    expect(JSON.stringify(mocks.recordSupportRequest.mock.calls)).not.toContain("secreto");
+  });
+
+  it("POST /api/appointments en READ_ONLY → 403 read_only + fila API/DENIED_READ_ONLY, log sin path ni ids", async () => {
+    const res = await panelGate(request("/api/appointments", { auth: opSession, method: "POST" }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "read_only" });
+    expect(mocks.recordSupportRequest).toHaveBeenCalledWith(row("API", "POST", "/api/appointments", "DENIED_READ_ONLY"));
+    expect(warn).toHaveBeenCalledWith("[support] denied reason=read_only kind=API");
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/appointments|grant-1|operator/);
+  });
+
+  it("GET a la API en READ_ONLY → pasa", async () => {
+    passes(await panelGate(api(opSession)));
+    expect(mocks.recordSupportRequest).toHaveBeenCalledWith(row("API", "GET", "/api/slots", "ALLOWED"));
+  });
+
+  it("server action en READ_ONLY → pasa al handler + fila ACTION/ALLOWED", async () => {
+    passes(await panelGate(action(opSession)));
+    expect(mocks.recordSupportRequest).toHaveBeenCalledWith(row("ACTION", "POST", "/pacientes", "ALLOWED"));
+  });
+
+  it("/ajustes/whatsapp en READ_WRITE → redirect /?soporte=bloqueado + DENIED_BLOCKED", async () => {
+    mocks.loadAccessFacts.mockResolvedValue(support("READ_WRITE"));
+    const res = await panelGate(request("/ajustes/whatsapp?x=1", { auth: opSession }));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://panel.example.test/?soporte=bloqueado");
+    expect(mocks.recordSupportRequest).toHaveBeenCalledWith(row("PAGE", "GET", "/ajustes/whatsapp", "DENIED_BLOCKED"));
+    expect(warn).toHaveBeenCalledWith("[support] denied reason=blocked kind=PAGE");
+  });
+
+  it("server action en /ajustes/whatsapp (READ_WRITE) → 403 blocked_in_support", async () => {
+    mocks.loadAccessFacts.mockResolvedValue(support("READ_WRITE"));
+    const res = await panelGate(request("/ajustes/whatsapp", { auth: opSession, method: "POST", headers: { "next-action": "x" } }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "blocked_in_support" });
+  });
+
+  it.each([
+    "/api/professional/signature",
+    "/api/mercadopago/oauth/callback?code=x",
+    "/api/google-calendar/oauth/callback?code=x",
+  ])("%s en READ_WRITE → 403 blocked_in_support", async (path) => {
+    mocks.loadAccessFacts.mockResolvedValue(support("READ_WRITE"));
+    const res = await panelGate(request(path, { auth: opSession }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "blocked_in_support" });
+  });
+
+  it("navegación a una ruta GET que escribe en READ_ONLY (página) → redirect /?soporte=solo-lectura", async () => {
+    // Ningún GET de página escribe hoy; se fuerza con un DELETE de página para cubrir la rama.
+    const res = await panelGate(request("/pacientes", { auth: opSession, method: "DELETE" }));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://panel.example.test/?soporte=solo-lectura");
+  });
+
+  it("POST a la API en READ_WRITE → pasa (auditado)", async () => {
+    mocks.loadAccessFacts.mockResolvedValue(support("READ_WRITE"));
+    passes(await panelGate(request("/api/appointments", { auth: opSession, method: "POST" })));
+    expect(mocks.recordSupportRequest).toHaveBeenCalledWith(row("API", "POST", "/api/appointments", "ALLOWED"));
+  });
+
+  it("auditoría que falla → 503 en página (texto) y 503 JSON en API y acción, nunca next()", async () => {
+    mocks.recordSupportRequest.mockResolvedValue(false);
+    const pageRes = await panelGate(page(opSession));
+    expect(pageRes.status).toBe(503);
+    expect(pageRes.headers.get("x-middleware-next")).toBeNull();
+    expect(await pageRes.text()).toBe("No pudimos registrar el acceso de soporte. Probá de nuevo en unos minutos.");
+    const apiRes = await panelGate(api(opSession));
+    expect(apiRes.status).toBe(503);
+    expect(await apiRes.json()).toEqual({ error: "support_audit_unavailable" });
+    const actionRes = await panelGate(action(opSession));
+    expect(actionRes.status).toBe(503);
+    expect(actionRes.headers.get("x-middleware-next")).toBeNull();
+  });
+
+  it("miembro → recordSupportRequest no se llama ni se loguea nada nuevo", async () => {
+    mocks.loadAccessFacts.mockResolvedValue(legacyOwner);
+    passes(await panelGate(page()));
+    passes(await panelGate(request("/api/appointments", { method: "POST" })));
+    passes(await panelGate(request("/ajustes/whatsapp")));
+    expect(mocks.recordSupportRequest).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["sin permiso vigente (vencido o revocado)", { linked: true, memberships: [], platformOperator: true, activeSupportGrants: [] }, "support_no_grant"],
+    ["operador revocado", { linked: true, memberships: [], platformOperator: false, activeSupportGrants: [] }, "no_membership"],
+  ] as const)("operador %s → sin acceso (redirect/401), sin auditoría", async (_n, f, reason) => {
+    mocks.loadAccessFacts.mockResolvedValue(f);
+    expectRedirectToInicio(await panelGate(page(opSession)));
+    await expectUnauthorized(await panelGate(api(opSession)));
+    expect(mocks.recordSupportRequest).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(`[auth] access_denied reason=${reason}`);
+  });
+
+  it("soporte en un consultorio nuevo sin suscripción → sin acceso aunque pida /ajustes/suscripcion", async () => {
+    mocks.loadAccessFacts.mockResolvedValue({
+      ...support("READ_WRITE"),
+      activeSupportGrants: [{ id: "grant-1", tenantId: "clinic-new", mode: "READ_WRITE", expiresAt }],
+    });
+    mocks.loadOnboardedClinic.mockResolvedValue({ name: "Nuevo", timeZone: "America/Montevideo", setupComplete: true });
+    expectRedirectToInicio(await panelGate(request("/ajustes/suscripcion", { auth: opSession })));
+    expect(mocks.recordSupportRequest).not.toHaveBeenCalled();
+  });
 });
