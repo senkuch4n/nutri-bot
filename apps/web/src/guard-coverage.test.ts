@@ -2,7 +2,9 @@
 //   (a) un archivo "use server" del panel o de /api exporta una función que no pasa por
 //       requireTenantContext( / requireOwnerContext( / requirePageContext( (directo o vía un helper local);
 //   (b) un route.ts de /api (salvo api/auth y api/webhooks) o del panel no lee el contexto;
-//   (c) aparece el adaptador legacy, getProfessional( o `where: { id: 1 }` en el panel, /api, el portal o lib/.
+//   (c) aparece el adaptador legacy, getProfessional( o `where: { id: 1 }` en el panel, /api, el portal o lib/;
+//   (d) 025d: una función de un archivo "use server" llama a requireTenantContext("read") sin estar en la lista
+//       cerrada READ_ACTIONS (en modo soporte READ_ONLY, "read" deja pasar: tiene que ser de solo lectura).
 // Con el middleware dejando pasar las server actions al handler (6.3), (a) es la barrera de las acciones.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -18,7 +20,19 @@ const SUSCRIPCION = join(APP, "(suscripcion)");
 const API = join(APP, "api");
 const LIB = join(SRC, "lib");
 
-const ACTION_GUARDS = ["requireTenantContext(", "requireOwnerContext(", "requirePageContext("];
+const ACTION_GUARDS = ["requireTenantContext(", "requireOwnerContext(", "requirePageContext(", "requireMemberContext("];
+
+/** 025d (16.9.3, regla d): server actions que usan requireTenantContext("read") y que se revisó que no escriben.
+ *  Clave: "<archivo relativo a src>#<función de nivel superior>". */
+const READ_ACTIONS = new Set([
+  "app/(panel)/actions.ts#listAppointmentPatientsAction",
+  "app/(panel)/actions.ts#getAppointmentRemindersAction",
+  "app/(panel)/actions.ts#getRescheduleSlotsAction",
+  "app/(panel)/recipe-picker-actions.ts#listPickerRecipesAction",
+  "app/(panel)/recipe-picker-actions.ts#getRecipePreviewAction",
+  "app/(panel)/alimentos/actions.ts#createOwnFoodAction",
+]);
+const READ_CALL = /requireTenantContext\(\s*["']read["']\s*\)/;
 /** HU-029b: cuentan como guarda SOLO en archivos bajo app/(suscripcion)/ (dejan pasar a la OWNER en onboarding). */
 const SUBSCRIPTION_GUARDS = ["requireSubscriptionOwnerContext(", "requireSubscriptionReadContext("];
 const guardsFor = (path: string) => (path.startsWith(SUSCRIPCION) ? [...ACTION_GUARDS, ...SUBSCRIPTION_GUARDS] : ACTION_GUARDS);
@@ -120,6 +134,20 @@ describe("guard-coverage (HU-025, 10.2)", () => {
     expect(exported.length).toBeGreaterThan(0);
     const unguarded = exported.filter((f) => !guarded(f, all, guardsFor(path))).map((f) => f.name);
     expect(unguarded).toEqual([]);
+  });
+
+  // 025d (regla d): lista cerrada de acciones de solo lectura.
+  const readCalls = serverFiles.flatMap((path) =>
+    topLevelFunctions(readFileSync(path, "utf8")).filter((f) => READ_CALL.test(f.body)).map((f) => `${rel(path)}#${f.name}`));
+
+  it("(d) toda llamada a requireTenantContext(\"read\") en server actions está en la lista cerrada", () => {
+    const unexpected = readCalls.filter((key) => !READ_ACTIONS.has(key));
+    expect(unexpected, "acción de lectura nueva: confirmar que no escribe y agregarla a la lista").toEqual([]);
+  });
+
+  it("(d) la lista cerrada no tiene entradas viejas y el asistente ya no está (Δ9)", () => {
+    expect([...READ_ACTIONS].filter((key) => !readCalls.includes(key))).toEqual([]);
+    expect(readCalls.some((key) => key.startsWith("app/(panel)/asistente/"))).toBe(false);
   });
 
   const routes = scope.filter((p) => /[\\/]route\.ts$/.test(p) && !API_EXEMPT.some((dir) => p.startsWith(dir)));
