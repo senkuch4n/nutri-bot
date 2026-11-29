@@ -127,11 +127,55 @@ export function deleteMealItem(t: TenantRef, itemId: string) {
   return prisma.planMealItem.delete({ where: { id: itemId, meal: { plan: ownedPlanWhere(t.tenantId) } } });
 }
 
-export function savePlanPdf(t: TenantRef, planId: string, data: { data: Buffer; fileName: string }) {
+/** HU-032a (D7): `design` = diseño y revisión con que salió el PDF; sin él (o null) = PDF legacy.
+ *  Se escriben en el MISMO update que el PDF. La FK compuesta (pdfDesignId, tenantId) rechaza un
+ *  diseño de otro consultorio (P2003: no se escribe nada). */
+export function savePlanPdf(
+  t: TenantRef,
+  planId: string,
+  data: { data: Buffer; fileName: string; design?: { id: string; revision: number } | null },
+) {
   return prisma.nutritionPlan.update({
     where: { id: planId, ...ownedPlanWhere(t.tenantId) },
-    data: { pdfData: data.data, pdfFileName: data.fileName, pdfGeneratedAt: new Date() },
+    data: {
+      pdfData: data.data,
+      pdfFileName: data.fileName,
+      pdfGeneratedAt: new Date(),
+      pdfDesignId: data.design?.id ?? null,
+      pdfDesignRevision: data.design?.revision ?? null,
+    },
   });
+}
+
+/**
+ * HU-032a (SDD 6.2): diseño del último PDF del plan y predeterminado actual del consultorio (para la
+ * tarjeta "Enviar al paciente"). null si el plan no es del consultorio. El predeterminado se lee acá
+ * (sin `content`) en vez de importar domain/documentDesigns.ts: este módulo lo carga el bot, que no
+ * tiene que cargar zod ni el contrato.
+ */
+export async function getPlanPdfDesignInfo(
+  t: TenantRef,
+  planId: string,
+): Promise<{
+  last: { id: string; name: string; revision: number } | null;
+  lastRevision: number | null;
+  current: { id: string; name: string; revision: number } | null;
+} | null> {
+  const [plan, current] = await Promise.all([
+    prisma.nutritionPlan.findUnique({
+      where: { id: planId, ...ownedPlanWhere(t.tenantId) },
+      select: {
+        pdfDesignRevision: true,
+        pdfDesign: { select: { id: true, name: true, revision: true } },
+      },
+    }),
+    prisma.documentDesign.findFirst({
+      where: { tenantId: t.tenantId, kind: "PLAN", isDefault: true, status: "ACTIVE" },
+      select: { id: true, name: true, revision: true },
+    }),
+  ]);
+  if (!plan) return null;
+  return { last: plan.pdfDesign ?? null, lastRevision: plan.pdfDesignRevision, current: current ?? null };
 }
 
 export function enqueuePlanPdfMessage(t: TenantRef, params: { planId: string; toJid: string; caption: string }) {

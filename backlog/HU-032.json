@@ -11,9 +11,31 @@
   "sdd": "Refactorizaciones/nutribot-studio.md",
   "rama": "feat/HU-032-nutribot-studio",
   "lock": "https://github.com/senkuch4n/nutri-bot/issues/90",
-  "notas": "HU paraguas: T0/T1 sin migración; la primera migración (T2) espera el candado del equipo (HU-026 de Leo, 028c). 2026-11-27: el usuario pidió diseño en Figma de la 032a antes de validar (lo validan Joel y Leo); diseño → progress/diseno_HU-032a.md.",
+  "notas": "HU paraguas: T0/T1 sin migración; la primera migración (T2) espera el candado del equipo (HU-026 de Leo, 028c). 2026-11-27: el usuario pidió diseño en Figma de la 032a antes de validar (lo validan Joel y Leo); diseño → progress/diseno_HU-032a.md. 2026-11-28: HU-027 mergeada (#105), turno de migración para 032a-1; implementer Opus con migracion-prisma, ui, apple-design. 2026-11-28: 032a-1 implementada (c24578f..267c41c), migración 20261128191955_document_designs; pendiente medición en VPS (A7.2).",
   "skills_architect": [
     "migracion-prisma",
     "ui"
-  ]
+  ],
+  "entrega_actual": "032a-2",
+  "entregas": {
+    "032a-1": {
+      "estado": "aprobada",
+      "migracion": true,
+      "modelo": "opus",
+      "modelo_reviewer": "sonnet",
+      "skills": [
+        "migracion-prisma",
+        "ui",
+        "apple-design"
+      ],
+      "impl": "progress/impl_HU-032a-1.md",
+      "commits": "c24578f..267c41c",
+      "review": "progress/review_HU-032a-1.md",
+      "pendiente": "medición en VPS (A7.2, p95 ≤ 2,5 s)"
+    },
+    "032a-2": {
+      "estado": "arquitectura_lista",
+      "migracion": false
+    }
+  }
 }
