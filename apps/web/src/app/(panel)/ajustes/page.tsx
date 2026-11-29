@@ -5,8 +5,10 @@ import {
   PROFESSIONAL_TEXT,
   SETTINGS_TEXT as T,
   SUBSCRIPTION_TEXT,
+  SUPPORT_TEXT,
   TEAM_TEXT,
   formatInTimeZone,
+  formatSupportUntil,
   formatPhone,
   professionalLogoNotice,
   professionalSignatureLines,
@@ -14,7 +16,13 @@ import {
   type MercadoPagoConnectionStatus,
 } from "@nutri-bot/core";
 import { prisma } from "@nutri-bot/db";
-import { getMercadoPagoConnectionView, getTenantSubscriptionView, listTenantMembers, type TenantSubscriptionView } from "@nutri-bot/db/domain";
+import {
+  getMercadoPagoConnectionView,
+  getTenantSubscriptionView,
+  listActiveSupportGrants,
+  listTenantMembers,
+  type TenantSubscriptionView,
+} from "@nutri-bot/db/domain";
 import { getGoogleCalendarConnectionView } from "@nutri-bot/db/domain/googleCalendar";
 import { GroupedList, GroupedListRow } from "@/components/grouped-list";
 import { Alert, ButtonLink } from "@/components/ui";
@@ -92,7 +100,7 @@ export default async function AjustesPage() {
   const isOwner = ctx.access.kind === "member" && ctx.access.role === "OWNER";
   // 025d (C2): en modo soporte la firma no se muestra (ni se puede cambiar).
   const isSupport = ctx.access.kind === "support";
-  const [pro, botStatus, logo, mp, gc, members, subscriptionView] = await Promise.all([
+  const [pro, botStatus, logo, mp, gc, members, subscriptionView, supportGrants] = await Promise.all([
     getTenantProfessional(ctx.tenantId),
     // HU-025: el estado de WhatsApp y el logo son los del consultorio de la sesión.
     prisma.botStatus.findUnique({ where: { tenantId: ctx.tenantId } }),
@@ -103,6 +111,8 @@ export default async function AjustesPage() {
     isOwner ? listTenantMembers(ctx.tenantId) : Promise.resolve(null),
     // HU-029b: la suscripción del consultorio (sin ids ni URLs de MP).
     getTenantSubscriptionView({ tenantId: ctx.tenantId }, { userId: ctx.userId }),
+    // 025d (C4): la responsable ve los permisos de soporte vigentes (solo modo y vencimiento).
+    isOwner ? listActiveSupportGrants(ctx.tenantId, new Date()) : Promise.resolve([]),
   ]);
   const subscriptionText = subscriptionSummary(subscriptionView);
   const googleConnected = gc.status === "connected";
@@ -343,6 +353,10 @@ export default async function AjustesPage() {
         sinceLabel: formatInTimeZone(m.createdAt, pro.timezone, "dd/MM/yyyy"),
         isSelf: m.userId === ctx.userId,
       }))}
+      supportGrants={supportGrants.map((g) => {
+        const until = formatSupportUntil(g.expiresAt, pro.timezone);
+        return { label: g.mode === "READ_WRITE" ? SUPPORT_TEXT.teamRowReadWrite(until) : SUPPORT_TEXT.teamRowReadOnly(until) };
+      })}
     />
   ) : undefined;
   // HU-029b (§B.6.3): visible para todos los miembros; la gestión vive en /ajustes/suscripcion.

@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement } from "react";
 
-const mocks = vi.hoisted(() => ({ ctx: vi.fn(), members: vi.fn(), botStatus: vi.fn(), logo: vi.fn(), mpView: vi.fn(), gcView: vi.fn(), subView: vi.fn() }));
+const mocks = vi.hoisted(() => ({ ctx: vi.fn(), members: vi.fn(), supportGrants: vi.fn(), botStatus: vi.fn(), logo: vi.fn(), mpView: vi.fn(), gcView: vi.fn(), subView: vi.fn() }));
 const Null = vi.hoisted(() => () => null);
 const SigForm = vi.hoisted(() => () => null);
 const MP = vi.hoisted(() => ({
@@ -28,6 +28,7 @@ const UI = vi.hoisted(() => ({
 }));
 vi.mock("@nutri-bot/db/domain", () => ({
   listTenantMembers: mocks.members,
+  listActiveSupportGrants: mocks.supportGrants,
   getMercadoPagoConnectionView: mocks.mpView,
   getTenantSubscriptionView: mocks.subView,
 }));
@@ -75,6 +76,7 @@ beforeEach(() => {
   mocks.subView.mockResolvedValue({ availability: "unavailable", plans: [], trialUsed: false, subscription: null });
   mocks.botStatus.mockResolvedValue(null);
   mocks.logo.mockResolvedValue(null);
+  mocks.supportGrants.mockResolvedValue([]);
   mocks.members.mockResolvedValue([
     { userId: "u-1", email: "owner@example.test", role: "OWNER", createdAt: new Date("2026-11-01T12:00:00Z") },
     { userId: "u-2", email: "staff@example.test", role: "STAFF", createdAt: new Date("2026-11-02T12:00:00Z") },
@@ -304,5 +306,39 @@ describe("Ajustes → firma en modo soporte (025d)", () => {
     const el = (await AjustesPage()) as ReactElement<TabsProps>;
     const form = findElement(el.props.panels.pdf, SigForm);
     expect(form?.props.hiddenInSupport).toBe(hidden);
+  });
+});
+
+describe("Ajustes → Equipo · permisos de soporte (025d, C4)", () => {
+  const supportCtx = {
+    userId: "op", tenantId: "tenant-a", agendaId: "agenda-a", professionalId: 1,
+    access: { kind: "support", tenantId: "tenant-a", grantId: "g", mode: "READ_WRITE", expiresAt: new Date("2030-01-01") },
+  };
+
+  it("OWNER: lee los permisos vigentes de su consultorio y los pasa formateados en la zona de la profesional", async () => {
+    mocks.ctx.mockResolvedValue(ctx("OWNER"));
+    mocks.supportGrants.mockResolvedValue([
+      { mode: "READ_ONLY", expiresAt: new Date("2026-12-01T12:05:00.000Z") },
+      { mode: "READ_WRITE", expiresAt: new Date("2026-12-02T00:00:00.000Z") },
+    ]);
+    const el = (await AjustesPage()) as ReactElement<TabsProps>;
+    expect(mocks.supportGrants).toHaveBeenCalledWith("tenant-a", expect.any(Date));
+    const team = el.props.panels.equipo as ReactElement<{ supportGrants: { label: string }[] }>;
+    // La profesional del mock está en UTC.
+    expect(team.props.supportGrants).toEqual([
+      { label: "Acceso de solo lectura hasta el 01/12 12:05" },
+      { label: "Acceso con permiso para editar hasta el 02/12 00:00" },
+    ]);
+  });
+
+  it.each([
+    ["soporte", supportCtx],
+    ["STAFF", ctx("STAFF")],
+  ] as const)("%s: no llama a listTenantMembers ni a listActiveSupportGrants, ni ve Equipo", async (_n, c) => {
+    mocks.ctx.mockResolvedValue(c);
+    const el = (await AjustesPage()) as ReactElement<TabsProps>;
+    expect(mocks.members).not.toHaveBeenCalled();
+    expect(mocks.supportGrants).not.toHaveBeenCalled();
+    expect(el.props.tabs).not.toContain("equipo");
   });
 });
