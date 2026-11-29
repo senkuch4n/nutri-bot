@@ -3,6 +3,8 @@ import { Wordmark } from "@/components/brand";
 import { Toaster } from "@/components/primitives/sonner";
 import { PanelShell } from "@/components/shell/panel-shell";
 import { SignOutButton } from "@/components/shell/sign-out-button";
+import { SupportModeBanner } from "@/components/shell/support-mode-banner";
+import { getSupportBannerData } from "@/lib/shell";
 import { getTenantAccess, requireSubscriptionPageContext } from "@/lib/tenant-context";
 
 /**
@@ -12,9 +14,17 @@ import { getTenantAccess, requireSubscriptionPageContext } from "@/lib/tenant-co
  */
 export default async function SubscriptionLayout({ children }: { children: React.ReactNode }) {
   const sctx = await requireSubscriptionPageContext();
-  if (!sctx.onboarding) return <PanelShell tenantId={sctx.tenantId}>{children}</PanelShell>;
-
   const access = await getTenantAccess(); // cacheado por request
+  if (!sctx.onboarding) {
+    // 025d (9.3): un soporte operativo también ve la franja acá (nunca llega en onboarding).
+    const support = access.ok ? await getSupportBannerData(access.ctx) : null;
+    return (
+      <PanelShell tenantId={sctx.tenantId} supportBanner={support ? <SupportModeBanner {...support} /> : undefined}>
+        {children}
+      </PanelShell>
+    );
+  }
+
   const clinicName = !access.ok && access.reason === "onboarding_pending" ? access.clinicName : null;
   return (
     <ConfirmProvider>
