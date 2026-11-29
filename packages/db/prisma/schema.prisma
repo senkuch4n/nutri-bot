@@ -41,6 +41,9 @@ model Tenant {
   /// HU-032a: diseños de documentos e imágenes del consultorio.
   documentDesigns        DocumentDesign[]
   documentAssets         DocumentAsset[]
+  /// HU-025 (025d): permisos de soporte de Arzium sobre este consultorio y su auditoría.
+  supportGrants          SupportGrant[]
+  platformAuditEvents    PlatformAuditEvent[]
 }
 
 model User {
@@ -58,11 +61,100 @@ model User {
   googleCalendarOAuthStates GoogleCalendarOAuthState[]
   /// HU-029: suscripciones que esta persona inició (prueba gratis una vez por persona, D7b).
   startedSubscriptions      TenantSubscription[]
+  /// HU-025 (025d): operador de Arzium (soporte) y eventos de auditoría de plataforma que hizo.
+  platformOperator          PlatformOperator?
+  platformAuditEvents       PlatformAuditEvent[]
 }
 
 enum TenantRole {
   OWNER
   STAFF
+}
+
+enum SupportAccessMode {
+  READ_ONLY
+  READ_WRITE
+}
+
+enum PlatformAuditAction {
+  SUPPORT_REQUEST
+  GRANT_CREATED
+  GRANT_REVOKED
+  OPERATOR_GRANTED
+  OPERATOR_REVOKED
+}
+
+enum SupportRequestKind {
+  PAGE
+  ACTION
+  API
+}
+
+enum SupportRequestOutcome {
+  ALLOWED
+  DENIED_READ_ONLY
+  DENIED_BLOCKED
+}
+
+/// HU-025 (D2): operador de Arzium. Separado de TenantRole: por sí solo no da acceso a ningún consultorio.
+/// Solo lo crea/revoca scripts/tenant-access.ts. Un operador no puede tener membresía (C6).
+model PlatformOperator {
+  userId        String         @id
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdAt     DateTime       @default(now())
+  revokedAt     DateTime?
+  supportGrants SupportGrant[]
+}
+
+/// HU-025 (D2): permiso temporal de soporte sobre un consultorio. No se borra ni se edita: vence o se revoca
+/// una vez (trigger SQL). Ventana máx. 7 días (CHECK). Un vigente por operador (lo impone el script).
+model SupportGrant {
+  id          String               @id @default(cuid())
+  userId      String
+  operator    PlatformOperator     @relation(fields: [userId], references: [userId], onDelete: Restrict)
+  tenantId    String
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  mode        SupportAccessMode    @default(READ_ONLY)
+  /// Motivo corto, sin datos de pacientes: 3 a 200 caracteres, sin saltos de línea (CHECK + script).
+  reason      String               @db.VarChar(200)
+  startsAt    DateTime
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime             @default(now())
+  auditEvents PlatformAuditEvent[]   @relation("PlatformAuditEventGrant")
+  /// Lado inverso de la FK compuesta (grantId, tenantId). Mismas filas que auditEvents.
+  auditEventsInTenant PlatformAuditEvent[] @relation("PlatformAuditEventGrantTenant")
+
+  /// Destino de la FK compuesta (grantId, tenantId) de PlatformAuditEvent (agregada a mano en el SQL).
+  @@unique([id, tenantId])
+  @@index([userId, expiresAt])
+  @@index([tenantId, expiresAt])
+}
+
+/// HU-025 (D2): auditoría append-only (trigger SQL). Solo ids, acción y pathname sin query. Nunca contenido
+/// clínico, cuerpos, headers, query strings ni tokens.
+model PlatformAuditEvent {
+  id          BigInt                 @id @default(autoincrement())
+  occurredAt  DateTime               @default(now())
+  actorUserId String
+  actor       User                   @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  tenantId    String?
+  tenant      Tenant?                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  grantId     String?
+  grant       SupportGrant?          @relation("PlatformAuditEventGrant", fields: [grantId], references: [id], onDelete: Restrict)
+  /// FK compuesta: el consultorio del evento es el del permiso. Modelada para que Prisma no la borre en
+  /// migraciones futuras (es la "PlatformAuditEvent_grant_tenant_fkey" del SQL de 025d). Usar `grant`.
+  grantTenant SupportGrant?          @relation("PlatformAuditEventGrantTenant", fields: [grantId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Restrict, map: "PlatformAuditEvent_grant_tenant_fkey")
+  action      PlatformAuditAction
+  requestKind SupportRequestKind?
+  outcome     SupportRequestOutcome?
+  method      String?                @db.VarChar(10)
+  /// auditPath(): pathname sin query ni fragmento, máx. 300. Puede contener ids opacos (cuid), nunca texto.
+  path        String?                @db.VarChar(300)
+
+  @@index([tenantId, occurredAt])
+  @@index([actorUserId, occurredAt])
+  @@index([grantId, occurredAt])
 }
 
 model TenantMembership {
