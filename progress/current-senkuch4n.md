@@ -454,3 +454,4 @@ orquestador, para que las revise a la mañana:
 ## 2026-12-05
 - Pendientes: #108 (revisión de Leo), #47 (viejo, decidir), publicar develop→main, 028b-2, 029c, 032a-2, fixchicos sin commitear (../Nutri-Bot-fixchicos), test-confirm-attendance.ts.
 - Arranca 032a-2 (galería, editor y vista previa; sin migración).
+- 032a-2 → implementando (Opus; apple-design, ui-animation) en ../Nutri-Bot-HU032a2.
