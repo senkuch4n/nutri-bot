@@ -1,4 +1,4 @@
-import { dayKeyFromDbDate, dayRangeUtc, isValidDayKey } from "@nutri-bot/core";
+import { dayKeyFromDbDate, dayKeyInTz, dayRangeUtc, isValidDayKey, shiftDayKey } from "@nutri-bot/core";
 import { prisma, type Prisma } from "../index";
 import {
   lockTenantScheduling,
@@ -52,6 +52,40 @@ async function loadImpact(db: Prisma.TransactionClient, { scope, professional }:
   // need not be acknowledged, and payment confirmation without a time change need not reprompt.
   const acknowledgement = appointments.map(({ id, startsAt, endsAt }) => JSON.stringify([id, startsAt, endsAt]));
   return { appointments, acknowledgement };
+}
+
+/** Civil dates are stored at UTC midnight; the lookup day comes from the agenda's zone. */
+export function findActiveAgendaAbsence(
+  db: Pick<Prisma.TransactionClient, "agendaAbsence">,
+  { scope, professional }: SchedulingContext,
+  at: Date,
+) {
+  const day = new Date(`${dayKeyInTz(at, professional.timezone)}T00:00:00Z`);
+  return db.agendaAbsence.findFirst({
+    where: { ...scope, startsOn: { lte: day }, endsOn: { gte: day } },
+    orderBy: { endsOn: "desc" },
+    select: { endsOn: true },
+  });
+}
+
+/** End of the uninterrupted absence containing the agenda's current civil date. */
+export async function getActiveAgendaAbsence(tenant: TenantRef, at: Date) {
+  const { scope, professional } = await resolveTenantSchedulingContext(prisma, tenant.tenantId);
+  const today = dayKeyInTz(at, professional.timezone);
+  const candidates = await prisma.agendaAbsence.findMany({
+    where: { ...scope, endsOn: { gte: new Date(`${today}T00:00:00Z`) } },
+    orderBy: { startsOn: "asc" },
+    select: { startsOn: true, endsOn: true },
+  });
+
+  let endsOn: string | null = null;
+  for (const row of candidates) {
+    const firstOpenDay = endsOn === null ? today : shiftDayKey(endsOn, 1);
+    if (dayKeyFromDbDate(row.startsOn) > firstOpenDay) break;
+    const candidateEnd = dayKeyFromDbDate(row.endsOn);
+    if (endsOn === null || candidateEnd > endsOn) endsOn = candidateEnd;
+  }
+  return endsOn === null ? null : { endsOn };
 }
 
 export async function listAgendaAbsences(tenant: TenantRef) {

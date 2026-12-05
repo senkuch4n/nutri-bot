@@ -18,6 +18,21 @@ export function greetByName(name: string, menuText: string = MENU): string {
   return `¡Gracias, ${name}! 🙌\n\n${menuText}`;
 }
 
+const absenceDate = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "long", timeZone: "UTC" });
+
+function absenceDay(dayKey: string): string {
+  return absenceDate.format(new Date(`${dayKey}T00:00:00Z`));
+}
+
+export function absenceGreeting(endsOn: string, returnsOn: string): string {
+  return `¡Hola! La nutricionista no está atendiendo hasta el ${absenceDay(endsOn)} inclusive. Retoma la atención a partir del ${absenceDay(returnsOn)}. Mientras tanto, podés consultar los próximos turnos disponibles por acá.`;
+}
+
+export function deferredInquiry(returnsOn: string, saved: boolean): string {
+  const intro = saved ? "Guardé tu consulta." : "Escribí tu consulta y la dejo pendiente.";
+  return `${intro} No esperes una respuesta antes del ${absenceDay(returnsOn)}.`;
+}
+
 export function welcomeBack(name: string, menuText: string = MENU): string {
   return `¡Hola de nuevo, ${name}! 👋\n\n${menuText}`;
 }

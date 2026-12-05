@@ -3,14 +3,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   $transaction: vi.fn(), $queryRaw: vi.fn(),
   agenda: { findFirst: vi.fn() },
-  agendaAbsence: { findUniqueOrThrow: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  agendaAbsence: { findFirst: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
   appointment: { findMany: vi.fn(), update: vi.fn(), delete: vi.fn() },
   availabilityException: { update: vi.fn(), delete: vi.fn() },
   outboundMessage: { create: vi.fn() },
 }));
 vi.mock("../index", () => ({ prisma: db }));
 
-import { listAgendaAbsences, previewAgendaAbsence, removeAgendaAbsence, saveAgendaAbsence } from "./absences";
+import { getActiveAgendaAbsence, listAgendaAbsences, previewAgendaAbsence, removeAgendaAbsence, saveAgendaAbsence } from "./absences";
 
 const tenant = { tenantId: "tenant" };
 const scope = { ...tenant, agendaId: "agenda" };
@@ -32,6 +32,47 @@ beforeEach(() => {
   db.agendaAbsence.update.mockImplementation(async ({ data }) => ({ id: row.id, ...data }));
   db.agendaAbsence.findUniqueOrThrow.mockResolvedValue(row);
   db.agendaAbsence.findMany.mockResolvedValue([row]);
+});
+
+it("looks up inclusive civil dates in the tenant's primary agenda", async () => {
+  db.agendaAbsence.findFirst.mockImplementation(async ({ where }) =>
+    row.startsOn <= where.startsOn.lte && row.endsOn >= where.endsOn.gte ? row : null);
+  db.agendaAbsence.findMany.mockImplementation(async ({ where }) => {
+    expect(where).toMatchObject(scope);
+    return row.endsOn >= where.endsOn.gte ? [row] : [];
+  });
+  await expect(getActiveAgendaAbsence(tenant, new Date("2027-01-01T02:59:59Z"))).resolves.toBeNull();
+  await expect(getActiveAgendaAbsence(tenant, new Date("2027-01-01T03:00:00Z"))).resolves.toEqual({ endsOn: range.endsOn });
+  await expect(getActiveAgendaAbsence(tenant, new Date("2027-01-21T02:59:59Z"))).resolves.toEqual({ endsOn: range.endsOn });
+  await expect(getActiveAgendaAbsence(tenant, new Date("2027-01-21T03:00:00Z"))).resolves.toBeNull();
+  expect(db.agenda.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { ...tenant, isPrimary: true } }));
+  expect(db.agendaAbsence.create).not.toHaveBeenCalled();
+  expect(db.outboundMessage.create).not.toHaveBeenCalled();
+});
+
+it("extends an active range across overlaps and consecutive days, but stops at the first open civil day", async () => {
+  const ranges = [
+    ["2027-01-01", "2027-01-20"],
+    ["2027-01-15", "2027-01-21"],
+    ["2027-01-20", "2027-01-20"], // contained; must not shorten the chain
+    ["2027-01-22", "2027-01-24"],
+    ["2027-01-26", "2027-01-31"], // Jan 25 is open
+  ].map(([starts, ends]) => ({ startsOn: civil(starts!), endsOn: civil(ends!) }));
+  db.agendaAbsence.findFirst.mockImplementation(async ({ where }) => ranges
+    .filter((range) => range.startsOn <= where.startsOn.lte && range.endsOn >= where.endsOn.gte)
+    .sort((a, b) => b.endsOn.getTime() - a.endsOn.getTime())[0] ?? null);
+  db.agendaAbsence.findMany.mockImplementation(async ({ where }) => {
+    expect(where).toMatchObject(scope);
+    return ranges.filter((range) => range.endsOn >= where.endsOn.gte);
+  });
+
+  await expect(getActiveAgendaAbsence(tenant, new Date("2027-01-21T02:59:59Z"))).resolves.toEqual({ endsOn: "2027-01-24" });
+  expect(db.agendaAbsence.findMany).toHaveBeenCalledTimes(1);
+  expect(db.agendaAbsence.findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: { startsOn: "asc" } }));
+  await expect(getActiveAgendaAbsence(tenant, new Date("2027-01-25T03:00:00Z"))).resolves.toBeNull();
+  await expect(getActiveAgendaAbsence(tenant, new Date("2027-01-26T03:00:00Z"))).resolves.toEqual({ endsOn: "2027-01-31" });
+  expect(db.agendaAbsence.update).not.toHaveBeenCalled();
+  expect(db.outboundMessage.create).not.toHaveBeenCalled();
 });
 
 it.each([
