@@ -41,6 +41,7 @@ vi.mock("@nutri-bot/db/domain/tenantScope", () => ({
   resolveTenantSchedulingContext: async () => ({ professional: { phoneJid: null } }),
 }));
 vi.mock("./tenant", () => ({ getConversationTenant: mocks.conversationTenant }));
+vi.mock("@nutri-bot/db/domain/absences", () => ({ getActiveAgendaAbsence: async () => null }));
 vi.mock("./booking", () => ({}));
 vi.mock("./ai/runtime", () => ({ getBotAiRuntime: () => null, getBotAiConfig: () => resolveBotAiEnv({}) }));
 vi.mock("./logger", () => ({ logger: { error: mocks.error, warn: mocks.warn } }));

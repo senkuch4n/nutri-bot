@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     },
     outboundMessage: { create: vi.fn() },
     agenda: { findFirst: vi.fn() },
+    agendaAbsence: { findFirst: vi.fn() },
     patient: { findFirst: vi.fn() },
   },
 }));
@@ -52,10 +53,31 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.prisma.agenda.findFirst.mockResolvedValue(primaryAgenda(PRO));
   mocks.prisma.patient.findFirst.mockResolvedValue({ id: "p1" });
+  mocks.prisma.agendaAbsence.findFirst.mockResolvedValue(null);
   mocks.prisma.$transaction.mockImplementation((fn: (tx: typeof mocks.prisma) => unknown) => fn(mocks.prisma));
 });
 
 describe("enqueueAfterHoursDigest", () => {
+  it("pauses during absence without marking unrelated eligible inquiries; resumes their usual digest at return", async () => {
+    const now = new Date("2027-01-20T12:00:00Z");
+    const returning = new Date("2027-01-21T12:00:00Z");
+    mocks.prisma.agendaAbsence.findFirst.mockResolvedValueOnce({ id: "off", startsOn: new Date("2027-01-01"), endsOn: new Date("2027-01-20") });
+    mocks.prisma.patientInquiry.findMany.mockResolvedValue([row("older", "Ana", "123", NIGHT_NOW)]);
+    mocks.prisma.outboundMessage.create.mockResolvedValue({ id: "usual-digest" });
+    mocks.prisma.patientInquiry.updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(enqueueAfterHoursDigest(T, { now })).resolves.toEqual({ digested: 0, outboundId: null });
+    expect(mocks.prisma.outboundMessage.create).not.toHaveBeenCalled();
+    expect(mocks.prisma.patientInquiry.updateMany).not.toHaveBeenCalled();
+    await expect(enqueueAfterHoursDigest(T, { now: returning })).resolves.toEqual({ digested: 1, outboundId: "usual-digest" });
+    expect(mocks.prisma.patientInquiry.findMany.mock.calls).toEqual([[expect.objectContaining({
+      where: expect.objectContaining({ receivedAfterHours: true, patient: T }),
+    })]]);
+    expect(mocks.prisma.patientInquiry.updateMany.mock.calls).toEqual([[{
+      where: { id: { in: ["older"] }, digestedAt: null, patient: T }, data: { digestedAt: returning },
+    }]]);
+  });
+
   it("dentro de la franja no hace nada", async () => {
     await expect(enqueueAfterHoursDigest(T, { now: NIGHT_NOW })).resolves.toEqual({ digested: 0, outboundId: null });
     expect(mocks.prisma.$transaction).not.toHaveBeenCalled();
@@ -157,10 +179,31 @@ describe("recordInquiryMessage", () => {
     expect(r).toEqual({ inquiry: { id: "i1", body: "a\nb" }, created: false });
     expect(mocks.prisma.patientInquiry.create).not.toHaveBeenCalled();
     // El texto viaja como parámetro, con el salto de línea adelante y ya recortado.
-    const values = mocks.prisma.$executeRaw.mock.calls[0]!.slice(1);
+    const [strings, ...values] = mocks.prisma.$executeRaw.mock.calls[0]!;
+    expect((strings as string[]).join("?")).toContain(
+      `"lastMessageAt" = (?::timestamptz AT TIME ZONE 'UTC'), "updatedAt" = (?::timestamptz AT TIME ZONE 'UTC')`,
+    );
+    expect(values.slice(1, 3)).toEqual([at, expect.any(Date)]);
     expect(values).toContain("\nb");
     expect(values).toContain("i1");
     expect(values).toContain("p1");
+  });
+
+  it("a deferred message cannot join a digest-eligible pending inquiry", async () => {
+    // No matching update with the absence-specific eligibility guard.
+    mocks.prisma.$executeRaw.mockImplementation((strings: TemplateStringsArray, ...values: unknown[]) =>
+      strings.join("?").includes('"digestedAt" IS NOT NULL') && values.includes(true) ? 0 : 1);
+    mocks.prisma.patientInquiry.findFirst.mockResolvedValue({ id: "eligible" });
+    const pending = { id: "deferred", status: "PENDING", body: "nuevo", receivedAfterHours: false, digestedAt: null };
+    mocks.prisma.patientInquiry.create.mockResolvedValue(pending);
+    await expect(recordInquiryMessage(T, { patientId: "p1", text: "nuevo", at, afterHours: true, inquiryId: "eligible", deferred: true }))
+      .resolves.toEqual({ inquiry: pending, created: true });
+    expect(mocks.prisma.patientInquiry.findFirst).not.toHaveBeenCalled();
+    expect(mocks.prisma.patientInquiry.create.mock.calls).toEqual([[{
+      data: { patientId: "p1", body: "nuevo", receivedAt: at, lastMessageAt: at, receivedAfterHours: false },
+    }]]);
+    expect(mocks.prisma.outboundMessage.create).not.toHaveBeenCalled();
+    expect(mocks.prisma.patientInquiry.updateMany).not.toHaveBeenCalled();
   });
 
   it("sin inquiryId, de noche, agrega a la consulta nocturna sin resumir", async () => {

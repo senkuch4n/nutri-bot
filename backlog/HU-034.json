@@ -1,0 +1,14 @@
+{
+  "id": "HU-034",
+  "responsable": "imleticio",
+  "slug": "ausencias-por-rango",
+  "titulo": "Programar una ausencia por rango de fechas",
+  "origen": "Issue #109; retoma D17 de la HU-017b.",
+  "estado": "en_revision",
+  "intentos_revision": 0,
+  "hu": "docs/hu-ausencias-por-rango.md",
+  "sdd": "Refactorizaciones/ausencias-por-rango.md",
+  "rama": "feat/hu-034-ausencias-por-rango",
+  "lock": "https://github.com/senkuch4n/nutri-bot/issues/109",
+  "notas": "Derivación acordada: registrar la consulta para el regreso sin alerta inmediata. Alcance validado y diseño listo. Implementación y verificación automatizada completadas. Pendientes para la revisión: recorrido autenticado en navegador y ejecución independiente del flujo de WhatsApp; sin envíos reales."
+}

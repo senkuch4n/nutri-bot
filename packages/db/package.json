@@ -8,6 +8,7 @@
   "exports": {
     ".": "./index.ts",
     "./domain": "./domain/index.ts",
+    "./domain/absences": "./domain/absences.ts",
     "./domain/conversationState": "./domain/conversationState.ts",
     "./domain/documentDesigns": "./domain/documentDesigns.ts",
     "./domain/googleCalendar": "./domain/googleCalendar.ts",
