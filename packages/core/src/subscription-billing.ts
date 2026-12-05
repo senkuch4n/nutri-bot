@@ -468,6 +468,30 @@ export function mapPaymentRefundStatus(p: {
   return null;
 }
 
+export type SubscriptionPaymentSnapshot = {
+  id: string;
+  status: string;
+  statusDetail: string | null;
+  transactionAmount: number | null;
+  transactionAmountRefunded: number | null;
+};
+
+/** Pago subyacente de un cobro, solo lo que hace falta para detectar devoluciones. Nunca copia el pagador ni la tarjeta. */
+export function parseSubscriptionPayment(raw: unknown): SubscriptionPaymentSnapshot | null {
+  const r = asRecord(raw);
+  if (!r) return null;
+  const id = idString(r.id);
+  const status = str(r.status);
+  if (!id || !status) return null;
+  return {
+    id,
+    status: status.toLowerCase(),
+    statusDetail: str(r.status_detail),
+    transactionAmount: num(r.transaction_amount),
+    transactionAmountRefunded: num(r.transaction_amount_refunded),
+  };
+}
+
 /** B.0 R6: el pago de $0 que MP hace al autorizar. Nunca es un cobro. */
 export function isCardValidationPayment(raw: unknown): boolean {
   const r = asRecord(raw);

@@ -11,6 +11,7 @@ import {
   mapPaymentRefundStatus,
   nextChargeStatus,
   parseAuthorizedPayment,
+  parseSubscriptionPayment,
   summarizeCharges,
   type ChargeStatusValue,
 } from "./subscription-billing";
@@ -223,5 +224,16 @@ describe("textos de cobros", () => {
     expect(T.rejectionReason("cc_rejected_insufficient_amount")).toBe("fondos insuficientes");
     expect(T.rejectionReason(null)).toBe("el medio de pago fue rechazado");
     expect(T.rejectionReason("algo_nuevo")).toBe("el medio de pago fue rechazado");
+  });
+});
+
+describe("parseSubscriptionPayment", () => {
+  it("la parcial real de S12", () => {
+    expect(parseSubscriptionPayment({ id: 55, status: "approved", status_detail: "partially_refunded", transaction_amount: 60000, transaction_amount_refunded: 10000, payer: { email: "a@b.c" } }))
+      .toEqual({ id: "55", status: "approved", statusDetail: "partially_refunded", transactionAmount: 60000, transactionAmountRefunded: 10000 });
+  });
+  it("sin id o status → null", () => {
+    expect(parseSubscriptionPayment({ status: "approved" })).toBeNull();
+    expect(parseSubscriptionPayment(null)).toBeNull();
   });
 });
