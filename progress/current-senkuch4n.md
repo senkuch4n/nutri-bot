@@ -463,3 +463,4 @@ orquestador, para que las revise a la mañana:
 - 029c bloqueada por drift: la base de dev tiene platform_support_access (025d, #108). Decisión: basar la 029c en feat/HU-033-025d-soporte cuando termine el arreglo de #108; al mergear #108, rebase sobre develop.
 - #108: Leo pidió (2026-12-05) bloquear la descarga de PDF antropométrico guardado con soporte + refreshSubscriptionAction READ_ONLY sin sync. Fix con Sonnet en ../Nutri-Bot-HU033d (intento 1).
 - Prod §B12 (028b-2): SELECT GoogleCalendarAccount = legacy-tenant|t|t. Sin líneas 'Sync Google Calendar' en logs del bot (7 días): falta ver un turno nuevo sincronizado.
+- 028b-2: el usuario decide avanzar sin el turno nuevo (Daiana no usa el sistema por un tiempo). Va en cola de migración después de la 029c.

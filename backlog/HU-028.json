@@ -53,7 +53,7 @@
     },
     "028b-2": {
       "estado": "pendiente",
-      "nota": "contracción: borra Professional.google* y sessionEmail, deploy aparte tras confirmar la sync de Daiana"
+      "nota": "contracción: borra Professional.google* y sessionEmail, deploy aparte tras confirmar la sync de Daiana. 2026-12-05: el usuario decide avanzar sin ver un turno nuevo sincronizado (Daiana no usa el sistema por un tiempo). SELECT de prod OK (legacy-tenant|t|t). Turno de migración: después de la 029c."
     },
     "028c": {
       "estado": "aprobada",
