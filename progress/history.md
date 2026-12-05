@@ -535,3 +535,5 @@ Migración `document_designs` (aditiva: DocumentDesign, DocumentAsset y dos colu
 
 ## HU-032 · 032a-2 — Galería, editor y vista previa (2026-12-05, senkuch4n)
 Pestañas de Plantillas, galería con diálogos, editor con dnd-kit (puntero y teclado), reducer `editor-state` (historial de 100, coalescencia), imágenes por consultorio, vista previa, guardado con conflicto de revisión y cambios sin guardar; sin migración. Implementer Opus, reviewer Sonnet: APPROVED a la primera. Pendiente antes del merge: recorrido manual 14.3 en Chrome y Safari. Cierra la HU-032.
+
+- **HU-026 · Registro y onboarding independiente de cada consultorio** (#69): aprobada e integrada a `develop` (#87 y #97). La migración de onboarding ya está integrada; el alta pública sigue deshabilitada hasta completar sus condiciones de habilitación.
