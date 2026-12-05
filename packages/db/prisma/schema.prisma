@@ -1718,6 +1718,8 @@ model TenantSubscription {
 
   /// HU-029c (X11): máximo periodEnd entre cobros APPROVED. null = nunca pagó o todo devuelto.
   paidUntil DateTime?
+  /// First verified rejection of the current renewal episode, not the scheduled debit date.
+  renewalRejectedAt DateTime?
 
   events  SubscriptionEvent[]
   charges SubscriptionCharge[]
@@ -1783,6 +1785,8 @@ model SubscriptionCharge {
   retryAttempt                   Int                      @default(0)
   debitDate                      DateTime?
   approvedAt                     DateTime?
+  /// Primera observación verificada de REJECTED o RECYCLING, no la fecha del débito.
+  firstVerifiedRejectedAt        DateTime?
   /// Período que cubre. Se asigna UNA vez, al pasar a APPROVED; nunca se recalcula (X11).
   periodStart                    DateTime?
   periodEnd                      DateTime?

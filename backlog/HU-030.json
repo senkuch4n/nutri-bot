@@ -1,0 +1,14 @@
+{
+  "id": "HU-030",
+  "responsable": "imleticio",
+  "slug": "control-licencia",
+  "titulo": "Control centralizado de licencia, suspensión y gestión de suscripción",
+  "origen": "Issue #73",
+  "estado": "implementando",
+  "intentos_revision": 0,
+  "hu": "docs/hu-control-licencia.md",
+  "sdd": "Refactorizaciones/control-licencia.md",
+  "rama": "feat/hu-030-control-licencia",
+  "lock": "https://github.com/senkuch4n/nutri-bot/issues/73",
+  "notas": "HU-029c integrada en develop (PR #114). Alcance validado: email y panel al titular a 72, 48 y 24 horas del vencimiento, y ante rechazo y suspensión. T2 verificada: política central y gracia persistente; siguen las integraciones y los avisos."
+}

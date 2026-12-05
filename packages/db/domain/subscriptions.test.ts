@@ -170,6 +170,7 @@ vi.mock("../index", () => ({ prisma: mocks.prisma, Prisma: {} }));
 import {
   CHECKOUT_CREATE_LEASE_MS,
   cancelTenantSubscription,
+  getTenantAccess,
   getTenantSubscriptionGate,
   getTenantSubscriptionView,
   handleSubscriptionWebhook,
@@ -1293,6 +1294,65 @@ describe("cobros (HU-029c)", () => {
     expect(retry.status).toBe("APPROVED");
     expect(retry.periodStart).toEqual(paid); // encadena al anterior, no a la fecha de aprobación
     expect(row).toMatchObject({ status: "ACTIVE", paidUntil: retry.periodEnd });
+  });
+
+  it("keeps the verified renewal deadline through retries and reopens only the paid clinic", async () => {
+    const row = await trialingA();
+    invoice(row, "1001");
+    expect(await sync("1001")).toBe("applied");
+    advance((row.paidUntil as Date).getTime() - clock.getTime());
+    const rejectedAt = new Date(clock);
+    const endsAt = new Date(rejectedAt.getTime() + 2 * DAY);
+    const originalDebit = { debit_date: rejectedAt.toISOString() };
+    const failure = { status: "rejected", status_detail: "cc_rejected_insufficient_amount" };
+    invoice(row, "1002", originalDebit, failure);
+    expect(await sync("1002")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "grace", endsAt });
+
+    advance(DAY);
+    expect(await sync("1002")).toBe("unchanged");
+    invoice(row, "1003", {}, failure);
+    expect(await sync("1003")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "grace", endsAt });
+    advance(DAY);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "read_only", reason: "suspended" });
+    expect(await getTenantAccess("tenant-b", clock)).toEqual({ mode: "full", reason: "not_enrolled" });
+
+    invoice(row, "1003");
+    expect(await sync("1003")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toMatchObject({ mode: "full", reason: "paid" });
+    expect(await sync("1002")).toBe("unchanged");
+    expect(await getTenantAccess("tenant-a", clock)).toMatchObject({ mode: "full", reason: "paid" });
+  });
+
+  it("anchors grace to a failure verified before the earlier approval arrived", async () => {
+    const row = await trialingA();
+    const earlierDebit = (row.trialEndsAt as Date).toISOString();
+    const paidUntil = new Date("2027-05-08T12:00:00Z");
+    const failure = { status: "rejected", status_detail: "cc_rejected_insufficient_amount" };
+    advance(paidUntil.getTime() - clock.getTime() - DAY);
+    const failureDebit = { debit_date: new Date(clock.getTime() - 60_000).toISOString() };
+    invoice(row, "1002", { ...failureDebit, status: "scheduled" }, null);
+    expect(await sync("1002")).toBe("applied");
+    advance(60_000);
+    invoice(row, "1002", failureDebit, failure);
+    expect(await sync("1002")).toBe("applied");
+    const endsAt = new Date(clock.getTime() + 2 * DAY);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "read_only", reason: "suspended" });
+
+    advance(paidUntil.getTime() - clock.getTime() - 1);
+    invoice(row, "1001", { debit_date: earlierDebit });
+    expect(await sync("1001")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "paid", endsAt: paidUntil });
+    advance(1);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "grace", endsAt });
+
+    expect(await sync("1002")).toBe("unchanged");
+    invoice(row, "1003", { status: "recycling" }, null);
+    expect(await sync("1003")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "grace", endsAt });
+    advance(endsAt.getTime() - clock.getTime());
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "read_only", reason: "suspended" });
   });
 
   it("status desconocido → IGNORED unknown_status con console.warn de los dos strings y nada más", async () => {

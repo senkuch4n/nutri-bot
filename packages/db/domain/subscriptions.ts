@@ -33,6 +33,7 @@ import {
   parsePreapproval,
   parseSubscriptionPayment,
   resolveSubscriptionBillingConfig,
+  resolveTenantLicense,
   resolveTrialEnd,
   summarizeCharges,
   toCents,
@@ -46,6 +47,7 @@ import {
   type SubscriptionBillingConfig,
   type SubscriptionCancelOriginValue,
   type SubscriptionStatusValue,
+  type TenantLicense,
 } from "@nutri-bot/core";
 import { Prisma, prisma, type SubscriptionCharge, type SubscriptionPlan, type TenantSubscription } from "../index";
 import { createArziumMercadoPagoGateway, type ArziumMercadoPagoGateway, type ArziumPreapprovalCreate } from "./subscriptionsGateway";
@@ -1296,7 +1298,11 @@ async function applyAuthorizedPayment(
 
     const status = nextChargeStatus(existing?.status ?? null, incoming);
     const accepted = status === incoming;
+    const firstVerifiedRejectedAt = accepted && (status === "REJECTED" || status === "RECYCLING") && !existing?.firstVerifiedRejectedAt
+      ? ctx.now()
+      : undefined;
     const data: Prisma.SubscriptionChargeUncheckedUpdateInput = { status, lastSyncedAt: now };
+    if (firstVerifiedRejectedAt) data.firstVerifiedRejectedAt = firstVerifiedRejectedAt;
     if (accepted) {
       data.mercadoPagoStatus = snapshot.status;
       data.statusDetail = snapshot.paymentStatusDetail ?? existing?.statusDetail ?? null;
@@ -1326,7 +1332,8 @@ async function applyAuthorizedPayment(
     if (existing) {
       chargeChanged =
         status !== existing.status ||
-        (data.approvedAt !== undefined) ||
+        data.approvedAt !== undefined ||
+        firstVerifiedRejectedAt !== undefined ||
         (accepted &&
           (existing.retryAttempt !== snapshot.retryAttempt ||
             (snapshot.paymentId !== null && existing.mercadoPagoPaymentId !== snapshot.paymentId) ||
@@ -1351,6 +1358,7 @@ async function applyAuthorizedPayment(
           debitDate: snapshot.debitDate,
           lastSyncedAt: now,
           approvedAt: (data.approvedAt as Date | undefined) ?? null,
+          firstVerifiedRejectedAt: firstVerifiedRejectedAt ?? null,
           periodStart: (data.periodStart as Date | undefined) ?? null,
           periodEnd: (data.periodEnd as Date | undefined) ?? null,
         },
@@ -1359,11 +1367,37 @@ async function applyAuthorizedPayment(
 
     const merged = [...all.filter((c) => c.id !== saved.id), saved];
     const subChanged = await applyChargesToSubscription(tx, row, merged, now);
-    const changed = chargeChanged || subChanged;
+    const graceChanged = await applyRenewalGrace(tx, row, merged);
+    const changed = chargeChanged || subChanged || graceChanged;
     await event(changed ? "APPLIED" : "UNCHANGED", null);
     return changed ? "APPLIED" : "UNCHANGED";
   });
   return resultOf(result);
+}
+
+/** Updates only from verified charges under the subscription row lock. */
+async function applyRenewalGrace(tx: Tx, row: Row, charges: ChargeRow[]): Promise<boolean> {
+  if (row.status === "CANCELED" || !row.authorizedAt) return false;
+
+  // Debit order identifies the episode, but only a local verified observation sets its clock.
+  const debitTime = (charge: ChargeRow) => (charge.debitDate ?? charge.createdAt).getTime();
+  const lastSettledDebit = charges.reduce(
+    (latest, charge) => charge.approvedAt ? Math.max(latest, debitTime(charge)) : latest,
+    -Infinity,
+  );
+
+  let next: Date | null = null;
+  if (lastSettledDebit > -Infinity) {
+    for (const charge of charges) {
+      const firstFailure = charge.firstVerifiedRejectedAt;
+      if (firstFailure && debitTime(charge) > lastSettledDebit && (!next || firstFailure < next)) {
+        next = firstFailure;
+      }
+    }
+  }
+  if ((next?.getTime() ?? null) === (row.renewalRejectedAt?.getTime() ?? null)) return false;
+  await tx.tenantSubscription.update({ where: { id: row.id }, data: { renewalRejectedAt: next } });
+  return true;
 }
 
 /** web (webhook) y bot. Consulta el pago; si es de un SubscriptionCharge conocido (por mercadoPagoPaymentId),
@@ -1564,8 +1598,25 @@ export async function reconcileOpenSubscriptions(
 }
 
 // ---------------------------------------------------------------------------
-// Gate de onboarding (anexo, HU-026)
+// License access (HU-030) and onboarding authorization (HU-026)
 // ---------------------------------------------------------------------------
+
+/** HU-030. Use verified local facts even when billing credentials are unavailable. */
+export async function getTenantAccess(tenantId: string, at: Date): Promise<TenantLicense> {
+  const mode = process.env.NODE_ENV === "production" ? "LIVE" : "SANDBOX";
+  const subscriptions = await prisma.tenantSubscription.findMany({
+    where: { tenantId, mode },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { status: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true },
+  });
+  const paidUntil = subscriptions.reduce<Date | null>(
+    (latest, { paidUntil }) => paidUntil && (!latest || paidUntil > latest) ? paidUntil : latest,
+    null,
+  );
+  // A replacement checkout must not revoke a previously paid period.
+  const current = subscriptions.find((row) => row.status !== "CANCELED") ?? subscriptions[0];
+  return resolveTenantLicense(current ? { ...current, paidUntil } : null, at);
+}
 
 /** HU-026 la consulta para decidir si un consultorio nuevo puede operar. Solo lectura.
  *  not_required: cobro apagado. verified: la no terminada (o, si no hay, la última) del modo actual está autorizada (verificada contra MP por
