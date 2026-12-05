@@ -97,6 +97,9 @@ export async function refreshSubscriptionAction(): Promise<{ status: Subscriptio
     throw error;
   });
   if (!ctx) return { status: null, authorized: false };
+  // 025d: un grant de soporte de solo lectura no dispara la sincronización con Mercado Pago (escribe el
+  // estado local); la pantalla sigue leyendo el estado guardado.
+  if (ctx.supportMode === "READ_ONLY") return { status: null, authorized: false };
   const { status, authorized } = await refreshTenantSubscription({ tenantId: ctx.tenantId });
   return { status, authorized };
 }

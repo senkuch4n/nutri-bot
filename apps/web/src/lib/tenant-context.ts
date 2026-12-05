@@ -190,6 +190,8 @@ export type SubscriptionContext = {
   onboarding: boolean;
   /** Operativa: la de la profesional de la agenda principal; onboarding: la del consultorio. */
   timeZone: string;
+  /** 025d: modo del grant cuando el acceso es de soporte (null/ausente = miembro). */
+  supportMode?: "READ_ONLY" | "READ_WRITE" | null;
 };
 
 const DEFAULT_TIME_ZONE = "America/Argentina/Buenos_Aires";
@@ -207,6 +209,7 @@ export async function getSubscriptionAccess(): Promise<SubscriptionContext | nul
       isOwner: ctx.access.kind === "member" && ctx.access.role === "OWNER",
       onboarding: false,
       timeZone: pro?.timezone ?? DEFAULT_TIME_ZONE,
+      supportMode: ctx.access.kind === "support" ? ctx.access.mode : null,
     };
   }
   if (access.reason === "onboarding_pending") {

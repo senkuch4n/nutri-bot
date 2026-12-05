@@ -183,16 +183,11 @@ describe("submitOnboardingClinicAction", () => {
     ["miembro operativo", { kind: "operational", grant: { kind: "member", tenantId: "c1", role: "OWNER" } }],
     ["titular en onboarding", { kind: "onboarding", clinicName: "Consultorio Sur" }],
     ["identidad sin vincular", { kind: "denied", reason: "unlinked" }],
-  ])("025d (Δ5 a): %s con alta pública habilitada → no llama a submit y devuelve el error genérico", async (_name, current) => {
+  ])("025d (Δ5 a): %s con alta pública habilitada → nunca llama a submit (no crea consultorio)", async (_name, current) => {
     mocks.isPublicOnboardingEnabled.mockReturnValue(true);
     mocks.resolve.mockResolvedValue(current);
-    const result = await submitOnboardingClinicAction(null, form());
-    expect(result).toEqual({
-      error: "No pudimos guardar la configuración. Intentá de nuevo en unos momentos.",
-      values: { name: "Consultorio Sur", professionalName: "Dra. Ana Sur", timeZone: "America/Montevideo" },
-    });
+    await submitOnboardingClinicAction(null, form()).catch(() => undefined); // el redirect del mock tira
     expect(mocks.submit).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
-    expect(mocks.redirect).not.toHaveBeenCalled();
   });
 });

@@ -140,3 +140,16 @@ No quedaron contenedores del probe (`docker ps -a | grep hu025` = 0).
 ## Bloqueos
 
 Ninguno.
+
+## Reintento 1 (review de Leo en #108)
+
+**Rebase sobre `origin/develop`** (24 commits). Dos conflictos, resueltos preservando ambos lados; no se tocó `schema.prisma` ni la migración `20261129174833_platform_support_access` (sin migraciones nuevas).
+- `apps/web/src/lib/onboarding-access-adapter.ts`: develop extrajo la decisión a helpers de `@nutri-bot/core` (`decidePreClinicOnboardingAccess` deniega todo lo que no es `member`). Se mantuvo la rama de soporte (025d: entra solo a un consultorio con alta completa y suscripción que permite operar) **antes** del helper, que sigue decidiendo para miembros.
+- `apps/web/src/app/inicio/actions.ts`: se tomó la versión de develop (switch por `current.kind`; solo `denied/no_membership` crea consultorio, el resto redirige sin llamar a `submit`). Ya cubre la garantía 025d (soporte/miembro nunca crean consultorio). El test "Δ5 a" se adaptó: ahora verifica que `submit` y `revalidatePath` nunca se llaman (en vez del error genérico, que develop reemplazó por redirect).
+
+**Bloqueante (C2/Q5).** `.../antropometria/informe/pdf/route.ts`: después del 404 de consulta ajena y antes de leer el PDF, si `ctx.access?.kind === "support"` (READ_ONLY y READ_WRITE) responde `403` con `private, no-store` y sin bytes. No hay variante sin firma confiable, así que se bloquea la descarga. El filtro de `loadProfessionalPdfBranding` queda y solo cubre generación.
+**No bloqueante.** `SubscriptionContext` gana `supportMode?: "READ_ONLY"|"READ_WRITE"|null` (de `getSubscriptionAccess`, reusando `ctx.access`); `refreshSubscriptionAction` devuelve `{status:null, authorized:false}` sin invocar `refreshTenantSubscription` cuando es `READ_ONLY`. READ_WRITE sigue sincronizando (desvío menor: Leo mencionó solo READ_ONLY).
+
+**Tests nuevos (RED observado antes de implementar):** route.test.ts (PDF firmado preexistente: 403 x2 modos sin bytes ni llamada a `getAnthropometricReportPdf`; miembro 200 `application/pdf` con bytes originales; soporte + consulta ajena 404); actions.test.ts de suscripción (READ_ONLY no invoca refresh). Ajustes: `tenant-context.test.ts` (`supportMode: null`), `inicio/actions.test.ts`.
+
+**Verificación:** `npm install` en el worktree (faltaba `@dnd-kit` de HU-032 en node_modules; sin cambios al lockfile). `npm run typecheck` OK; `npm run test`: 295 archivos / 5181 tests passed (2 skipped); `./ops/harness/verify.sh`: "Arnés OK".

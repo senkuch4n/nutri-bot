@@ -379,7 +379,7 @@ describe("getSubscriptionAccess y requireSubscription*", () => {
 
   it("operativa OWNER → isOwner true, zona de la profesional de la agenda principal", async () => {
     mocks.loadAccessFacts.mockResolvedValue(facts([{ tenantId: "legacy-tenant", role: "OWNER" }]));
-    expect(await getSubscriptionAccess()).toEqual({ onboarding: false, isOwner: true, tenantId: "legacy-tenant", userId: "user-a", timeZone: TZ });
+    expect(await getSubscriptionAccess()).toEqual({ onboarding: false, isOwner: true, tenantId: "legacy-tenant", userId: "user-a", timeZone: TZ, supportMode: null });
     expect(fakePrisma.professional.findUnique).toHaveBeenCalledWith({
       where: { id_tenantId: { id: 1, tenantId: "legacy-tenant" } },
       select: { timezone: true },
