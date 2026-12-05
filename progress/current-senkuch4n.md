@@ -444,3 +444,13 @@ orquestador, para que las revise a la mañana:
 - Deploy de #99 (85c0b61) FALLÓ en el build de web por OOM de Node; prod sigue con la versión anterior (sin migrar). Fix: PR #101 (NODE_OPTIONS=--max-old-space-size=3072 en la etapa build). El merge de #101 lo bloqueó el modo auto: lo decide Joel. Después: PR develop→main para republicar.
 - 2026-11-27 PUBLICADO #102 (c1603ce): build OK con el heap nuevo; migración tenant_subscriptions aplicada; plan mensual 60000/7 días en LIVE y SANDBOX; CHECKs del email; bot conectado; web 200. Cobro apagado.
 - 2026-11-27 orden del espacio de trabajo: 11 worktrees mergeados borrados; repo principal pasado a develop; copias viejas de docs borradas (develop tenía iguales o más nuevas); sesiones viejas de WhatsApp movidas a ~/backups/nutribot-whatsapp-viejas.
+
+## 2026-11-28 / 29 (reconstruido el 2026-12-05 desde GitHub)
+- #105 (HU-027 de Leo) mergeado a develop el 2026-11-28 → turno de migración para 032a-1.
+- 032a-1 aprobada (impl Opus, reviewer Sonnet) → PR #107 mergeado a develop el 2026-11-29. Pendiente: medición en VPS (A7.2).
+- 025d implementada y aprobada (reviewer Sonnet) → PR #108 (Closes #91), CI verde, espera la revisión de Leo. El backlog/HU-033.json actualizado viaja en esa rama.
+- main quedó en #106 (2026-11-28). develop tiene 032a-1 (migración document_designs) sin publicar.
+
+## 2026-12-05
+- Pendientes: #108 (revisión de Leo), #47 (viejo, decidir), publicar develop→main, 028b-2, 029c, 032a-2, fixchicos sin commitear (../Nutri-Bot-fixchicos), test-confirm-attendance.ts.
+- Arranca 032a-2 (galería, editor y vista previa; sin migración).
