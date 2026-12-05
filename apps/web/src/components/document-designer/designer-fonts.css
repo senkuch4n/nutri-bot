@@ -1,0 +1,78 @@
+/* HU-032a-2 (SDD 8.3): el lienzo usa las mismas .woff que el PDF (public/fonts, OFL-1.1). */
+@font-face {
+  font-family: "NumaInter";
+  src: url("/fonts/inter-latin-400-normal.woff") format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "NumaInter";
+  src: url("/fonts/inter-latin-500-normal.woff") format("woff");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "NumaInter";
+  src: url("/fonts/inter-latin-600-normal.woff") format("woff");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "NumaLora";
+  src: url("/fonts/lora-latin-400-normal.woff") format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "NumaLora";
+  src: url("/fonts/lora-latin-500-normal.woff") format("woff");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "NumaLora";
+  src: url("/fonts/lora-latin-600-normal.woff") format("woff");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "NumaNunito";
+  src: url("/fonts/nunito-latin-400-normal.woff") format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "NumaNunito";
+  src: url("/fonts/nunito-latin-500-normal.woff") format("woff");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "NumaNunito";
+  src: url("/fonts/nunito-latin-600-normal.woff") format("woff");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "NumaMerriweather";
+  src: url("/fonts/merriweather-latin-400-normal.woff") format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "NumaMerriweather";
+  src: url("/fonts/merriweather-latin-700-normal.woff") format("woff");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}

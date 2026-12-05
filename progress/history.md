@@ -532,3 +532,6 @@ Migración `tenant_subscriptions` (planes, ofertas, suscripción del consultorio
 
 ## HU-032 · 032a-1 — Contrato, modelo, dominio y render de diseños de documentos (2026-11-28, senkuch4n)
 Migración `document_designs` (aditiva: DocumentDesign, DocumentAsset y dos columnas nullable en NutritionPlan). Contrato v1 y Clásico en core, dominio por consultorio, renderer react-pdf y cola de render; el PDF del plan usa el predeterminado con respaldo legacy. Dormida en producción (sin diseños, todo legacy). Implementer Opus, reviewer Sonnet: aprobada sin cambios. Pendiente: medición en el VPS (p95 ≤ 2,5 s).
+
+## HU-032 · 032a-2 — Galería, editor y vista previa (2026-12-05, senkuch4n)
+Pestañas de Plantillas, galería con diálogos, editor con dnd-kit (puntero y teclado), reducer `editor-state` (historial de 100, coalescencia), imágenes por consultorio, vista previa, guardado con conflicto de revisión y cambios sin guardar; sin migración. Implementer Opus, reviewer Sonnet: APPROVED a la primera. Pendiente antes del merge: recorrido manual 14.3 en Chrome y Safari. Cierra la HU-032.
