@@ -465,3 +465,4 @@ orquestador, para que las revise a la mañana:
 - Prod §B12 (028b-2): SELECT GoogleCalendarAccount = legacy-tenant|t|t. Sin líneas 'Sync Google Calendar' en logs del bot (7 días): falta ver un turno nuevo sincronizado.
 - 028b-2: el usuario decide avanzar sin el turno nuevo (Daiana no usa el sistema por un tiempo). Va en cola de migración después de la 029c.
 - 029c implementada (migración 20261205200855_subscription_charges aplicada en dev; 5264 tests OK). Turno de migración → 028b-2.
+- 029c → en_revision (reviewer Sonnet).
