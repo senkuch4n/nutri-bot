@@ -247,7 +247,7 @@ beforeEach(() => {
 
 describe("startMercadoPagoOAuth", () => {
   it("guarda el state hasheado y el verifier cifrado; el challenge es sha256(verifier)", async () => {
-    db.states.push({ stateHash: "vieja", codeVerifierEnc: "x", sessionEmail: "a", expiresAt: new Date(NOW.getTime() - 1) });
+    db.states.push({ stateHash: "vieja", codeVerifierEnc: "x", expiresAt: new Date(NOW.getTime() - 1) });
     const params = await startAndGetState();
     expect(db.states).toHaveLength(1);
     const saved = db.states[0]!;
@@ -257,7 +257,6 @@ describe("startMercadoPagoOAuth", () => {
     // HU-028a: atado a la persona y al consultorio; el email ya no se escribe.
     expect(saved.tenantId).toBe("legacy-tenant");
     expect(saved.userId).toBe(OWNER);
-    expect(saved).not.toHaveProperty("sessionEmail");
     expect(saved.expiresAt).toEqual(new Date(NOW.getTime() + 10 * 60_000));
     const verifier = openSecret(saved.codeVerifierEnc, KEY, SECRET_AAD.codeVerifier);
     expect(saved.codeVerifierEnc).not.toContain(verifier);

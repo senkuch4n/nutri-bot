@@ -29,8 +29,6 @@ describe("PROFESSIONAL_SELECT", () => {
       .filter((f) => f.kind === "scalar")
       .map((f) => f.name)
       .filter((n) => n !== "signatureData" && n !== "logoData" && n !== "tenantId")
-      // HU-028b, se borran en 028b-2: la conexión de Google vive en GoogleCalendarAccount.
-      .filter((n) => n !== "googleRefreshToken" && n !== "googleCalendarId" && n !== "googleSyncError")
       .sort();
     expect(Object.keys(PROFESSIONAL_SELECT).sort()).toEqual(scalars);
     expect(Object.values(PROFESSIONAL_SELECT).every((v) => v === true)).toBe(true);

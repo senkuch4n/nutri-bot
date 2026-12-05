@@ -99,7 +99,6 @@ const mocks = vi.hoisted(() => {
       }),
     },
     appointment: { updateMany: vi.fn(async () => ({ count: 0 })) },
-    professional: { updateMany: vi.fn(async () => ({ count: 1 })) },
   };
   return { prisma };
 });
@@ -361,9 +360,6 @@ describe("completeGoogleCalendarOAuth", () => {
       where: { tenantId: "tenant-a", agendaId: "agenda-a", googleEventId: null, startsAt: { lt: NOW }, needsGoogleSync: true },
       data: { needsGoogleSync: false },
     }]]);
-    expect(prisma.professional.updateMany.mock.calls).toEqual([[{
-      where: { id: 7, tenantId: "tenant-a" }, data: { googleRefreshToken: null, googleSyncError: null },
-    }]]);
     expect(revokeCalls(fetch)).toEqual([]);
     expect(db.states).toHaveLength(0);
     // Nada sensible en los logs.
@@ -380,7 +376,6 @@ describe("completeGoogleCalendarOAuth", () => {
     expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
     expect(db.accounts[0]).toMatchObject({ calendarId: "cal-x", googleSubject: "sub-1", syncError: null, connectedAt: NOW });
     expect(revokeCalls(fetch)).toEqual([]);
-    expect(prisma.professional.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it("anterior desconocido (traslado sin identidad) con connectedAt → same", async () => {
@@ -450,9 +445,6 @@ describe("disconnectGoogleCalendar (D7, D8)", () => {
       googleSubject: "sub-old", calendarId: "cal-x", connectedAt: before.connectedAt,
     });
     expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
-    expect(prisma.professional.updateMany.mock.calls).toEqual([[{
-      where: { id: 7, tenantId: "tenant-a" }, data: { googleRefreshToken: null, googleSyncError: null },
-    }]]);
     expect(order).toEqual(["commit", "revoke"]);
     expect(new URLSearchParams(String(fetch.mock.calls[0]![1]?.body)).get("token")).toBe("RT-old");
   });
@@ -470,7 +462,6 @@ describe("disconnectGoogleCalendar (D7, D8)", () => {
     const fetch = vi.fn();
     await expect(disconnectGoogleCalendar(A, { env: ENV, fetch, now: () => NOW })).resolves.toEqual({ revoked: false });
     expect(fetch).not.toHaveBeenCalled();
-    expect(prisma.professional.updateMany).toHaveBeenCalledTimes(1);
     expect(db.accounts).toHaveLength(0);
   });
 

@@ -129,18 +129,11 @@ La fila de `legacy-tenant` conserva `id = 1` y sus tokens cifrados: no hay que r
 
 ## Google Calendar por consultorio (HU-028b)
 
-La migración `google_calendar_account` crea `GoogleCalendarAccount` y `GoogleCalendarOAuthState` (no toca
-tablas existentes). El servicio `migrate` de `compose.yml`, después de `prisma migrate deploy`, corre el
-traslado idempotente `packages/db/scripts/google-calendar-transfer.ts --apply`: copia el token del login
-viejo (`Professional.googleRefreshToken`, texto plano) a `GoogleCalendarAccount`, cifrado. Daiana **no**
-reconecta. Orden real (`deploy.sh`): `pg_dump` → `build web bot` → `docker compose run --rm migrate`
-(migración **y** traslado) → `up -d`.
+La migración `google_calendar_account` crea `GoogleCalendarAccount` y `GoogleCalendarOAuthState`. El token del
+login viejo (`Professional.googleRefreshToken`) se trasladó, cifrado, a `GoogleCalendarAccount` en el deploy de
+028b (Daiana no reconectó). Desde 028b-2 el traslado ya no existe: `migrate` es solo `prisma migrate deploy`.
 
-**Antes de mergear a `main`:**
-1. En producción, solo lectura: `SELECT id, "tenantId", "googleRefreshToken" IS NOT NULL AS has_token,
-   "googleCalendarId" IS NOT NULL AS custom_cal, "googleSyncError" IS NOT NULL AS has_error FROM "Professional";`
-   (esperado: `1 | legacy-tenant | t | ? | f`) y `grep -c '^GOOGLE_CALENDAR_OWNER_EMAIL=.\+' deploy/.env`
-   (1 = la fila "Cuenta" de Ajustes se completa sola; 0 = no aparece hasta que Daiana reconecte; la sync anda igual).
+**Antes de mergear a `main` (028b, ya hecho):**
 2. Generar la clave y cargarla en `deploy/.env`: `INTEGRATION_TOKEN_KEY=$(openssl rand -base64 32)`.
    **Sin esta clave el deploy corta en `migrate`** (a propósito) y siguen los contenedores viejos.
    Guardarla en el gestor de secretos: si se pierde, cada consultorio reconecta.
@@ -150,28 +143,31 @@ reconecta. Orden real (`deploy.sh`): `pg_dump` → `build web bot` → `docker c
    verificación en curso (D15), el video tiene que mostrar el flujo nuevo: login sin calendario → Ajustes →
    Conectar Google Calendar → consentimiento con `calendar.events` → turno confirmado que aparece en el calendario.
 
-**Durante el deploy:** entre `migrate` y `up -d` el binario viejo sigue sincronizando con el token en texto
-plano (la migración no toca `Professional`). Si alguien inicia sesión en esa ventana, el binario viejo podría
-guardar un token nuevo en `Professional` que no se traslada: no pasa nada (el trasladado sigue siendo válido).
-
 **Después del deploy** (Daiana no reconecta):
-- La salida de `migrate` muestra `{"mode":"apply","transferred":1,"alreadyConnected":0,"skipped":0}`. Si diera
-  `transferred: 0` y `skipped: 1`, parar y revisar la agenda principal (no reconectar a ciegas).
 - Ajustes → Google Calendar de `legacy-tenant`: "Conectado", misma opción de calendario; con OWNER se ven
   Reconectar/Desconectar.
 - Logs del bot: `Sync Google Calendar` con `tenantId: "legacy-tenant"` tras confirmar o mover un turno, y el
   evento aparece en el mismo calendario.
 - Login: Google ya no pide permiso de calendario (probar con una sesión nueva).
-- Re-correr el traslado a mano (idempotente, dry-run):
-  `docker compose run --rm migrate npx --no-install tsx packages/db/scripts/google-calendar-transfer.ts`.
 
 **Rollback:** volver a 028a con `deploy.sh <sha>`: la base expandida es compatible; el código viejo lee
 `Professional.googleRefreshToken`, que sigue ahí salvo que Daiana haya conectado o desconectado con el flujo
 nuevo (entonces vuelve a quedar el login como "Conectar", como antes de 028b). Rollback de la base (a mano, con
 el `pg_dump` del deploy): `DROP TABLE "GoogleCalendarOAuthState"; DROP TABLE "GoogleCalendarAccount";`.
 
-**Después, en otra publicación:** 028b-2 (contracción): borra las columnas viejas de `Professional`, el traslado
-y `GOOGLE_CALENDAR_OWNER_EMAIL`, y `migrate` vuelve al comando de una línea.
+### Contracción (HU-028b-2)
+
+La migración `google_calendar_contraction` **borra** `Professional.googleRefreshToken/googleCalendarId/googleSyncError`
+y `MercadoPagoOAuthState.sessionEmail`. Antes de borrar, un guard corta la migración (`HU-028b-2: hay tokens de
+Google Calendar sin trasladar`) si algún `Professional` conserva token sin su fila en `GoogleCalendarAccount`.
+Pasos de producción:
+1. Solo lectura: `SELECT "tenantId", "refreshTokenEnc" IS NOT NULL, "syncError" IS NULL FROM "GoogleCalendarAccount";`
+   (esperado `legacy-tenant | t | t`).
+2. `deploy.sh` (hace `pg_dump` antes de migrar). Si el guard corta, no se borró nada: revisar, no reconectar a ciegas.
+3. Después del deploy, borrar `GOOGLE_CALENDAR_OWNER_EMAIL` de `deploy/.env` del VPS (ya no lo lee nada).
+4. Ventana entre `migrate` y `up -d`: el binario de 028b todavía tiene las columnas en su cliente Prisma; las
+   lecturas de `Professional` llevan `select` explícito, así que no fallan.
+5. Rollback: restaurar el `pg_dump` del deploy (las columnas borradas no vuelven solas).
 
 ## IA por consultorio (HU-028c)
 
