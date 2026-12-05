@@ -379,6 +379,189 @@ export function decideSubscriptionStatus(input: {
   return { kind: "ignore", reason: "unknown_status" };
 }
 
+// ---- Cobros (HU-029c, SDD §C.4.1) ----
+
+export type ChargeStatusValue = "SCHEDULED" | "APPROVED" | "REJECTED" | "RECYCLING" | "CANCELLED" | "REFUNDED" | "CHARGED_BACK";
+
+export type AuthorizedPaymentSnapshot = {
+  id: string;
+  preapprovalId: string | null;
+  status: string; // crudo del authorized_payment, en minúsculas
+  paymentId: string | null;
+  paymentStatus: string | null;
+  paymentStatusDetail: string | null;
+  amount: number | null;
+  currency: string | null;
+  retryAttempt: number;
+  debitDate: Date | null;
+  lastModified: Date | null;
+};
+
+/** Desde el JSON del SDK (unknown). null si falta `id` o `status`. Nunca copia datos del pagador ni de la tarjeta. */
+export function parseAuthorizedPayment(raw: unknown): AuthorizedPaymentSnapshot | null {
+  const r = asRecord(raw);
+  if (!r) return null;
+  const id = idString(r.id);
+  const status = str(r.status);
+  if (!id || !status) return null;
+  const payment = asRecord(r.payment);
+  const retry = num(r.retry_attempt);
+  return {
+    id,
+    preapprovalId: idString(r.preapproval_id),
+    status: status.toLowerCase(),
+    paymentId: idString(payment?.id),
+    paymentStatus: str(payment?.status)?.toLowerCase() ?? null,
+    paymentStatusDetail: str(payment?.status_detail),
+    amount: num(r.transaction_amount),
+    currency: str(r.currency_id),
+    retryAttempt: retry !== null && retry >= 0 ? Math.trunc(retry) : 0,
+    debitDate: parseMercadoPagoDate(r.debit_date),
+    lastModified: parseMercadoPagoDate(r.last_modified),
+  };
+}
+
+/** processed+approved → APPROVED (S10); processed+rejected → REJECTED; recycling → RECYCLING; scheduled →
+ *  SCHEDULED; cancelled → CANCELLED; processed+pending/in_process → SCHEDULED; otro → null. recycling,
+ *  retry_attempt y processed+rejected son SUPUESTOS (S11: los reintentos no se pudieron provocar en sandbox). */
+export function mapAuthorizedPaymentStatus(s: { status: string; paymentStatus: string | null }): ChargeStatusValue | null {
+  const status = s.status.toLowerCase();
+  const payment = s.paymentStatus?.toLowerCase() ?? null;
+  switch (status) {
+    case "processed":
+      if (payment === "approved") return "APPROVED";
+      if (payment === "rejected") return "REJECTED";
+      if (payment === "pending" || payment === "in_process") return "SCHEDULED";
+      return null;
+    case "recycling":
+      return "RECYCLING";
+    case "scheduled":
+      return "SCHEDULED";
+    case "cancelled":
+      return "CANCELLED";
+    default:
+      return null;
+  }
+}
+
+/** S12: "refunded" → REFUNDED; "charged_back" → CHARGED_BACK; parcial (status "approved", status_detail
+ *  "partially_refunded", devuelto < total) → null (D12: solo la devolución total descuenta); "approved" con
+ *  transaction_amount_refunded ≥ transaction_amount > 0 → REFUNDED (defensa); otro → null. */
+export function mapPaymentRefundStatus(p: {
+  status: string;
+  statusDetail: string | null;
+  transactionAmountRefunded: number | null;
+  transactionAmount: number | null;
+}): "REFUNDED" | "CHARGED_BACK" | null {
+  const status = p.status.toLowerCase();
+  if (status === "refunded") return "REFUNDED";
+  if (status === "charged_back") return "CHARGED_BACK";
+  if (
+    status === "approved" &&
+    p.transactionAmount !== null &&
+    p.transactionAmount > 0 &&
+    p.transactionAmountRefunded !== null &&
+    p.transactionAmountRefunded >= p.transactionAmount
+  ) {
+    return "REFUNDED";
+  }
+  return null;
+}
+
+/** B.0 R6: el pago de $0 que MP hace al autorizar. Nunca es un cobro. */
+export function isCardValidationPayment(raw: unknown): boolean {
+  const r = asRecord(raw);
+  if (!r) return false;
+  return r.operation_type === "card_validation" || r.transaction_amount === 0;
+}
+
+const CHARGE_RANK: Record<ChargeStatusValue, number> = {
+  SCHEDULED: 0,
+  REJECTED: 1,
+  RECYCLING: 1,
+  CANCELLED: 1,
+  APPROVED: 2,
+  REFUNDED: 3,
+  CHARGED_BACK: 3,
+};
+
+/** No retrocede: REFUNDED/CHARGED_BACK son finales; APPROVED no vuelve atrás (solo a REFUNDED/CHARGED_BACK);
+ *  un SCHEDULED tardío no pisa un rechazo; REJECTED ↔ RECYCLING ↔ CANCELLED y → APPROVED sí. */
+export function nextChargeStatus(current: ChargeStatusValue | null, incoming: ChargeStatusValue): ChargeStatusValue {
+  if (current === null) return incoming;
+  if (CHARGE_RANK[current] === 3) return current;
+  return CHARGE_RANK[incoming] >= CHARGE_RANK[current] ? incoming : current;
+}
+
+export type AuthorizedPaymentMismatch = "preapproval_mismatch" | "amount_mismatch" | "currency_mismatch";
+
+export function checkAuthorizedPaymentAgainstSubscription(
+  p: AuthorizedPaymentSnapshot,
+  expected: { preapprovalId: string; amount: string; currency: string },
+): { ok: true } | { ok: false; reason: AuthorizedPaymentMismatch } {
+  if (p.preapprovalId !== expected.preapprovalId) return { ok: false, reason: "preapproval_mismatch" };
+  if (p.amount === null || toCents(p.amount) !== toCents(expected.amount)) return { ok: false, reason: "amount_mismatch" };
+  if (p.currency !== expected.currency) return { ok: false, reason: "currency_mismatch" };
+  return { ok: true };
+}
+
+/** X11. periodStart = latestValidPeriodEnd ?? trialEndsAt ?? approvedAt; periodEnd = addBillingPeriod(periodStart, ...). */
+export function assignChargePeriod(input: {
+  approvedAt: Date;
+  latestValidPeriodEnd: Date | null;
+  trialEndsAt: Date | null;
+  frequency: number;
+  frequencyUnit: BillingPeriodUnit;
+}): { periodStart: Date; periodEnd: Date } {
+  const periodStart = input.latestValidPeriodEnd ?? input.trialEndsAt ?? input.approvedAt;
+  return { periodStart, periodEnd: addBillingPeriod(periodStart, input.frequency, input.frequencyUnit) };
+}
+
+/** Máximo periodEnd entre APPROVED; null si no hay. */
+export function computePaidUntil(charges: { status: ChargeStatusValue; periodEnd: Date | null }[]): Date | null {
+  let max: Date | null = null;
+  for (const c of charges) {
+    if (c.status !== "APPROVED" || !c.periodEnd) continue;
+    if (!max || c.periodEnd.getTime() > max.getTime()) max = c.periodEnd;
+  }
+  return max;
+}
+
+/** everApproved: algún approvedAt no null (aunque después se devolviera). latestOutcome: entre cobros no
+ *  SCHEDULED/CANCELLED, el de debitDate (o createdAt) más reciente: APPROVED/REFUNDED/CHARGED_BACK → "approved";
+ *  REJECTED/RECYCLING → "failed"; sin cobros → null. */
+export function summarizeCharges(
+  charges: { status: ChargeStatusValue; approvedAt: Date | null; debitDate: Date | null; createdAt: Date }[],
+): ChargeSummary {
+  const everApproved = charges.some((c) => c.approvedAt !== null);
+  let latest: (typeof charges)[number] | null = null;
+  let latestAt = -Infinity;
+  for (const c of charges) {
+    if (c.status === "SCHEDULED" || c.status === "CANCELLED") continue;
+    const at = (c.debitDate ?? c.createdAt).getTime();
+    if (at >= latestAt) {
+      latest = c;
+      latestAt = at;
+    }
+  }
+  if (!latest) return { everApproved, latestOutcome: null };
+  const failed = latest.status === "REJECTED" || latest.status === "RECYCLING";
+  return { everApproved, latestOutcome: failed ? "failed" : "approved" };
+}
+
+const REJECTION_REASONS: Record<string, string> = {
+  cc_rejected_insufficient_amount: "fondos insuficientes",
+  cc_rejected_bad_filled_card_number: "los datos de la tarjeta son incorrectos",
+  cc_rejected_bad_filled_date: "los datos de la tarjeta son incorrectos",
+  cc_rejected_bad_filled_security_code: "los datos de la tarjeta son incorrectos",
+  cc_rejected_bad_filled_other: "los datos de la tarjeta son incorrectos",
+  cc_rejected_call_for_authorize: "la tarjeta necesita que la autorices con tu banco",
+  cc_rejected_card_disabled: "la tarjeta está deshabilitada",
+  cc_rejected_max_attempts: "se superó el máximo de intentos",
+  cc_rejected_duplicated_payment: "el pago figura como duplicado",
+  cc_rejected_blacklist: "el medio de pago no se pudo usar",
+};
+
 // ---- Textos ----
 
 /** "$ 60.000 por mes" | "$ 150.000 cada 3 meses" | "$ 600.000 por año" | "$ 1.000 cada 2 días" (formatPrice). */
@@ -438,6 +621,20 @@ export const SUBSCRIPTION_TEXT = {
   canceled: (date: string) => `Cancelaste la suscripción el ${date}.`,
   canceledByMercadoPago: (date: string) => `La suscripción se canceló en Mercado Pago el ${date}.`,
   paidUntil: (date: string) => `Pagado hasta el ${date}.`,
+  chargesTitle: "Últimos cobros",
+  chargeStatus: {
+    SCHEDULED: "Programado",
+    APPROVED: "Aprobado",
+    REJECTED: "Rechazado",
+    RECYCLING: "Reintentando",
+    CANCELLED: "Anulado",
+    REFUNDED: "Devuelto",
+    CHARGED_BACK: "Contracargo",
+  } satisfies Record<ChargeStatusValue, string>,
+  /** status_detail de MP en palabras llanas; desconocido o ausente → texto genérico. */
+  rejectionReason: (statusDetail: string | null): string =>
+    (statusDetail !== null && Object.hasOwn(REJECTION_REASONS, statusDetail) ? REJECTION_REASONS[statusDetail] : undefined) ??
+    "el medio de pago fue rechazado",
   cancel: "Cancelar suscripción",
   cancelConfirmTitle: "¿Cancelar la suscripción?",
   cancelConfirmTrial: (date: string) => `No se te va a cobrar más. La prueba termina el ${date}.`,
