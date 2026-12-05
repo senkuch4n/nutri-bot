@@ -1,6 +1,5 @@
 import makeWASocket, {
   DisconnectReason,
-  fetchLatestBaileysVersion,
   normalizeMessageContent,
   useMultiFileAuthState,
   type ConnectionState,
@@ -10,6 +9,7 @@ import makeWASocket, {
 import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import pino from "pino";
+import { resolveWaVersion } from "./wa-version";
 import qrcodeTerminal from "qrcode-terminal";
 import QRCode from "qrcode";
 import { prisma } from "@nutri-bot/db";
@@ -186,7 +186,7 @@ export async function startWhatsApp(
     }
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
     if (managed?.signal.aborted) return;
-    const { version } = await fetchLatestBaileysVersion();
+    const { version } = await resolveWaVersion();
     if (managed && (!await managed.isDesired() || managed.signal.aborted)) return;
     let closed = false;
     let authWrites = Promise.resolve();
