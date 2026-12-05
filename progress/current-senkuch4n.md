@@ -460,3 +460,6 @@ orquestador, para que las revise a la mañana:
 - 032a-2 APROBADA (Sonnet, sin cambios). HU-032 aprobada. Falta recorrido manual 14.3 antes del merge.
 - HU-032 cerrada (#110 mergeado, #90 cerrado a mano). #97 y #111 de Leo aprobados con comentarios.
 - 029c → implementando (Sonnet; migracion-prisma) en ../Nutri-Bot-HU029c. Turno de migración: 029c. Después 028b-2 (precondición §B12 en prod, chequeo de solo lectura).
+- 029c bloqueada por drift: la base de dev tiene platform_support_access (025d, #108). Decisión: basar la 029c en feat/HU-033-025d-soporte cuando termine el arreglo de #108; al mergear #108, rebase sobre develop.
+- #108: Leo pidió (2026-12-05) bloquear la descarga de PDF antropométrico guardado con soporte + refreshSubscriptionAction READ_ONLY sin sync. Fix con Sonnet en ../Nutri-Bot-HU033d (intento 1).
+- Prod §B12 (028b-2): SELECT GoogleCalendarAccount = legacy-tenant|t|t. Sin líneas 'Sync Google Calendar' en logs del bot (7 días): falta ver un turno nuevo sincronizado.
