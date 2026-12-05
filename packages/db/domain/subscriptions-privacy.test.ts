@@ -65,8 +65,11 @@ describe("privacidad de la suscripción de Arzium (HU-029b)", () => {
     for (const args of calls) {
       const m = /^\s*"\[subscriptions\] [a-z_]+"(.*)$/s.exec(args);
       expect(m, args).not.toBeNull();
-      // Lo que sigue al código: solo { op }, { missing }, { planId } o { subscriptionId }.
-      expect(m![1]!.trim()).toMatch(/^(|,\s*\{\s*(op|missing: config\.missing|planId: [\w.]+|subscriptionId: [\w.]+)\s*\})$/);
+      // Lo que sigue al código: solo { op }, { missing }, { planId }, { subscriptionId } o (HU-029c) los dos
+      // strings crudos de estado de un cobro desconocido.
+      expect(m![1]!.trim()).toMatch(
+        /^(|,\s*\{\s*(op|missing: config\.missing|planId: [\w.]+|subscriptionId: [\w.]+|status: snapshot\.status, paymentStatus: snapshot\.paymentStatus)\s*\})$/,
+      );
     }
     expect(code(GATEWAY)).not.toMatch(/console\./);
   });
