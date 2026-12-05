@@ -457,3 +457,4 @@ orquestador, para que las revise a la mañana:
 - 032a-2 → implementando (Opus; apple-design, ui-animation) en ../Nutri-Bot-HU032a2.
 - 032a-2 implementada (12 commits, 4952 tests OK, typecheck/build/verify OK). Recorrido manual 14.3 pendiente (Chrome + Safari).
 - 032a-2 → en_revision (reviewer Sonnet).
+- 032a-2 APROBADA (Sonnet, sin cambios). HU-032 aprobada. Falta recorrido manual 14.3 antes del merge.
