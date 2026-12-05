@@ -455,3 +455,4 @@ orquestador, para que las revise a la mañana:
 - Pendientes: #108 (revisión de Leo), #47 (viejo, decidir), publicar develop→main, 028b-2, 029c, 032a-2, fixchicos sin commitear (../Nutri-Bot-fixchicos), test-confirm-attendance.ts.
 - Arranca 032a-2 (galería, editor y vista previa; sin migración).
 - 032a-2 → implementando (Opus; apple-design, ui-animation) en ../Nutri-Bot-HU032a2.
+- 032a-2 implementada (12 commits, 4952 tests OK, typecheck/build/verify OK). Recorrido manual 14.3 pendiente (Chrome + Safari).

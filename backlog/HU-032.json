@@ -4,7 +4,7 @@
   "slug": "nutribot-studio",
   "titulo": "NutriBot Studio: editor visual de documentos clínico-nutricionales",
   "origen": "Issue #90 (creado por imleticio, tomado por senkuch4n el 2026-11-27).",
-  "estado": "implementando",
+  "estado": "implementada",
   "lote": "lote-2-studio",
   "intentos_revision": 0,
   "hu": "docs/hu-nutribot-studio.md",
@@ -35,7 +35,7 @@
       "pr": "#107 (mergeado a develop 2026-11-29; sin publicar en main)"
     },
     "032a-2": {
-      "estado": "implementando",
+      "estado": "implementada",
       "migracion": false,
       "modelo": "opus",
       "skills": [
@@ -44,7 +44,8 @@
       ],
       "worktree": "../Nutri-Bot-HU032a2",
       "rama": "feat/HU-032a-2-editor",
-      "impl": "progress/impl_HU-032a-2.md"
+      "impl": "progress/impl_HU-032a-2.md",
+      "commits": "12 commits sobre develop (HEAD f996de4)"
     }
   }
 }
