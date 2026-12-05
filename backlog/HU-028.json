@@ -4,7 +4,7 @@
   "slug": "integraciones-por-consultorio",
   "titulo": "Google Calendar, Mercado Pago de señas e IA por consultorio",
   "origen": "Backlog SaaS de NutriBot, issue #71. Sigue a HU-024 (multi-tenant) y HU-025 (acceso por membresía), ya en producción.",
-  "estado": "implementada",
+  "estado": "en_revision",
   "intentos_revision": 0,
   "hu": "docs/hu-integraciones-por-consultorio.md",
   "sdd": "Refactorizaciones/integraciones-por-consultorio.md",
@@ -52,7 +52,7 @@
       "merge": "PR #86"
     },
     "028b-2": {
-      "estado": "implementada",
+      "estado": "en_revision",
       "nota": "contracción: borra Professional.google* y sessionEmail, deploy aparte tras confirmar la sync de Daiana. 2026-12-05: el usuario decide avanzar sin ver un turno nuevo sincronizado (Daiana no usa el sistema por un tiempo). SELECT de prod OK (legacy-tenant|t|t). Turno de migración: después de la 029c.",
       "migracion": "20261205230000_google_calendar_contraction",
       "modelo": "sonnet",
@@ -61,7 +61,9 @@
       ],
       "worktree": "../Nutri-Bot-HU028b2",
       "rama": "feat/HU-028b2-contraccion-calendar",
-      "impl": "progress/impl_HU-028b-2.md"
+      "impl": "progress/impl_HU-028b-2.md",
+      "modelo_reviewer": "sonnet",
+      "review": "progress/review_HU-028b-2.md"
     },
     "028c": {
       "estado": "aprobada",

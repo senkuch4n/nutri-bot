@@ -469,3 +469,4 @@ orquestador, para que las revise a la mañana:
 - 029c APROBADA (Sonnet, sin cambios). HU-029 aprobada. PR cuando #108 entre a develop. Dev: traslado de Calendar corrido (transferred=1) con OK del usuario; 028b-2 relanzada.
 - 028b-2 → implementando (Sonnet; migracion-prisma) en ../Nutri-Bot-HU028b2, basada en feat/HU-029c-cobros.
 - 028b-2 implementada (migración 20261205230000_google_calendar_contraction aplicada en dev con migrate deploy; 5264 tests OK). Riesgo anotado: professional.update sin select en ajustes/actions.ts durante la ventana migrate→up.
+- 028b-2 → en_revision (reviewer Sonnet).
