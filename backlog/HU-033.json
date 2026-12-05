@@ -29,14 +29,14 @@
     "025d": {
       "estado": "en_revision",
       "migracion": true,
-      "nota": "SupportGrant; espera el turno de migración",
+      "nota": "Migración renombrada 2026-12-05 (antes 20261129174833) para quedar después de 20261205162000_agenda_absences (HU-034, ya en prod); mismo SQL.",
       "skills_architect": [
         "migracion-prisma"
       ],
       "worktree": "../Nutri-Bot-HU033d",
       "rama": "feat/HU-033-025d-soporte",
       "sdd": "Refactorizaciones/autenticacion-permisos-tenant.md §16 (2026-11-27)",
-      "migracion_nombre": "20261129174833_platform_support_access",
+      "migracion_nombre": "20261205170000_platform_support_access",
       "modelo": "opus",
       "skills": [
         "migracion-prisma"

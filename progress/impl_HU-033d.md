@@ -153,3 +153,6 @@ Ninguno.
 **Tests nuevos (RED observado antes de implementar):** route.test.ts (PDF firmado preexistente: 403 x2 modos sin bytes ni llamada a `getAnthropometricReportPdf`; miembro 200 `application/pdf` con bytes originales; soporte + consulta ajena 404); actions.test.ts de suscripción (READ_ONLY no invoca refresh). Ajustes: `tenant-context.test.ts` (`supportMode: null`), `inicio/actions.test.ts`.
 
 **Verificación:** `npm install` en el worktree (faltaba `@dnd-kit` de HU-032 en node_modules; sin cambios al lockfile). `npm run typecheck` OK; `npm run test`: 295 archivos / 5181 tests passed (2 skipped); `./ops/harness/verify.sh`: "Arnés OK".
+
+## Renombre de la migración (orquestador, 2026-12-05)
+`20261129174833_platform_support_access` → `20261205170000_platform_support_access`, mismo SQL. Motivo: la HU-034 (#112) mergeó `20261205162000_agenda_absences`, ya aplicada en producción; regla de AGENTS.md (el segundo regenera). En la base de dev se actualizó el nombre en `_prisma_migrations` (respaldo previo en `~/backups/`).
