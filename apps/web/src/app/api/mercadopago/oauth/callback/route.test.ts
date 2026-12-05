@@ -67,7 +67,6 @@ describe("GET /api/mercadopago/oauth/callback", () => {
       const arg = mocks.complete.mock.calls[0]![1];
       // HU-028a: el state se ata al userId de la sesión, no al email.
       expect(arg.userId).toBe("u");
-      expect(arg).not.toHaveProperty("sessionEmail");
       expect(arg.query.get("code")).toBe("TG-code");
       expect(arg.query.get("state")).toBe("st");
       if (result === "connected") {

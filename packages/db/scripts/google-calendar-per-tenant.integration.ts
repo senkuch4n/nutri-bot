@@ -1,5 +1,5 @@
 // HU-028b (§B10.5): probe de dos consultorios con Google Calendar. A = instalación original con el token
-// trasladado por google-calendar-transfer.ts; B = consultorio nuevo que conecta con el OAuth propio.
+// ya trasladado por 028b (y contraído por 028b-2); B = consultorio nuevo que conecta con el OAuth propio.
 // Correr solo vía test-google-calendar-per-tenant.sh, contra su Postgres descartable. El OAuth de Google se
 // inyecta con deps.fetch y la sync con deps.events; globalThis.fetch queda bloqueado: nunca hay red real.
 import assert from "node:assert/strict";
@@ -221,7 +221,6 @@ describe("HU-028b: Google Calendar por consultorio (Postgres descartable)", () =
     assert.equal(row.calendarId, null);
     assert.equal(row.googleSubject, "sub-otra");
     assert.deepEqual(revoked, ["rt-a2"]); // el token de la cuenta anterior, después del commit
-    assert.equal((await prisma.professional.findUniqueOrThrow({ where: { id: 1 } })).googleRefreshToken, null);
     assert.equal(JSON.stringify(await appointmentsOf(B)), bAppts);
     assert.equal(await accountRow(B), bRow);
 
@@ -244,7 +243,6 @@ describe("HU-028b: Google Calendar por consultorio (Postgres descartable)", () =
     assert.equal(row.googleSubject, "sub-otra");
     assert.ok(row.disconnectedAt);
     assert.equal(JSON.stringify(await appointmentsOf(A)), aAppts);
-    assert.equal((await prisma.professional.findUniqueOrThrow({ where: { id: 1 } })).googleRefreshToken, null);
     assert.equal(await accountRow(B), bRow);
     assert.deepEqual(await listConnectedGoogleCalendarTenants(), [B]);
     assert.deepEqual(await syncGoogleCalendar(A, { env: ENV, events: recordingEvents([]) }), { processed: 0 });
