@@ -84,15 +84,6 @@ async function lockRow(tx: Tx, tenantId: string): Promise<LockedRow | null> {
   return rows[0] ?? null;
 }
 
-/** El texto plano viejo (HU-024) de la profesional de la agenda principal: se borra al conectar o
- *  desconectar con el flujo nuevo. Las columnas se eliminan en 028b-2. */
-async function clearLegacyPlaintext(tx: Tx, tenantId: string, professionalId: number): Promise<void> {
-  await tx.professional.updateMany({
-    where: { id: professionalId, tenantId },
-    data: { googleRefreshToken: null, googleSyncError: null },
-  });
-}
-
 /** Un solo uso, atómico. null si no existe, venció o es de otra persona u otro consultorio: en ese caso
  *  no se consume y sigue siendo de quien lo inició. */
 async function consumeGoogleOAuthState(
@@ -117,7 +108,7 @@ async function saveGoogleCalendarConnection(
   now: Date,
 ): Promise<{ kind: GoogleCalendarConnectionKind; previousRefreshToken: string | null }> {
   return prisma.$transaction(async (tx) => {
-    const { scope, agendaOwner } = await resolveTenantCalendarContext(tx, t.tenantId);
+    const { scope } = await resolveTenantCalendarContext(tx, t.tenantId);
     const { tenantId, agendaId } = scope;
     await tx.$executeRaw`INSERT INTO "GoogleCalendarAccount" ("id", "tenantId", "updatedAt")
       VALUES (${newRowId()}, ${tenantId}, ${now}) ON CONFLICT ("tenantId") DO NOTHING`;
@@ -166,7 +157,6 @@ async function saveGoogleCalendarConnection(
         calendarId: kind === "changed" ? null : row.calendarId,
       },
     });
-    await clearLegacyPlaintext(tx, tenantId, agendaOwner.professionalId);
 
     // En "same" NO se revoca el anterior: en Google revocar un token revoca la autorización entera de la
     // cuenta para el cliente, incluido el token nuevo.
@@ -311,9 +301,8 @@ export async function disconnectGoogleCalendar(t: TenantRef, deps?: GoogleOAuthH
   const { http, env, now: nowFn } = resolveDeps(deps);
   const key = tryLoadKey(env);
   const token = await prisma.$transaction(async (tx) => {
-    const { scope: { tenantId }, agendaOwner } = await resolveTenantCalendarContext(tx, t.tenantId);
+    const { scope: { tenantId } } = await resolveTenantCalendarContext(tx, t.tenantId);
     const row = await lockRow(tx, tenantId);
-    await clearLegacyPlaintext(tx, tenantId, agendaOwner.professionalId);
     if (!row?.refreshTokenEnc) return null;
     const plain = tryOpenRefreshToken(row.refreshTokenEnc, key, tenantId);
     await tx.googleCalendarAccount.update({

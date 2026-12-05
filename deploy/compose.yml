@@ -54,12 +54,9 @@ services:
   migrate:
     image: nutribot-bot
     profiles: ["tools"]
-    env_file: .env   # HU-028b: el traslado necesita INTEGRATION_TOKEN_KEY (se quita en 028b-2)
     environment:
       DATABASE_URL: postgresql://nutri:${POSTGRES_PASSWORD}@db:5432/nutribot
-    # HU-028b: migraciones y después el traslado idempotente del token de Google Calendar (D6a).
-    # 028b-2 vuelve al comando de una sola línea.
-    command: ["sh", "-c", "npx prisma migrate deploy --schema packages/db/prisma/schema.prisma && npx --no-install tsx packages/db/scripts/google-calendar-transfer.ts --apply"]
+    command: ["npx", "prisma", "migrate", "deploy", "--schema", "packages/db/prisma/schema.prisma"]
     depends_on:
       db: { condition: service_healthy }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# HU-028b (§B10.5): migración google_calendar_account con datos tipo producción, traslado del token de la
-# instalación original (google-calendar-transfer.ts), probe de dos consultorios
-# (google-calendar-per-tenant.integration.ts) y chequeo de drift.
+# HU-028b / 028b-2 (§B10.5, §B12): migración google_calendar_account con datos tipo producción, guard y
+# contracción (google_calendar_contraction: corta si hay tokens sin trasladar, borra las columnas viejas),
+# probe de dos consultorios (google-calendar-per-tenant.integration.ts) y chequeo de drift.
 # Solo Postgres descartable: contenedor y red propios, tmpfs, puerto 127.0.0.1 aleatorio, password aleatoria,
 # copia del schema y de las migraciones fuera del repo. Nunca carga el .env del repo ni toca la base de desarrollo.
 # Nunca hay red real hacia Google: el OAuth usa deps.fetch falso y la sync, deps.events falso.
@@ -12,13 +12,14 @@ root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 source_schema="$root/packages/db/prisma"
 prisma_cli="$root/node_modules/.bin/prisma"
 tsx_cli="$root/node_modules/.bin/tsx"
-transfer="$root/packages/db/scripts/google-calendar-transfer.ts"
+contraction=google_calendar_contraction
 target=google_calendar_account
 [[ -x $prisma_cli && -x $tsx_cli ]] || { echo 'Local prisma and tsx CLIs are required (npm install).' >&2; exit 2; }
 docker info >/dev/null 2>&1 || { echo 'Docker is not available in this environment.' >&2; exit 3; }
 docker image inspect postgres:16-alpine >/dev/null 2>&1 ||
   { echo 'Image postgres:16-alpine is not present locally (this probe never pulls).' >&2; exit 3; }
 compgen -G "$source_schema/migrations/*_$target" >/dev/null || { echo "Migration $target not found." >&2; exit 2; }
+compgen -G "$source_schema/migrations/*_$contraction" >/dev/null || { echo "Migration $contraction not found." >&2; exit 2; }
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/hu028b-gcal-tenants.XXXXXXXXXX")
 name="hu028b-gcal-tenants-$(openssl rand -hex 6)"
@@ -30,14 +31,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Dos copias: las migraciones anteriores a la de 028b (pre/) y todas (full/).
-mkdir -p "$scratch"/{home,tmp,pre/migrations,full}
+# Tres copias: anteriores a la de 028b (pre/), hasta antes de la contracción (mid/) y todas (full/).
+mkdir -p "$scratch"/{home,tmp,pre/migrations,mid/migrations,full}
 cp "$source_schema/schema.prisma" "$scratch/pre/"
 cp "$source_schema/migrations/migration_lock.toml" "$scratch/pre/migrations/"
 for path in "$source_schema"/migrations/*/; do
   migration=$(basename "$path")
   [[ $migration == *_"$target" ]] && break
   cp -R "${path%/}" "$scratch/pre/migrations/"
+done
+cp "$source_schema/schema.prisma" "$scratch/mid/"
+cp "$source_schema/migrations/migration_lock.toml" "$scratch/mid/migrations/"
+for path in "$source_schema"/migrations/*/; do
+  migration=$(basename "$path")
+  [[ $migration == *_"$contraction" ]] && break
+  cp -R "${path%/}" "$scratch/mid/migrations/"
 done
 cp "$source_schema/schema.prisma" "$scratch/full/"
 cp -R "$source_schema/migrations" "$scratch/full/"
@@ -55,23 +63,41 @@ done
 binding=$(docker port "$container" 5432/tcp | head -n 1)
 [[ $binding =~ ^127\.0\.0\.1:[0-9]+$ ]] || { echo 'Unexpected port binding.' >&2; exit 2; }
 docker exec "$container" createdb -U postgres gc_fresh
+docker exec "$container" createdb -U postgres gc_guard
 
 unset DIRECT_URL SHADOW_DATABASE_URL INTEGRATION_TOKEN_KEY GOOGLE_CALENDAR_OWNER_EMAIL
 url() { echo "postgresql://postgres:$pass@$binding/$1"; }
 # Toda escritura exige una URL descartable de este probe.
-for db in gc_tenants gc_fresh; do
+for db in gc_tenants gc_fresh gc_guard; do
   [[ $(url "$db") =~ ^postgresql://postgres:[a-f0-9]{36}@127\.0\.0\.1:[0-9]+/gc_[a-z_]+$ ]] || exit 2
 done
 run_env() { env -u NODE_OPTIONS -u INTEGRATION_TOKEN_KEY -u GOOGLE_CALENDAR_OWNER_EMAIL HOME="$scratch/home" TMPDIR="$scratch/tmp" NO_UPDATE_NOTIFIER=1 PRISMA_HIDE_UPDATE_MESSAGE=1 "$@"; }
 deploy() { DATABASE_URL=$(url "$1") run_env "$prisma_cli" migrate deploy --schema "$scratch/$2/schema.prisma" >/dev/null; }
 psql_db() { local db=$1; shift; docker exec -i "$container" psql -X -q -At -v ON_ERROR_STOP=1 -U postgres -d "$db" "$@"; }
-transfer_cli() { DATABASE_URL=$(url gc_tenants) run_env "$@" "$tsx_cli" "$transfer" ${TRANSFER_FLAG:-}; }
 
-echo '1/7 migraciones anteriores a 028b + fixture tipo producción'
-deploy gc_tenants pre
-psql_db gc_tenants <<'SQL'
+fixture() {
+  psql_db "$1" <<'SQL'
 INSERT INTO "Professional" (id, "tenantId", name, email, timezone, "phoneJid", "googleRefreshToken", "googleCalendarId", "updatedAt")
 VALUES (1, 'legacy-tenant', 'Prof', 'pro@example.test', 'America/Argentina/Buenos_Aires', 'pro@s.whatsapp.net', 'rt-legacy', 'cal-x', now());
+SQL
+}
+
+echo '1/7 guard de la contracción: token sin trasladar => la migración corta y no borra nada'
+deploy gc_guard pre
+fixture gc_guard
+deploy gc_guard mid
+if DATABASE_URL=$(url gc_guard) run_env "$prisma_cli" migrate deploy --schema "$scratch/full/schema.prisma" >/dev/null 2>"$scratch/guard.err"; then
+  echo 'El guard tenía que cortar la contracción' >&2; exit 1
+fi
+grep -q 'hay tokens de Google Calendar sin trasladar' "$scratch/guard.err" || { echo 'Mensaje del guard inesperado' >&2; cat "$scratch/guard.err" >&2; exit 1; }
+[[ $(psql_db gc_guard -c 'SELECT "googleRefreshToken" FROM "Professional" WHERE id = 1') == rt-legacy ]] ||
+  { echo 'El guard cortó pero el token cambió' >&2; exit 1; }
+echo '   OK'
+
+echo '2/7 instalación tipo producción: migraciones previas + fixture + traslado ya hecho + contracción'
+deploy gc_tenants pre
+fixture gc_tenants
+psql_db gc_tenants <<'SQL'
 INSERT INTO "Agenda" (id, "tenantId", "professionalId", "isPrimary") VALUES ('legacy-agenda', 'legacy-tenant', 1, true);
 INSERT INTO "User" (id, email, "googleSubject") VALUES ('gc-owner-a', 'Owner.A@Example.test', 'sub-owner-a');
 INSERT INTO "TenantMembership" ("tenantId", "userId", role) VALUES ('legacy-tenant', 'gc-owner-a', 'OWNER');
@@ -89,34 +115,30 @@ VALUES
   ('gc-a-past', 'legacy-tenant', 'legacy-agenda', 'gc-a-patient', 'gc-a-service', 'PATIENT', 1000,
    date_trunc('hour', now()) - interval '3 days', date_trunc('hour', now()) - interval '3 days' + interval '30 minutes', 'CONFIRMED', 'evt-past', false, now());
 SQL
-pro_fingerprint() {
-  psql_db gc_tenants -c 'SELECT md5(string_agg(id || coalesce("googleRefreshToken", chr(126)) || coalesce("googleCalendarId", chr(126)) || coalesce("googleSyncError", chr(126)), chr(124) ORDER BY id)) FROM "Professional"'
-}
-pro_before=$(pro_fingerprint)
-
-echo '2/7 aplicar 028b: Professional intacto, tablas nuevas vacías'
-deploy gc_tenants full
-[[ $(pro_fingerprint) == "$pro_before" ]] || { echo 'Professional cambió con la migración' >&2; exit 1; }
-[[ $(psql_db gc_tenants -c 'SELECT (SELECT count(*) FROM "GoogleCalendarAccount") + (SELECT count(*) FROM "GoogleCalendarOAuthState")') == 0 ]] ||
-  { echo 'Las tablas nuevas tenían que quedar vacías' >&2; exit 1; }
-deploy gc_fresh full
-echo '   instalación desde cero (todas las migraciones): OK'
-
-echo '3/7 traslado del token (D6a)'
-rows() { psql_db gc_tenants -c 'SELECT count(*) FROM "GoogleCalendarAccount"'; }
-if TRANSFER_FLAG=--apply transfer_cli >/dev/null 2>"$scratch/nokey.err"; then echo 'Sin INTEGRATION_TOKEN_KEY el traslado tenía que fallar' >&2; exit 1; fi
-grep -qx 'INTEGRATION_TOKEN_KEY inválida o ausente' "$scratch/nokey.err" || { echo 'Mensaje inesperado sin clave' >&2; exit 1; }
-[[ $(rows) == 0 ]] || { echo 'Sin clave no tenía que escribir' >&2; exit 1; }
+deploy gc_tenants mid
 token_key=$(openssl rand -base64 32)
-out=$(transfer_cli INTEGRATION_TOKEN_KEY="$token_key")
-[[ $out == '{"mode":"dry-run","transferred":1,"alreadyConnected":0,"skipped":0}' ]] || { echo "Dry-run inesperado: $out" >&2; exit 1; }
-[[ $(rows) == 0 ]] || { echo 'El dry-run escribió' >&2; exit 1; }
-out=$(TRANSFER_FLAG=--apply transfer_cli INTEGRATION_TOKEN_KEY="$token_key" GOOGLE_CALENDAR_OWNER_EMAIL=" owner.a@example.TEST ")
-[[ $out == '{"mode":"apply","transferred":1,"alreadyConnected":0,"skipped":0}' ]] || { echo "Apply inesperado: $out" >&2; exit 1; }
-[[ $out != *rt-legacy* && $out != *owner* ]] || { echo 'La salida filtró datos' >&2; exit 1; }
-[[ $(psql_db gc_tenants -c 'SELECT "tenantId" || chr(124) || "calendarId" || chr(124) || "googleEmail" || chr(124) || "googleSubject" || chr(124) || ("connectedAt" IS NOT NULL) || chr(124) || ("scope" IS NULL) || chr(124) || ("syncError" IS NULL) FROM "GoogleCalendarAccount"') == 'legacy-tenant|cal-x|owner.a@example.test|sub-owner-a|true|true|true' ]] ||
-  { echo 'La fila trasladada no es la esperada' >&2; exit 1; }
-[[ $(pro_fingerprint) == "$pro_before" ]] || { echo 'El traslado modificó Professional' >&2; exit 1; }
+# El traslado de 028b ya corrió en producción: se deja la fila cifrada de A como la dejó ese traslado.
+cat > "$scratch/seed.ts" <<TS
+import { GOOGLE_SECRET_AAD, sealSecret } from "$root/packages/db/domain/secretBox";
+import { prisma } from "$root/packages/db/index";
+const key = Buffer.from(process.env.PROBE_TOKEN_KEY!, "base64");
+(async () => {
+await prisma.googleCalendarAccount.create({ data: {
+  tenantId: "legacy-tenant", refreshTokenEnc: sealSecret("rt-legacy", key, GOOGLE_SECRET_AAD.refreshToken("legacy-tenant")),
+  calendarId: "cal-x", googleEmail: "owner.a@example.test", googleSubject: "sub-owner-a", connectedAt: new Date(), scope: null,
+} });
+await prisma.\$disconnect();
+})();
+TS
+DATABASE_URL=$(url gc_tenants) PROBE_TOKEN_KEY=$token_key run_env "$tsx_cli" "$scratch/seed.ts"
+deploy gc_tenants full
+[[ $(psql_db gc_tenants -c "SELECT count(*) FROM information_schema.columns WHERE (table_name = 'Professional' AND column_name IN ('googleRefreshToken','googleCalendarId','googleSyncError')) OR (table_name = 'MercadoPagoOAuthState' AND column_name = 'sessionEmail')") == 0 ]] ||
+  { echo 'La contracción no borró las columnas' >&2; exit 1; }
+[[ $(psql_db gc_tenants -c 'SELECT count(*) FROM "Professional" WHERE id = 1') == 1 ]] || { echo 'La contracción tocó filas de Professional' >&2; exit 1; }
+deploy gc_fresh full
+echo '   guard + contracción sobre datos tipo producción y instalación desde cero (todas las migraciones): OK'
+
+echo '3/7 la fila trasladada de A descifra con el AAD de su consultorio'
 cat > "$scratch/open.ts" <<TS
 import { GOOGLE_SECRET_AAD, openSecret } from "$root/packages/db/domain/secretBox";
 const key = Buffer.from(process.env.PROBE_TOKEN_KEY!, "base64");
@@ -125,12 +147,6 @@ TS
 enc=$(psql_db gc_tenants -c 'SELECT "refreshTokenEnc" FROM "GoogleCalendarAccount"')
 [[ $enc == v1.* && $enc != *rt-legacy* ]] || { echo 'El token no quedó cifrado' >&2; exit 1; }
 PROBE_TOKEN_KEY=$token_key run_env "$tsx_cli" "$scratch/open.ts" "$enc"
-row_md5() { psql_db gc_tenants -c 'SELECT md5(to_jsonb(g)::text) FROM "GoogleCalendarAccount" g'; }
-row_before=$(row_md5)
-out=$(TRANSFER_FLAG=--apply transfer_cli INTEGRATION_TOKEN_KEY="$token_key" GOOGLE_CALENDAR_OWNER_EMAIL="owner.a@example.test")
-[[ $out == '{"mode":"apply","transferred":0,"alreadyConnected":1,"skipped":0}' ]] || { echo "Segundo apply inesperado: $out" >&2; exit 1; }
-[[ $(row_md5) == "$row_before" ]] || { echo 'El segundo apply cambió la fila' >&2; exit 1; }
-echo '   sin clave: exit != 0 y 0 filas; dry-run: 0 filas; apply: fila cifrada que abre con el AAD del consultorio; idempotente'
 
 echo '4/7 a 6/7 integración: consultorios A (trasladado) y B'
 cd "$root/packages/db"
