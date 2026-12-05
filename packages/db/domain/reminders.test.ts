@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
     agenda: { findFirst: vi.fn() },
     appointment: { findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
-    conversationState: { createMany: vi.fn(), updateMany: vi.fn() },
+    conversationState: { createMany: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
     outboundMessage: { findFirst: vi.fn(), create: vi.fn() },
   },
 }));
@@ -20,7 +20,7 @@ vi.mock("../index", () => ({
 }));
 vi.mock("./outbox", () => ({ enqueueMessage: mocks.enqueueMessage }));
 
-import { enqueuePrepInstructions, enqueueReminderNow, enqueueServiceReminders, getAppointmentReminderStatus } from "./reminders";
+import { enqueuePrepInstructions, enqueueReminderNow, enqueueServiceReminders, getAppointmentReminderStatus, prepareQueuedReminder } from "./reminders";
 
 const T = { tenantId: "legacy-tenant" };
 
@@ -71,6 +71,55 @@ beforeEach(() => {
   mocks.prisma.conversationState.createMany.mockResolvedValue({ count: 1 });
   mocks.enqueueMessage.mockResolvedValue(true);
   mocks.prisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(mocks.prisma));
+});
+
+describe("queued reminder eligibility", () => {
+  const confirmation = { appointmentId: "a1", tenantId, toJid: JID, kind: "CONFIRMATION_REQUEST" as const, dedupeKey: "", createdAt: NOW_72H };
+  const prepare = (msg = confirmation, now = NOW_24H) =>
+    prepareQueuedReminder(mocks.prisma as never, T, msg, now);
+
+  it("keeps a future unanswered confirmation valid even after the next reminder becomes due", async () => {
+    mocks.prisma.appointment.findUnique.mockResolvedValue(appt({ confirmationRequestedAt: NOW_72H, confirmationRespondedAt: null }));
+    expect(await prepare()).toEqual({ body: messages.confirmAttendanceRequest({ serviceName: "Control", startsAt: STARTS, tz: TZ }) });
+    expect(mocks.prisma.appointment.updateMany).not.toHaveBeenCalled();
+    expect(mocks.prisma.conversationState.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("disarms only the exact obsolete prompt after the caller retires its outbox row", async () => {
+    const updatedAt = new Date(NOW_72H.getTime() + 100);
+    mocks.prisma.appointment.findUnique.mockResolvedValue(appt({ confirmationRequestedAt: NOW_72H, confirmationRespondedAt: null }));
+    mocks.prisma.conversationState.findUnique.mockResolvedValue({ step: "CONFIRM_ATTENDANCE", context: { apptId: "a1" }, updatedAt });
+    const result = await prepare(confirmation, STARTS);
+    expect(mocks.prisma.appointment.updateMany).not.toHaveBeenCalled();
+    if (!result || !("retire" in result)) throw new Error("expected retirement");
+    await result.retire();
+    expect(mocks.prisma.appointment.updateMany.mock.calls).toEqual([[{
+      where: { ...appointmentScope, id: "a1", startsAt: STARTS, confirmationRequestedAt: NOW_72H, confirmationRespondedAt: null },
+      data: { confirmationRequestedAt: null },
+    }]]);
+    expect(mocks.prisma.conversationState.updateMany.mock.calls).toEqual([[{
+      where: { tenantId, patientJid: JID, step: "CONFIRM_ATTENDANCE", context: { path: ["apptId"], equals: "a1" }, updatedAt },
+      data: { step: "DORMANT", context: {} },
+    }]]);
+  });
+
+  it.each([{ tenantId: "other" }, { confirmationRespondedAt: NOW_24H }, { confirmationRequestedAt: NOW_24H }])("does not disarm a different tenant, a reply or a newer request (%j)", async (override) => {
+    mocks.prisma.appointment.findUnique.mockResolvedValue(appt({ confirmationRequestedAt: NOW_72H, confirmationRespondedAt: null, ...override }));
+    expect(await prepare()).toBeNull();
+    expect(mocks.prisma.appointment.updateMany).not.toHaveBeenCalled();
+    expect(mocks.prisma.conversationState.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects a superseded automatic reminder but rebuilds the currently due reminder in tenant local time", async () => {
+    mocks.prisma.appointment.findUnique.mockResolvedValue(appt({ service: { name: "Control", reminders: [
+      { amount: 72, unit: "HOURS", asksConfirmation: false }, { amount: 24, unit: "HOURS", asksConfirmation: false },
+    ] } }));
+    const msg = { ...confirmation, kind: "REMINDER" as const, dedupeKey: "auto:72h" };
+    expect(await prepareQueuedReminder(mocks.prisma as never, T, msg, NOW_24H)).toBeNull();
+    expect(await prepareQueuedReminder(mocks.prisma as never, T, { ...msg, dedupeKey: "auto:24h", createdAt: NOW_24H }, NOW_24H)).toEqual({
+      body: messages.reminderMessage({ patientName: "Ana", serviceName: "Control", startsAt: STARTS, tz: TZ, when: "mañana" }),
+    });
+  });
 });
 
 describe("verified legacy reminder scope", () => {

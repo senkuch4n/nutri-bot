@@ -10,6 +10,7 @@ import {
   findOrCreatePatientByJid,
   countBotAiQuestionsToday,
   getTenantAiSettings,
+  getTenantAccess,
   getTenantProfessional,
   isMercadoPagoCheckoutAvailable,
   markBotAiQuestionHandedOff,
@@ -189,6 +190,14 @@ function isYes(text: string): boolean {
 function isNo(text: string): boolean {
   return /^(no|n|nel|mejor no)(?!\p{L})/iu.test(text.trim());
 }
+async function sendPortalLink(tenant: TenantRef, jid: string, send: Send): Promise<void> {
+  const patient = await findPatientByJidOrThrow(tenant, jid);
+  if (patient.tenantId !== tenant.tenantId) throw new Error("portal_link_without_tenant");
+  const token = createPatientToken({ patientId: patient.id, tenantId: patient.tenantId }, 15);
+  const url = `${process.env.AUTH_URL}/portal/login?token=${token}`;
+  await send(messages.portalLink(url));
+}
+
 export async function handleIncoming(
   jid: string,
   text: string,
@@ -203,6 +212,16 @@ export async function handleIncoming(
 
   // Interruptor global: la nutricionista puede apagar el bot desde el panel.
   if (pro.botPaused) return;
+
+  // HU-030: gate before conversation state, patient writes or AI. Lookup errors
+  // propagate to the transport's existing error handler without replying.
+  const access = await getTenantAccess(tenant.tenantId, now);
+  if (access.mode !== "full") {
+    if (access.mode === "read_only" && menuDigit(text, 4) === "4") {
+      await sendPortalLink(tenant, jid, send);
+    }
+    return;
+  }
 
   // Attendance must never create a patient from a stale or foreign conversation hint.
   const attendanceJid = jid.replace(/^(\d+):\d+(@(?:s\.whatsapp\.net|lid))$/, "$1$2");
@@ -420,13 +439,7 @@ async function handleMenu(
   }
 
   if (choice === "4") {
-    const tenant = scope ?? await getConversationTenant();
-    const patient = await findPatientByJidOrThrow(tenant, jid);
-    if (patient.tenantId !== tenant.tenantId) throw new Error("portal_link_without_tenant");
-    const token = createPatientToken({ patientId: patient.id, tenantId: patient.tenantId }, 15);
-    const url = `${process.env.AUTH_URL}/portal/login?token=${token}`;
-    await send(messages.portalLink(url));
-    return;
+    return sendPortalLink(scope ?? await getConversationTenant(), jid, send);
   }
 
   if (choice === "0") {
@@ -867,8 +880,10 @@ export async function handleIncomingMedia(
   scope?: TenantRef,
 ): Promise<void> {
   const now = opts.now ?? new Date();
-  const pro = await conversationProfessional(scope);
+  const tenant = scope ?? await getConversationTenant();
+  const pro = await getTenantProfessional(tenant.tenantId);
   if (pro.botPaused) return;
+  if ((await getTenantAccess(tenant.tenantId, now)).mode !== "full") return;
   // Una lectura sin inicialización no crea pacientes ni estado para contactos desconocidos.
   const row = await readState(scope, jid);
   if (

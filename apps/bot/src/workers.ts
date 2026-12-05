@@ -1,6 +1,6 @@
 import cron from "node-cron";
 import { prisma } from "@nutri-bot/db";
-import { botAiRetentionCutoff, enqueueAfterHoursDigest, enqueuePrepInstructions, enqueueServiceReminders, clearExpiredConversationText, expireStalePendingPayments, listConnectedMercadoPagoTenants, listTenantsWithExpiredBotAiQuestions, listTenantsWithExpiredConversationText, listTenantsWithPendingMercadoPagoPayments, purgeExpiredBotAiQuestionsForTenant, reconcileOpenSubscriptions, reconcilePendingPayments, reconcileSubscriptionRefunds, refreshMercadoPagoAccountToken } from "@nutri-bot/db/domain";
+import { getTenantAccess, prepareQueuedReminder, botAiRetentionCutoff, enqueueAfterHoursDigest, enqueuePrepInstructions, enqueueServiceReminders, clearExpiredConversationText, expireStalePendingPayments, listConnectedMercadoPagoTenants, listTenantsWithExpiredBotAiQuestions, listTenantsWithExpiredConversationText, listTenantsWithPendingMercadoPagoPayments, purgeExpiredBotAiQuestionsForTenant, reconcileOpenSubscriptions, reconcilePendingPayments, reconcileSubscriptionRefunds, refreshMercadoPagoAccountToken } from "@nutri-bot/db/domain";
 import { listConnectedGoogleCalendarTenants, syncGoogleCalendar } from "@nutri-bot/db/domain/googleCalendar";
 import { outboxOwnershipWhere } from "@nutri-bot/db/domain/outbox";
 import { LEGACY_TENANT_ID } from "@nutri-bot/db/domain/tenantAccess";
@@ -106,9 +106,26 @@ async function tick(delivery: OutboxTransport, isStopped: () => boolean): Promis
         const where = { ...pendingWhere, id };
         const msg = await tx.outboundMessage.findFirst({ where, include: OUTBOX_INCLUDE });
         if (isStopped() || !msg) return;
+        const access = await getTenantAccess(tenantId, new Date());
+        const expired = () => "endsAt" in access && access.endsAt <= new Date();
+        if (isStopped() || access.mode !== "full" || expired()) return { type: "paused" } as const;
         const updateWhere = { ...where, attempts: msg.attempts };
+        let reminderBody: string | undefined;
+        if (msg.kind === "REMINDER" || msg.kind === "CONFIRMATION_REQUEST") {
+          const decision = await prepareQueuedReminder(tx, { tenantId }, msg, new Date());
+          if (isStopped() || expired()) return { type: "paused" } as const;
+          if (!decision || "retire" in decision) {
+            const { count } = await tx.outboundMessage.updateMany({
+              where: { ...updateWhere, dedupeKey: msg.dedupeKey },
+              data: { status: "FAILED", lastError: "Recordatorio ya no vigente" },
+            });
+            if (count === 1 && decision) await decision.retire();
+            return;
+          }
+          reminderBody = decision.body;
+        }
         try {
-          const payload = resolveOutboundPayload(msg);
+          const payload = reminderBody === undefined ? resolveOutboundPayload(msg) : { type: "text" as const, body: reminderBody };
           if (payload.type === "document") {
             await delivery.sendDocument(msg.toJid, payload.buffer, payload.fileName);
           } else {
@@ -137,6 +154,7 @@ async function tick(delivery: OutboxTransport, isStopped: () => boolean): Promis
       }, { timeout: OUTBOX_ATTEMPT_TIMEOUT_MS, isolationLevel: "ReadCommitted" });
 
       if (!outcome) continue;
+      if (outcome.type === "paused") break;
       if (outcome.type === "disconnected") {
         logger.warn("WhatsApp no conectado; se pausa el envío hasta reconectar");
         break;
@@ -324,6 +342,7 @@ function whatsappSweep(errorMessage: string, run: (tenant: { tenantId: string })
 
 /** HU-014: el dominio conserva la deduplicación persistente de recordatorios y confirmaciones. */
 export const runServiceReminders = whatsappSweep("Error encolando recordatorios", async (tenant) => {
+  if ((await getTenantAccess(tenant.tenantId, new Date())).mode !== "full") return;
   const { reminders, confirmations } = await enqueueServiceReminders(tenant);
   if (reminders > 0) logger.info({ ...tenant, n: reminders }, "Recordatorios encolados");
   if (confirmations > 0) logger.info({ ...tenant, n: confirmations }, "Confirmaciones de asistencia encoladas");

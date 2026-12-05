@@ -20,7 +20,10 @@ function expectDeliveryLock(call: number, tenantId: string, messageId: string) {
   expect(deliveryDb.queryRaw.mock.calls[call - 1]?.[0].join("?")).toMatch(/pg_try_advisory_xact_lock\(hashtextextended\(\?::text, 0\)\)/);
 }
 vi.mock("@nutri-bot/db/domain/legacySchedulingScope", () => ({ resolveLegacySchedulingScope: outbox.resolveScope }));
+const license = vi.hoisted(() => ({ access: vi.fn(), prepare: vi.fn() }));
 vi.mock("@nutri-bot/db/domain", () => ({
+  getTenantAccess: (...args: unknown[]) => license.access(...args) ?? { mode: "full", reason: "not_enrolled" },
+  prepareQueuedReminder: license.prepare,
   reconcilePendingPayments: mocks.reconcile, expireStalePendingPayments: mocks.expire,
   enqueueServiceReminders: mocks.serviceReminders,
   enqueuePrepInstructions: mocks.prep,
@@ -112,6 +115,73 @@ describe("outbox bound to a WhatsApp connection", () => {
         data: expect.objectContaining({ status: "SENT" }),
       })]]);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("licensed outbox dispatch", () => {
+  it.each(["suspended", "unavailable"])("keeps A pending (%s) while B sends, then retires only A's stale reminder", async (state) => {
+    vi.resetAllMocks();
+    vi.useFakeTimers();
+    const now = new Date("2026-10-15T13:00:00Z");
+    vi.setSystemTime(now);
+    mockDeliveryTransaction();
+    agenda.findFirst.mockImplementation(async ({ where }) => ({ id: `${where.tenantId}-agenda`, tenantId: where.tenantId }));
+    const rows = {
+      a: { id: "a", tenantId: "a", attempts: 0, kind: "REMINDER", body: "old", toJid: "same" },
+      b: { id: "b", tenantId: "b", attempts: 0, kind: "MANUAL", body: "B", toJid: "same" },
+    };
+    let suspended = true;
+    license.access.mockImplementation(async (tenantId: string) => {
+      if (tenantId === "a" && suspended) {
+        if (state === "unavailable") throw new Error("lookup failed");
+        return { mode: "read_only", reason: "suspended" };
+      }
+      return { mode: "full", reason: "paid" };
+    });
+    license.prepare.mockResolvedValue(null);
+    outbox.findMany.mockImplementation(async ({ where }) => {
+      const tenantId = where.OR[0].tenantId as keyof typeof rows;
+      return [{ id: rows[tenantId].id }];
+    });
+    outbox.findFirst.mockImplementation(async ({ where }) => rows[where.id as keyof typeof rows]);
+    outbox.updateMany.mockResolvedValue({ count: 1 });
+    const a = vi.fn();
+    const b = vi.fn();
+    const stopA = startOutboxConsumer({ tenantId: "a", sendText: a, sendDocument: a });
+    const stopB = startOutboxConsumer({ tenantId: "b", sendText: b, sendDocument: b });
+    try {
+      await vi.advanceTimersByTimeAsync(4800);
+      expect(a).not.toHaveBeenCalled();
+      expect(b.mock.calls).toEqual([["same", "B"]]);
+      expect(outbox.updateMany.mock.calls).toEqual([[expect.objectContaining({ where: expect.objectContaining({ id: "b" }), data: expect.objectContaining({ status: "SENT" }) })]]);
+      expect(license.prepare).not.toHaveBeenCalled();
+      stopB();
+      suspended = false;
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(a).not.toHaveBeenCalled();
+      expect(license.access).toHaveBeenCalledWith("a", new Date(now.getTime() + 8000));
+      expect(license.prepare).toHaveBeenCalledWith(expect.anything(), { tenantId: "a" }, rows.a, expect.any(Date));
+      expect(outbox.updateMany).toHaveBeenLastCalledWith({
+        where: expect.objectContaining({ id: "a", attempts: 0, status: "PENDING", OR: expect.arrayContaining([{ tenantId: "a" }]) }),
+        data: expect.objectContaining({ status: "FAILED" }),
+      });
+      expect(outbox.updateMany.mock.lastCall?.[0].data).not.toHaveProperty("attempts");
+
+      const current = { ...rows.a, id: "a-current", kind: "CONFIRMATION_REQUEST" };
+      outbox.findMany.mockResolvedValueOnce([{ id: current.id }]);
+      outbox.findFirst.mockResolvedValueOnce(current);
+      license.prepare.mockResolvedValueOnce({ body: "Current confirmation" });
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(a.mock.calls).toEqual([["same", "Current confirmation"]]);
+      expect(outbox.updateMany).toHaveBeenLastCalledWith({
+        where: expect.objectContaining({ id: current.id, status: "PENDING", OR: expect.arrayContaining([{ tenantId: "a" }]) }),
+        data: expect.objectContaining({ status: "SENT", attempts: { increment: 1 } }),
+      });
+    } finally {
+      stopA();
+      stopB();
       vi.useRealTimers();
     }
   });
@@ -603,6 +673,17 @@ describe("WhatsApp-intent sweeps", () => {
     });
     mocks.subs.mockResolvedValue({ processed: 0, failed: 0, skipped: 0 });
     for (const { run, result } of schedules) run.mockResolvedValue(result);
+  });
+
+  it.each(["suspended", "unavailable"])("reminder/confirmation generation skips only A when %s", async (state) => {
+    license.access.mockImplementation(async (tenantId: string) => {
+      if (tenantId === "b") return { mode: "full", reason: "not_enrolled" };
+      if (state === "unavailable") throw new Error("lookup failed");
+      return { mode: "read_only", reason: "suspended" };
+    });
+    await runServiceReminders();
+    expect(license.access.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
+    expect(mocks.serviceReminders.mock.calls).toEqual([[b]]);
   });
 
   it.each(schedules)("$name isolates failures, deduplicates discovery and retries on a later tick", async ({ index, expression, run }) => {

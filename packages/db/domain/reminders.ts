@@ -6,7 +6,7 @@ import {
   reminderStatusItems,
   type ReminderStatusItem,
 } from "@nutri-bot/core";
-import { prisma, type Prisma } from "../index";
+import { prisma, type OutboundMessage, type Prisma } from "../index";
 import { bindAppointmentConversationState } from "./conversationState";
 import { lockTenantScheduling, resolveTenantSchedulingContext, type TenantRef, type TenantScope } from "./tenantScope";
 import { enqueueMessage } from "./outbox";
@@ -230,6 +230,64 @@ export async function enqueueServiceReminders(
   }
   if (errors.length > 0 && errors.length === attempted) throw errors[0];
   return result;
+}
+
+type QueuedReminder = Pick<OutboundMessage, "tenantId" | "appointmentId" | "toJid" | "dedupeKey" | "createdAt" | "kind">;
+
+type QueuedReminderDecision = { body: string } | { retire: () => Promise<void> } | null;
+
+/** Revalidate a pending row under the consumer's transaction. Call retire only after a
+ * successful conditional outbox write, before committing the same transaction. */
+export async function prepareQueuedReminder(
+  tx: Prisma.TransactionClient, tenant: TenantRef, msg: QueuedReminder, now: Date,
+): Promise<QueuedReminderDecision> {
+  if (!msg.appointmentId || (msg.tenantId !== null && msg.tenantId !== tenant.tenantId) || !isCurrentScheduleMessage(msg)) return null;
+  const state = await bindAppointmentConversationState(tx, tenant.tenantId);
+  const { scope, professional: { timezone: tz } } = state;
+  const where = { id: msg.appointmentId, ...appointmentScope(scope) };
+  const appt = await tx.appointment.findUnique({ where, include: { patient: true, service: true } });
+  if (!appt || !hasOwnedRelations(appt, scope)) return null;
+  const bookedAt = appt.bookedAt ?? appt.createdAt;
+  const active = appt.status === "CONFIRMED" && appt.startsAt > now && bookedAt <= msg.createdAt &&
+    appt.patient.whatsappJid === msg.toJid;
+  const serviceName = appt.service.name;
+
+  if (msg.kind === "CONFIRMATION_REQUEST") {
+    const requestedAt = appt.confirmationRequestedAt;
+    // For the current schedule the empty key is unique per appointment. A newer
+    // request or an existing response does not belong to this undelivered row.
+    if (msg.dedupeKey !== "" || !requestedAt || requestedAt > msg.createdAt || bookedAt > msg.createdAt ||
+        appt.confirmationRespondedAt !== null) return null;
+    if (active) return { body: messages.confirmAttendanceRequest({ serviceName, startsAt: appt.startsAt, tz }) };
+    const prompt = await tx.conversationState.findUnique({
+      where: { tenantId_patientJid: { tenantId: scope.tenantId, patientJid: msg.toJid } },
+      select: { step: true, updatedAt: true },
+    });
+    return { retire: async () => {
+      const { count } = await tx.appointment.updateMany({
+        where: { ...where, startsAt: appt.startsAt, confirmationRequestedAt: requestedAt, confirmationRespondedAt: null },
+        data: { confirmationRequestedAt: null },
+      });
+      if (count === 1 && prompt?.step === "CONFIRM_ATTENDANCE") {
+        await state.resetRescheduledAttendance(msg.toJid, appt.id, prompt.updatedAt);
+      }
+    } };
+  }
+
+  if (msg.kind !== "REMINDER" || !active) return null;
+  if (msg.dedupeKey.startsWith("auto:")) {
+    const timing = {
+      startsAt: appt.startsAt, bookedAt, reminders: parseServiceReminders(appt.service.reminders), tz,
+      // Revalidate the reminder itself, without treating its own pending row as sent.
+      sent: { autoKeys: new Set<string>(), confirmationSent: false, autoSentAt: [] },
+    };
+    const current = pickDueReminder({ ...timing, now });
+    if (!current || current.key !== msg.dedupeKey || current.reminder.asksConfirmation || current.moment > msg.createdAt) return null;
+  }
+  return { body: messages.reminderMessage({
+    patientName: appt.patient.name, serviceName, startsAt: appt.startsAt, tz,
+    when: relativeDayPhrase(now, appt.startsAt, tz),
+  }) };
 }
 
 export type ReminderNowResult = "queued" | "already_pending" | "not_applicable";

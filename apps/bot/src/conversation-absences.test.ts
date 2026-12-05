@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@nutri-bot/db", () => ({ prisma: { outboundMessage: { create: mocks.outbox }, patient: { update: mocks.updatePatient } } }));
 vi.mock("@nutri-bot/db/domain", () => ({
+  getTenantAccess: async () => ({ mode: "full", reason: "not_enrolled" }),
   findOrCreatePatientByJid: mocks.patient,
   findPatientByJidOrThrow: mocks.patient,
   recordInquiryMessage: mocks.record,

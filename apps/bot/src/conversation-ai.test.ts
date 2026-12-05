@@ -1,12 +1,13 @@
 // HU-028c: el modo pregunta del bot trabaja sobre el consultorio de la conversación (topes, conteo,
 // registro, derivación y tools) y la opción 5 depende de la profesional de ese consultorio. Sin WhatsApp
 // ni proveedor real: `ai/ask` real con un proveedor falso; la base, mockeada.
-import { messages, resolveBotAiEnv } from "@nutri-bot/core";
+import { messages, resolveBotAiEnv, resolveTenantLicense } from "@nutri-bot/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotAiProvider } from "./ai/provider";
 
 const mocks = vi.hoisted(() => ({
   tenantProfessional: vi.fn(),
+  access: vi.fn(),
   patient: vi.fn(),
   settings: vi.fn(),
   count: vi.fn(),
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@nutri-bot/db", () => ({ prisma: {} }));
 vi.mock("@nutri-bot/db/domain", () => ({
   getTenantProfessional: mocks.tenantProfessional,
+  getTenantAccess: mocks.access,
   findOrCreatePatientByJid: mocks.patient,
   getTenantAiSettings: mocks.settings,
   countBotAiQuestionsToday: mocks.count,
@@ -33,6 +35,9 @@ vi.mock("@nutri-bot/db/domain", () => ({
   recordInquiryMessage: mocks.recordInquiry,
 }));
 vi.mock("@nutri-bot/db/domain/conversationState", () => ({
+  findConversationState: mocks.findState,
+  loadOrInitializeConversationState: mocks.loadState,
+  saveConversationState: mocks.saveState,
   findLegacyConversationState: mocks.findState,
   loadOrInitializeLegacyConversationState: mocks.loadState,
   saveLegacyConversationState: mocks.saveState,
@@ -45,7 +50,7 @@ vi.mock("@nutri-bot/db/domain/absences", () => ({ getActiveAgendaAbsence: async 
 vi.mock("./booking", () => ({}));
 vi.mock("./ai/runtime", () => ({ getBotAiRuntime: () => null, getBotAiConfig: () => resolveBotAiEnv({}) }));
 vi.mock("./logger", () => ({ logger: { error: mocks.error, warn: mocks.warn } }));
-import { handleIncoming } from "./conversation";
+import { handleIncoming, handleIncomingMedia } from "./conversation";
 
 const A = { tenantId: "tenant-a" };
 const TZ = "America/Argentina/Buenos_Aires";
@@ -70,6 +75,7 @@ function inState(step: string, context: object = {}) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.conversationTenant.mockResolvedValue(A);
+  mocks.access.mockResolvedValue({ mode: "full", reason: "not_enrolled" });
   mocks.tenantProfessional.mockResolvedValue(PRO_A);
   mocks.patient.mockResolvedValue(PATIENT);
   mocks.settings.mockResolvedValue({ botDailyPerPatient: null, botDailyPerTenant: null });
@@ -81,6 +87,63 @@ beforeEach(() => {
     // La IA intenta pedir otro consultorio: el bot lo ignora.
     await p.runTool("servicios", { tenantId: "tenant-b" });
     return { kind: "answer", text: "Sale $ 25.000.", usage: { inputTokens: 10, outputTokens: 5, cacheCreationTokens: 0, cacheReadTokens: 0 }, toolRounds: 1 };
+  });
+});
+
+describe("licencia entrante (HU-030)", () => {
+  it("blocks text and media at the exact deadline without stopping another tenant's AI", async () => {
+    const B = { tenantId: "tenant-b" };
+    inState("AWAIT_QUESTION");
+    mocks.findState.mockResolvedValue({ step: "AWAIT_QUESTION", context: {}, updatedAt: NOW });
+    mocks.patient.mockImplementation(async ({ tenantId }) => ({ ...PATIENT, id: tenantId, tenantId }));
+    mocks.access.mockImplementation(async (tenantId, at) => resolveTenantLicense({
+      status: "ACTIVE", trialEndsAt: null, renewalRejectedAt: null,
+      paidUntil: new Date(NOW.getTime() + (tenantId === B.tenantId ? 60_000 : 0)),
+    }, at));
+    const before = vi.fn();
+    const justBefore = new Date(NOW.getTime() - 1);
+    await handleIncoming(JID, QUESTION, before, { ...opts, now: justBefore }, A);
+    expect(before.mock.calls).toEqual([["Sale $ 25.000."]]);
+    expect(answer).toHaveBeenCalledTimes(1);
+    vi.clearAllMocks();
+
+    const blocked = vi.fn();
+    const typing = vi.fn(async () => {});
+    const active = vi.fn();
+    await Promise.all([
+      handleIncoming(JID, QUESTION, blocked, { ...opts, typing }, A),
+      handleIncomingMedia(JID, blocked, opts, A),
+      handleIncoming(JID, QUESTION, active, opts, B),
+    ]);
+    expect(mocks.access.mock.calls).toEqual([[A.tenantId, NOW], [A.tenantId, NOW], [B.tenantId, NOW]]);
+    expect(blocked).not.toHaveBeenCalled();
+    expect(typing).not.toHaveBeenCalled();
+    expect(active.mock.calls).toEqual([["Sale $ 25.000."]]);
+    expect(answer).toHaveBeenCalledTimes(1);
+    for (const mock of [mocks.findState, mocks.loadState, mocks.saveState, mocks.patient, mocks.settings]) {
+      expect(mock.mock.calls.map(([tenant]) => tenant)).toEqual([B]);
+    }
+    for (const mock of [mocks.count, mocks.record, mocks.runTool]) {
+      expect(mock.mock.calls.map(([arg]) => arg.tenantId)).toEqual([B.tenantId]);
+    }
+    expect(mocks.conversationTenant).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on a license lookup error and skips the lookup when explicitly paused", async () => {
+    inState("AWAIT_QUESTION");
+    const error = new Error("license lookup failed");
+    mocks.access.mockRejectedValue(error);
+    const send = vi.fn();
+    await expect(handleIncoming(JID, QUESTION, send, opts)).rejects.toBe(error);
+    await expect(handleIncomingMedia(JID, send, opts)).rejects.toBe(error);
+    expect(mocks.access.mock.calls).toEqual([[A.tenantId, NOW], [A.tenantId, NOW]]);
+    mocks.access.mockClear();
+    mocks.tenantProfessional.mockResolvedValue({ ...PRO_A, botPaused: true });
+    await handleIncoming(JID, QUESTION, send, opts);
+    await handleIncomingMedia(JID, send, opts);
+    for (const mock of [mocks.access, mocks.findState, mocks.loadState, mocks.saveState, mocks.patient, mocks.count, mocks.record, mocks.runTool, answer, send]) {
+      expect(mock).not.toHaveBeenCalled();
+    }
   });
 });
 
