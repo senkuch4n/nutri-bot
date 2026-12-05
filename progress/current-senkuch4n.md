@@ -458,3 +458,5 @@ orquestador, para que las revise a la mañana:
 - 032a-2 implementada (12 commits, 4952 tests OK, typecheck/build/verify OK). Recorrido manual 14.3 pendiente (Chrome + Safari).
 - 032a-2 → en_revision (reviewer Sonnet).
 - 032a-2 APROBADA (Sonnet, sin cambios). HU-032 aprobada. Falta recorrido manual 14.3 antes del merge.
+- HU-032 cerrada (#110 mergeado, #90 cerrado a mano). #97 y #111 de Leo aprobados con comentarios.
+- 029c → implementando (Sonnet; migracion-prisma) en ../Nutri-Bot-HU029c. Turno de migración: 029c. Después 028b-2 (precondición §B12 en prod, chequeo de solo lectura).

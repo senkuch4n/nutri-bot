@@ -4,7 +4,7 @@
   "slug": "suscripcion-arzium-mercadopago",
   "titulo": "Suscripción mensual Mercado Pago de Arzium con 7 días gratis",
   "origen": "Backlog SaaS de NutriBot, issue #72.",
-  "estado": "arquitectura_lista",
+  "estado": "implementando",
   "lote": "lote-1-mp",
   "intentos_revision": 1,
   "hu": "docs/hu-suscripcion-arzium-mercadopago.md",
@@ -43,7 +43,15 @@
       "pendientes_029c": "filtrar por mode en restart/paso 5; cancelRequestedAt tras restart_unconfirmed; advisory lock en abandono"
     },
     "029c": {
-      "estado": "arquitectura_lista"
+      "estado": "implementando",
+      "migracion": "subscription_charges",
+      "modelo": "sonnet",
+      "skills": [
+        "migracion-prisma"
+      ],
+      "worktree": "../Nutri-Bot-HU029c",
+      "rama": "feat/HU-029c-cobros",
+      "impl": "progress/impl_HU-029c.md"
     }
   },
   "modelo_reviewer": "opus"
