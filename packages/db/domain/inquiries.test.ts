@@ -179,7 +179,11 @@ describe("recordInquiryMessage", () => {
     expect(r).toEqual({ inquiry: { id: "i1", body: "a\nb" }, created: false });
     expect(mocks.prisma.patientInquiry.create).not.toHaveBeenCalled();
     // El texto viaja como parámetro, con el salto de línea adelante y ya recortado.
-    const values = mocks.prisma.$executeRaw.mock.calls[0]!.slice(1);
+    const [strings, ...values] = mocks.prisma.$executeRaw.mock.calls[0]!;
+    expect((strings as string[]).join("?")).toContain(
+      `"lastMessageAt" = (?::timestamptz AT TIME ZONE 'UTC'), "updatedAt" = (?::timestamptz AT TIME ZONE 'UTC')`,
+    );
+    expect(values.slice(1, 3)).toEqual([at, expect.any(Date)]);
     expect(values).toContain("\nb");
     expect(values).toContain("i1");
     expect(values).toContain("p1");

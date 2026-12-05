@@ -15,11 +15,14 @@ export const INQUIRY_MESSAGE_MAX = 4000;
 /**
  * Agrega `text` al final de una consulta PENDING, de forma atómica (sin leer y reescribir el body).
  * El UPDATE crudo no dispara @updatedAt: por eso va explícito. Devuelve las filas afectadas.
+ * Prisma enlaza Date como timestamptz; guardar UTC en las columnas timestamp sin zona
+ * evita que PostgreSQL convierta los instantes a la hora local de la sesión.
  */
 async function appendToInquiry(tenantId: string, id: string, patientId: string, text: string, at: Date, deferred: boolean): Promise<number> {
   return prisma.$executeRaw`
     UPDATE "PatientInquiry"
-    SET "body" = "body" || ${"\n" + text}, "lastMessageAt" = ${at}, "updatedAt" = ${new Date()}
+    SET "body" = "body" || ${"\n" + text},
+        "lastMessageAt" = (${at}::timestamptz AT TIME ZONE 'UTC'), "updatedAt" = (${new Date()}::timestamptz AT TIME ZONE 'UTC')
     WHERE "id" = ${id} AND "patientId" = ${patientId} AND "status" = 'PENDING'::"InquiryStatus"
       AND (NOT ${deferred} OR NOT "receivedAfterHours" OR "digestedAt" IS NOT NULL)
       AND EXISTS (SELECT 1 FROM "Patient" WHERE "Patient"."id" = ${patientId} AND "Patient"."tenantId" = ${tenantId})`;

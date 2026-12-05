@@ -15,6 +15,7 @@ const { prisma, Prisma } = await import("../index");
 const { createAppointment, SlotUnavailableError } = await import("../domain/appointments");
 const { previewAgendaAbsence, saveAgendaAbsence } = await import("../domain/absences");
 const { getAvailableSlotsForService } = await import("../domain/availability");
+const { enqueueAfterHoursDigest, listInquiries, recordInquiryMessage } = await import("../domain/inquiries");
 
 const year = new Date().getUTCFullYear() + 1;
 const range = { startsOn: `${year}-01-01`, endsOn: `${year}-01-20` };
@@ -144,6 +145,89 @@ function fulfilled<T>(result: PromiseSettledResult<T>): T {
   return result.value;
 }
 
+async function assertDeferredInquiries(absent: Awaited<ReturnType<typeof fixture>>) {
+  // Both scheduling fixtures are absent. Give the isolation check a third tenant with no absence.
+  const present = await fixture("inquiries-present", 34003);
+  const previousAt = new Date(firstDay.getTime() - 86_400_000); // Dec 31, 23:00 local.
+  const during = (time: string) => new Date(`${range.endsOn}T${time}:00-03:00`);
+  const checkAt = during("09:00");
+  const returnsAt = new Date(`${year}-01-21T09:00:00-03:00`);
+  const config = { enabled: true, start: "22:00", end: "09:00" };
+  const alertJid = "12025550101@s.whatsapp.net"; // Synthetic; no transport is used.
+  const emptyDigest = { digested: 0, outboundId: null };
+  const digest = (tenant: typeof absent.tenant, now: Date) => enqueueAfterHoursDigest(tenant, { now, config, alertJid });
+  const inquiryById = (id: string) => prisma.patientInquiry.findUniqueOrThrow({ where: { id } });
+  const outbox = (tenant: typeof absent.tenant) => prisma.outboundMessage.findMany({ where: tenant });
+
+  const previous = await recordInquiryMessage(absent.tenant, {
+    patientId: absent.patientId, text: "Previous eligible inquiry", at: previousAt, afterHours: true,
+  });
+  assert.equal(previous.created, true);
+  assert.equal(previous.inquiry.status, "PENDING");
+  assert.equal(previous.inquiry.receivedAfterHours, true);
+  assert.equal(previous.inquiry.digestedAt, null);
+  const unrelated = await recordInquiryMessage(present.tenant, {
+    patientId: present.patientId, text: "Other tenant inquiry", at: during("00:05"), afterHours: true,
+  });
+
+  const deferred = await recordInquiryMessage(absent.tenant, {
+    patientId: absent.patientId, text: "Deferred inquiry", at: during("00:10"), afterHours: true,
+    deferred: true, inquiryId: previous.inquiry.id,
+  });
+  assert.equal(deferred.created, true, "Do not merge into the digest-eligible row");
+  assert.notEqual(deferred.inquiry.id, previous.inquiry.id);
+  const followUpAt = during("00:11");
+  // Pin how the actual Prisma PostgreSQL connection binds a Date in a raw query.
+  const [cast] = await prisma.$queryRaw<{ parameterType: string; utcClock: Date }[]>`
+    SELECT pg_typeof(${followUpAt})::text AS "parameterType",
+           (${followUpAt}::timestamptz AT TIME ZONE 'UTC') AS "utcClock"`;
+  assert.deepEqual(cast, { parameterType: "timestamp with time zone", utcClock: followUpAt });
+  const beforeAppend = Date.now();
+  const followUp = await recordInquiryMessage(absent.tenant, {
+    patientId: absent.patientId, text: "Follow-up", at: followUpAt, afterHours: true,
+    deferred: true, inquiryId: deferred.inquiry.id,
+  });
+  assert.equal(followUp.created, false);
+  assert.equal(followUp.inquiry.id, deferred.inquiry.id);
+  assert.equal(followUp.inquiry.body, "Deferred inquiry\nFollow-up");
+  assert.deepEqual(followUp.inquiry.lastMessageAt, followUpAt);
+  const appendUpdatedAt = followUp.inquiry.updatedAt.getTime();
+  assert.ok(appendUpdatedAt >= beforeAppend && appendUpdatedAt <= Date.now(), "Append updatedAt must be a UTC instant");
+  assert.equal(followUp.inquiry.status, "PENDING");
+  assert.equal(followUp.inquiry.receivedAfterHours, false);
+  assert.equal(followUp.inquiry.digestedAt, null);
+  assert.deepEqual(await inquiryById(previous.inquiry.id), previous.inquiry);
+  assert.deepEqual(await outbox(absent.tenant), [], "No immediate alert enqueued");
+
+  assert.deepEqual(await digest(absent.tenant, checkAt), emptyDigest);
+  assert.deepEqual(await inquiryById(previous.inquiry.id), previous.inquiry);
+  assert.deepEqual(await inquiryById(deferred.inquiry.id), followUp.inquiry);
+  assert.deepEqual(await inquiryById(unrelated.inquiry.id), unrelated.inquiry);
+  assert.deepEqual(await outbox(absent.tenant), []);
+  const otherDigest = await digest(present.tenant, checkAt);
+  assert.equal(otherDigest.digested, 1);
+  assert.ok(otherDigest.outboundId);
+  assert.deepEqual((await inquiryById(unrelated.inquiry.id)).digestedAt, checkAt);
+  assert.deepEqual((await outbox(present.tenant)).map(({ id, kind }) => ({ id, kind })), [
+    { id: otherDigest.outboundId, kind: "PROFESSIONAL_ALERT" },
+  ]);
+
+  const resumed = await digest(absent.tenant, returnsAt);
+  assert.equal(resumed.digested, 1);
+  assert.ok(resumed.outboundId);
+  assert.deepEqual(await digest(absent.tenant, returnsAt), emptyDigest);
+  const digestedPrevious = await inquiryById(previous.inquiry.id);
+  assert.deepEqual(digestedPrevious, { ...previous.inquiry, digestedAt: returnsAt, updatedAt: digestedPrevious.updatedAt });
+  assert.deepEqual(await inquiryById(deferred.inquiry.id), followUp.inquiry);
+  const pending = (await listInquiries(absent.tenant)).filter(({ status }) => status === "PENDING");
+  assert.deepEqual(pending.map(({ id, body }) => ({ id, body })), [previous.inquiry, followUp.inquiry]
+    .map(({ id, body }) => ({ id, body })));
+  assert.deepEqual((await outbox(absent.tenant)).map(({ id, kind, toJid }) => ({ id, kind, toJid })), [
+    { id: resumed.outboundId, kind: "PROFESSIONAL_ALERT", toJid: alertJid },
+  ]);
+  console.log("PASS S5: deferred inquiry stays pending and never digests; previous and other-tenant inquiries retain normal digest delivery");
+}
+
 try {
   await assertFreshDatabase();
   const a = await fixture("booking-first", 34001);
@@ -189,6 +273,8 @@ try {
 
   assert.deepEqual(await b.slots(firstDay, nextDay), [nextDay]);
   console.log("PASS S1/S4: inclusive local range, and regular availability resumes on the next civil day");
+
+  await assertDeferredInquiries(b);
 } finally {
   await prisma.$disconnect();
 }
