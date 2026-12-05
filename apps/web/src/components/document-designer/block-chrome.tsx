@@ -7,6 +7,7 @@
 // empieza un arrastre.
 import type { ReactNode } from "react";
 import { useSortable } from "@dnd-kit/sortable";
+import { useReducedMotion } from "motion/react";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, Copy, GripVertical, Trash2 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip";
@@ -60,12 +61,14 @@ export function BlockChrome({
   children: ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  // Movimiento reducido: los bloques se reacomodan sin deslizarse.
+  const reduced = useReducedMotion();
   return (
     <div
       ref={setNodeRef}
       data-block-id={id}
       className={cn("group/block relative", isDragging && "z-10")}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      style={{ transform: CSS.Translate.toString(transform), transition: reduced ? undefined : transition }}
     >
       {selected ? (
         <div
@@ -102,7 +105,7 @@ export function BlockChrome({
         onFocus={onSelect}
         onClick={onSelect}
         className={cn(
-          "relative cursor-grab rounded-[3px] outline-none transition-shadow duration-hover active:cursor-grabbing",
+          "relative cursor-grab select-none rounded-[3px] outline-none transition-shadow duration-hover active:cursor-grabbing",
           "[@media(hover:hover)]:hover:ring-1 [@media(hover:hover)]:hover:ring-primary/40",
           "focus-visible:ring-2 focus-visible:ring-ring",
           selected && "ring-2 ring-primary",

@@ -222,7 +222,7 @@ function DesignerEditor({ design, assets: initialAssets, branding }: { design: D
     }
     dispatch({ type: "addBlock", zone, block, index });
     announce(`Agregaste ${blockLabel(block.type)}.`);
-    requestAnimationFrame(() => document.querySelector(`[data-block-id="${block.id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+    requestAnimationFrame(() => document.querySelector(`[data-block-id="${block.id}"]`)?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
     return true;
   }
   const addType = (type: DesignBlockType) => addToZone(createBlock(type, newBlockId()), preferredZones(type));

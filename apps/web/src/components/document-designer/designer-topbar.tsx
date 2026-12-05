@@ -74,6 +74,8 @@ export function DesignerTopbar({
         </label>
         <input
           id="designer-name"
+          name="name"
+          autoComplete="off"
           value={name}
           maxLength={120}
           onChange={(e) => onRename(e.target.value)}

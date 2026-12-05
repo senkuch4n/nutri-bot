@@ -67,7 +67,7 @@ function NewDesignForm({ onCancel }: { onCancel: () => void }) {
           maxLength={120}
           autoComplete="off"
           autoFocus
-          placeholder="Por ejemplo: Plan verde"
+          placeholder="Por ejemplo: Plan verde…"
           aria-invalid={nameError ? true : undefined}
         />
       </Field>
