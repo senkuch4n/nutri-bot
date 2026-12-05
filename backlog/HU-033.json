@@ -4,7 +4,7 @@
   "slug": "portal-por-consultorio",
   "titulo": "Resto de 025c/025d: portal, booking y soporte por consultorio",
   "origen": "Issue #91: entregas 025c/025d de la HU-025 que nunca se hicieron (detectado por el architect de la 028c).",
-  "estado": "rechazada_reintentando",
+  "estado": "en_revision",
   "lote": "lote-3-portal",
   "intentos_revision": 1,
   "hu": "docs/hu-autenticacion-permisos-tenant.md",
@@ -27,7 +27,7 @@
       "pr": "#92 (mergeado 2026-11-27; se descartó el commit de ENABLED_TENANT_IDS por HU-026)"
     },
     "025d": {
-      "estado": "rechazada_reintentando",
+      "estado": "en_revision",
       "migracion": true,
       "nota": "SupportGrant; espera el turno de migración",
       "skills_architect": [
