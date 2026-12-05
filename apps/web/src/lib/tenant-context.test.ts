@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  license: vi.fn(),
+  createAppointment: vi.fn(),
+  findOrCreatePatient: vi.fn(),
+  revalidatePath: vi.fn(),
+  completeMercadoPagoOAuth: vi.fn(),
   loadAccessFacts: vi.fn(),
   recordSupportRequest: vi.fn(),
   loadOnboardedClinic: vi.fn(),
@@ -21,14 +26,29 @@ vi.mock("@/auth", () => ({ auth: mocks.auth }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/headers", () => ({ headers: mocks.headers, cookies: mocks.cookies }));
 vi.mock("./onboarding-server", () => ({ loadOnboardedClinic: mocks.loadOnboardedClinic }));
-vi.mock("./onboarding-subscription-gate", () => ({ getTenantSubscriptionGate: mocks.getTenantSubscriptionGate }));
-const fakePrisma = vi.hoisted(() => ({ marker: "prisma", professional: { findUnique: vi.fn() } }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("@/lib/appointments", () => ({
+  createAppointment: mocks.createAppointment,
+  InvalidBookingReasonError: class extends Error {},
+  SlotUnavailableError: class extends Error {},
+}));
+vi.mock("@/lib/patients", () => ({ findOrCreatePatient: mocks.findOrCreatePatient }));
+const fakePrisma = vi.hoisted(() => ({
+  marker: "prisma",
+  professional: { findUnique: vi.fn() },
+  patient: { findUnique: vi.fn() },
+  appointment: { findMany: vi.fn() },
+}));
 vi.mock("@nutri-bot/db", () => ({ prisma: fakePrisma }));
 // HU-025b-2: getTenantAccess usa resolvePrimaryAgenda (tenantScope). `findAgenda` devuelve la agenda
 // principal ({ id, professionalId }) o null; el doble tira TenantScopeError como el real.
 vi.mock("@nutri-bot/db/domain", () => ({
   LEGACY_TENANT_ID: "legacy-tenant",
+  getTenantAccess: mocks.license,
+  completeMercadoPagoOAuth: mocks.completeMercadoPagoOAuth,
   loadAccessFacts: mocks.loadAccessFacts,
+  getTenantSubscriptionGate: mocks.getTenantSubscriptionGate,
+  hasVerifiedTenantEnrollment: vi.fn().mockResolvedValue(false),
   recordSupportRequest: mocks.recordSupportRequest,
   TenantScopeError: mocks.TenantScopeError,
   resolvePrimaryAgenda: async (db: unknown, tenantId: string, select: unknown) => {
@@ -61,6 +81,15 @@ import {
   requireSubscriptionPageContext,
   requireSubscriptionReadContext,
 } from "./tenant-context";
+
+import { AGENDA_TEXT } from "@nutri-bot/core";
+import { createAppointmentAction } from "@/app/(panel)/actions";
+import { GET as getAppointments } from "@/app/api/appointments/route";
+import { GET as completeMercadoPago } from "@/app/api/mercadopago/oauth/callback/route";
+
+beforeEach(() => {
+  mocks.license.mockReset().mockResolvedValue({ mode: "full", reason: "not_enrolled" });
+});
 
 type Role = "OWNER" | "STAFF";
 const facts = (memberships: { tenantId: string; role: Role }[], linked = true) =>
@@ -217,6 +246,82 @@ describe("requireTenantContext / requireOwnerContext / requirePageContext", () =
   it("requirePageContext con contexto → no redirige", async () => {
     expect(await requirePageContext()).toEqual(ownerCtx);
     expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("HU-030: licencia de escritura", () => {
+  const at = new Date("2027-03-01T00:00:00Z");
+  const suspended = { mode: "read_only", reason: "suspended" };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.decide = null;
+    mocks.auth.mockResolvedValue({ ...session, tenantId: "forged-tenant" });
+    mocks.loadAccessFacts.mockResolvedValue(facts([{ tenantId: "legacy-tenant", role: "OWNER" }]));
+    mocks.findAgenda.mockResolvedValue(legacyAgenda);
+    mocks.license.mockResolvedValue(suspended);
+    fakePrisma.appointment.findMany.mockResolvedValue([]);
+    fakePrisma.professional.findUnique.mockResolvedValue(null);
+  });
+
+  it("bloquea la reserva antes de leer o crear a la paciente, y vuelve a consultar al regularizar", async () => {
+    vi.useFakeTimers({ now: at, toFake: ["Date"] });
+    try {
+      const form = new FormData();
+      for (const [key, value] of Object.entries({
+        patientId: "p1", serviceId: "s1", startsAt: "2027-03-02T15:00:00Z", tenantId: "forged-tenant",
+      })) form.set(key, value);
+      fakePrisma.patient.findUnique.mockResolvedValue({ id: "p1", whatsappJid: "5491100000000@s.whatsapp.net" });
+      expect(await createAppointmentAction({ ok: false }, form)).toEqual({ ok: false, error: AGENDA_TEXT.create.genericError });
+      expect(mocks.license.mock.calls).toEqual([["legacy-tenant", at]]);
+      expect(fakePrisma.patient.findUnique).not.toHaveBeenCalled();
+      expect(mocks.findOrCreatePatient).not.toHaveBeenCalled();
+      expect(mocks.createAppointment).not.toHaveBeenCalled();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+
+      mocks.license.mockResolvedValue({ mode: "full", reason: "paid", endsAt: new Date("2027-04-01T00:00:00Z") });
+      expect(await createAppointmentAction({ ok: false }, form)).toEqual({ ok: true });
+      expect(mocks.license).toHaveBeenNthCalledWith(2, "legacy-tenant", at);
+      expect(mocks.createAppointment.mock.calls).toEqual([[ownerCtx, {
+        patientId: "p1", serviceId: "s1", startsAt: new Date("2027-03-02T15:00:00Z"), createdBy: "PROFESSIONAL", reason: null,
+      }]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("permite lectura de página y API y regularización sin pasar por la guarda de escritura", async () => {
+    expect(await codeOf(() => requireTenantContext())).toBe("read_only");
+    expect(await codeOf(() => requireMemberContext())).toBe("read_only");
+    mocks.license.mockClear();
+    expect(await requireTenantContext("read")).toEqual(ownerCtx);
+    expect(await requireMemberContext("read")).toEqual(ownerCtx);
+    expect(await requirePageContext()).toEqual(ownerCtx);
+    const response = await getAppointments(new Request(
+      "https://panel.example.test/api/appointments?tenantId=forged-tenant&from=2027-03-01&to=2027-03-02",
+    ));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual([]);
+    expect(fakePrisma.appointment.findMany.mock.calls).toEqual([[expect.objectContaining({
+      where: expect.objectContaining({ tenantId: "legacy-tenant", agendaId: "legacy-agenda" }),
+    })]]);
+    const subscription = { tenantId: "legacy-tenant", userId: "user-a", isOwner: true, onboarding: false,
+      timeZone: "America/Argentina/Buenos_Aires", supportMode: null };
+    expect(await requireSubscriptionOwnerContext()).toEqual(subscription);
+    expect(await requireSubscriptionReadContext()).toEqual(subscription);
+    expect(await requireSubscriptionPageContext()).toEqual(subscription);
+    expect(mocks.license).not.toHaveBeenCalled();
+  });
+
+  it("bloquea el callback OAuth operativo antes de canjear el código", async () => {
+    mocks.completeMercadoPagoOAuth.mockResolvedValue("rejected");
+    const response = await completeMercadoPago(new Request("https://panel.example.test/api/mercadopago/oauth/callback"));
+    expect(response.status).toBe(303);
+    expect(new URL(response.headers.get("location")!).pathname).toBe("/inicio");
+    expect(await response.text()).toBe("");
+    expect(mocks.completeMercadoPagoOAuth).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 });
 

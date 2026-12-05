@@ -5,7 +5,7 @@ import { loadAccessFacts, recordSupportRequest } from "@nutri-bot/db/domain";
 import { auth } from "@/auth";
 import { createOnboardingAccessAdapter } from "@/lib/onboarding-access-adapter";
 import { loadOnboardedClinic } from "@/lib/onboarding-server";
-import { getTenantSubscriptionGate } from "@/lib/onboarding-subscription-gate";
+import { getPanelSubscriptionGate } from "@/lib/onboarding-subscription-gate";
 import { ENABLED_TENANT_IDS } from "@/lib/tenant-context";
 
 // HU-025 (6.3 de la SDD, opción A): puerta central por request, en runtime Node (Prisma). En cada
@@ -41,7 +41,7 @@ export async function panelGate(req: NextRequest & { auth: Session | null }): Pr
     loadAccessFacts: (uid) => loadAccessFacts(uid, new Date()),
     existingEnabledTenantIds: ENABLED_TENANT_IDS,
     loadOnboardedClinic,
-    getTenantSubscriptionGate,
+    getTenantSubscriptionGate: getPanelSubscriptionGate,
   }).resolve();
   if (access.kind === "onboarding" && pathname === SUBSCRIPTION_PATH) return NextResponse.next();
   if (access.kind !== "operational") {

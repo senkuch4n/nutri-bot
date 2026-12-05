@@ -3,12 +3,12 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { type AccessDenial, type AccessGrant } from "@nutri-bot/core";
 import { prisma } from "@nutri-bot/db";
-import { LEGACY_TENANT_ID, TenantScopeError, loadAccessFacts, recordSupportRequest, resolvePrimaryAgenda } from "@nutri-bot/db/domain";
+import { LEGACY_TENANT_ID, TenantScopeError, getTenantAccess as getTenantLicense, loadAccessFacts, recordSupportRequest, resolvePrimaryAgenda } from "@nutri-bot/db/domain";
 import { auth } from "@/auth";
 import { createOnboardingAccessAdapter } from "./onboarding-access-adapter";
 import { tenantProfessionalWhere } from "./tenant-professional";
 import { loadOnboardedClinic } from "./onboarding-server";
-import { getTenantSubscriptionGate } from "./onboarding-subscription-gate";
+import { getPanelSubscriptionGate } from "./onboarding-subscription-gate";
 
 // HU-025 (4.5 de la SDD): el consultorio de cada request de servidor sale de acá, nunca del cliente.
 // Se lee la sesión (solo `userId`), los hechos de acceso en la base y la agenda principal del tenant.
@@ -56,7 +56,7 @@ export const getTenantAccess: () => Promise<TenantAccessResult> = cache(async ()
     loadAccessFacts: (uid) => loadAccessFacts(uid, new Date()),
     existingEnabledTenantIds: ENABLED_TENANT_IDS,
     loadOnboardedClinic,
-    getTenantSubscriptionGate,
+    getTenantSubscriptionGate: getPanelSubscriptionGate,
   }).resolve();
 
   if (access.kind === "setup") {
@@ -129,8 +129,15 @@ async function auditSupportDenial(ctx: TenantContext, outcome: "DENIED_READ_ONLY
   });
 }
 
-/** Server actions y rutas API. "write" (default) rechaza el soporte READ_ONLY con "read_only" y lo audita
- *  (DENIED_READ_ONLY). Un soporte READ_WRITE pasa (cada request ya quedó auditada por el middleware). */
+/** HU-030: usa solo el tenant del contexto validado. Se vuelve a consultar en cada operación
+ *  para que un vencimiento o un pago verificado no dependan de renovar la sesión. */
+async function requireWritableLicense(ctx: TenantContext): Promise<void> {
+  const license = await getTenantLicense(ctx.tenantId, new Date());
+  if (license.mode === "read_only") throw new TenantAccessError("read_only");
+}
+
+/** Server actions y rutas API. "write" (default) exige licencia operativa y rechaza el soporte
+ *  READ_ONLY con "read_only" y auditoría (DENIED_READ_ONLY). */
 export async function requireTenantContext(mode: "read" | "write" = "write"): Promise<TenantContext> {
   const ctx = await getTenantContext();
   if (!ctx) throw new TenantAccessError("no_context");
@@ -139,11 +146,12 @@ export async function requireTenantContext(mode: "read" | "write" = "write"): Pr
     await auditSupportDenial(ctx, "DENIED_READ_ONLY");
     throw new TenantAccessError("read_only");
   }
+  if (mode === "write") await requireWritableLicense(ctx);
   return ctx;
 }
 
-/** Equipo, Mercado Pago, Google Calendar. Solo kind "member" con role OWNER; soporte nunca (se audita
- *  DENIED_BLOCKED). */
+/** Operaciones de Equipo, Mercado Pago del consultorio y Google Calendar. Licencia operativa y miembro
+ *  OWNER; soporte nunca (DENIED_BLOCKED). Para regularizar la licencia, usar las guardas de suscripción. */
 export async function requireOwnerContext(): Promise<TenantContext> {
   const ctx = await getTenantContext();
   if (!ctx) throw new TenantAccessError("no_context");
@@ -152,6 +160,7 @@ export async function requireOwnerContext(): Promise<TenantContext> {
     throw new TenantAccessError("owner_only");
   }
   if (ctx.access.kind !== "member" || ctx.access.role !== "OWNER") throw new TenantAccessError("owner_only");
+  await requireWritableLicense(ctx);
   return ctx;
 }
 
@@ -164,7 +173,7 @@ export async function requireMemberContext(mode: "read" | "write" = "write"): Pr
     await auditSupportDenial(ctx, "DENIED_BLOCKED");
     throw new TenantAccessError("blocked_in_support");
   }
-  void mode; // Un miembro no tiene modo de solo lectura: "read" y "write" dan lo mismo.
+  if (mode === "write") await requireWritableLicense(ctx);
   return ctx;
 }
 

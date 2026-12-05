@@ -175,6 +175,7 @@ import {
   getTenantSubscriptionView,
   handleSubscriptionWebhook,
   hasVerifiedSubscriptionAuthorization,
+  hasVerifiedTenantEnrollment,
   reconcileOpenSubscriptions,
   refreshTenantSubscription,
   resumePendingCheckout,
@@ -1132,6 +1133,22 @@ describe("getTenantSubscriptionGate / hasVerifiedSubscriptionAuthorization (anex
     await syncSubscriptionByPreapprovalId(subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
     await cancelTenantSubscription(A, OWNER_A, deps());
     expect(await getTenantSubscriptionGate("tenant-a", deps())).toBe("pending");
+  });
+
+  it("conserva el alta verificada tras cancelar, sin contar un checkout ni otro consultorio", async () => {
+    await startA();
+    const preapprovalId = subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId;
+    mp.authorize(preapprovalId);
+    await expect(hasVerifiedTenantEnrollment("tenant-a")).resolves.toBe(false);
+    await syncSubscriptionByPreapprovalId(preapprovalId, "WEBHOOK", {}, deps());
+    await cancelTenantSubscription(A, OWNER_A, deps());
+    const before = structuredClone(subsOf("tenant-a"));
+    mp.getPreapproval.mockClear();
+    expect(await getTenantSubscriptionGate("tenant-a", deps())).toBe("pending");
+    await expect(hasVerifiedTenantEnrollment("tenant-a")).resolves.toBe(true);
+    await expect(hasVerifiedTenantEnrollment("tenant-b")).resolves.toBe(false);
+    expect(subsOf("tenant-a")).toEqual(before);
+    expect(mp.getPreapproval).not.toHaveBeenCalled();
   });
 
   it("la vuelta ?mp=volver no la cambia: sin sync, autorizar en MP no alcanza", async () => {

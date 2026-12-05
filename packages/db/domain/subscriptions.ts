@@ -1601,11 +1601,22 @@ export async function reconcileOpenSubscriptions(
 // License access (HU-030) and onboarding authorization (HU-026)
 // ---------------------------------------------------------------------------
 
+const tenantLicenseMode = () => process.env.NODE_ENV === "production" ? "LIVE" : "SANDBOX";
+
+/** HU-030. Historical local authorization distinguishes an established clinic from an unfinished
+ * checkout. It is not evidence of current coverage and does not grant write access. */
+export async function hasVerifiedTenantEnrollment(tenantId: string): Promise<boolean> {
+  const enrollment = await prisma.tenantSubscription.findFirst({
+    where: { tenantId, mode: tenantLicenseMode(), authorizedAt: { not: null } },
+    select: { id: true },
+  });
+  return enrollment !== null;
+}
+
 /** HU-030. Use verified local facts even when billing credentials are unavailable. */
 export async function getTenantAccess(tenantId: string, at: Date): Promise<TenantLicense> {
-  const mode = process.env.NODE_ENV === "production" ? "LIVE" : "SANDBOX";
   const subscriptions = await prisma.tenantSubscription.findMany({
-    where: { tenantId, mode },
+    where: { tenantId, mode: tenantLicenseMode() },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { status: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true },
   });

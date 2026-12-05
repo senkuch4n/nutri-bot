@@ -1,9 +1,10 @@
 // HU-017d-2 (SDD 9-2): actions del diario del portal, con la base y la sesión mockeadas.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PORTAL_DIARY_TEXT as T } from "@nutri-bot/core";
+import { PORTAL_DIARY_TEXT as T, resolveTenantLicense } from "@nutri-bot/core";
 
 const mocks = vi.hoisted(() => ({
   getPortalSession: vi.fn(),
+  getTenantAccess: vi.fn(),
   findUnique: vi.fn(),
   addDiaryEntry: vi.fn(),
   deleteDiaryEntry: vi.fn(),
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/patient-session", () => ({ getPortalSession: mocks.getPortalSession }));
 vi.mock("@nutri-bot/db", () => ({ prisma: { diaryEntry: { findFirst: mocks.findUnique } } }));
 vi.mock("@nutri-bot/db/domain", () => ({
+  getTenantAccess: mocks.getTenantAccess,
   addDiaryEntry: mocks.addDiaryEntry,
   deleteDiaryEntry: mocks.deleteDiaryEntry,
 }));
@@ -28,11 +30,63 @@ const add = (fields: Record<string, string | File>) => {
 const photo = (type: string, bytes: number) => new File([new Uint8Array(bytes)], "foto", { type });
 const errors: string[] = [];
 const SESSION = { patient: { id: "pat1", tenantId: "tenant-a" }, tenantId: "tenant-a" };
+const READ_ONLY = { ok: false, error: "Por ahora solo podés consultar tu diario." };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.getPortalSession.mockResolvedValue(SESSION);
+  mocks.getTenantAccess.mockResolvedValue({ mode: "full", reason: "not_enrolled" });
+});
+
+describe("HU-030: permiso de escritura del diario", () => {
+  it("bloquea ambas acciones al vencer el período y deja operar a otro consultorio", async () => {
+    const expires = new Date("2026-12-06T00:00:00-03:00");
+    vi.useFakeTimers();
+    try {
+      const activeTenant = { patient: { id: "pat2" }, tenantId: "tenant-b" };
+      mocks.getTenantAccess.mockImplementation(async (tenantId: string, at: Date) =>
+        resolveTenantLicense({
+          status: "ACTIVE", trialEndsAt: null, renewalRejectedAt: null,
+          paidUntil: new Date(expires.getTime() + (tenantId === "tenant-b" ? 1000 : 0)),
+        }, at),
+      );
+      mocks.findUnique.mockResolvedValue({ id: "d1" });
+      vi.setSystemTime(expires);
+      expect(await add({ note: "x", tenantId: "tenant-b" })).toEqual(READ_ONLY);
+      expect(await deleteDiaryEntryAction("d1")).toEqual(READ_ONLY);
+      expect(mocks.getTenantAccess.mock.calls).toEqual([["tenant-a", expires], ["tenant-a", expires]]);
+      expect(mocks.addDiaryEntry).not.toHaveBeenCalled();
+      expect(mocks.findUnique).not.toHaveBeenCalled();
+      expect(mocks.deleteDiaryEntry).not.toHaveBeenCalled();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+
+      mocks.getPortalSession.mockResolvedValue(activeTenant);
+      expect(await add({ note: "x", tenantId: "tenant-a" })).toEqual({ ok: true });
+      expect(await deleteDiaryEntryAction("d1")).toEqual({ ok: true });
+      expect(mocks.getTenantAccess.mock.calls.slice(2)).toEqual([["tenant-b", expires], ["tenant-b", expires]]);
+      expect(mocks.addDiaryEntry.mock.calls).toEqual([[{ tenantId: "tenant-b" }, "pat2", {
+        note: "x", photoData: null, photoMimeType: null,
+      }]]);
+      expect(mocks.deleteDiaryEntry.mock.calls).toEqual([[{ tenantId: "tenant-b" }, "d1"]]);
+      expect(mocks.revalidatePath.mock.calls).toEqual([["/portal/diario"], ["/portal"], ["/portal/diario"], ["/portal"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("no modifica el diario si no se puede verificar la licencia", async () => {
+    mocks.getTenantAccess.mockRejectedValue(new Error("db caída"));
+    expect(await add({ note: "x" })).toEqual({ ok: false, error: T.errorSave });
+    expect(await deleteDiaryEntryAction("d1")).toEqual({ ok: false, error: T.deleteError });
+    expect(mocks.addDiaryEntry).not.toHaveBeenCalled();
+    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(mocks.deleteDiaryEntry).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
 
 describe("addDiaryEntryAction", () => {
   beforeEach(() => {
-    vi.resetAllMocks();
-    mocks.getPortalSession.mockResolvedValue(SESSION);
     mocks.addDiaryEntry.mockResolvedValue({ id: "d1" });
   });
 
@@ -96,8 +150,6 @@ describe("addDiaryEntryAction", () => {
 
 describe("deleteDiaryEntryAction", () => {
   beforeEach(() => {
-    vi.resetAllMocks();
-    mocks.getPortalSession.mockResolvedValue(SESSION);
     mocks.deleteDiaryEntry.mockResolvedValue({});
   });
 
@@ -164,8 +216,6 @@ describe("lenguaje de los errores", () => {
 });
 
 describe("HU-033: el diario del portal usa el consultorio de la sesión", () => {
-  beforeEach(() => vi.resetAllMocks());
-
   it("escribe con el tenant de la sesión del portal", async () => {
     mocks.getPortalSession.mockResolvedValue({ patient: { id: "pat9", tenantId: "tenant-b" }, tenantId: "tenant-b" });
     mocks.addDiaryEntry.mockResolvedValue({ id: "d9" });

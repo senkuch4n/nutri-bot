@@ -1,9 +1,13 @@
 // HU-026: real server action and real API route enforcement through tenant-context.ts.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { resolveTenantLicense, TEAM_TEXT } from "@nutri-bot/core";
 import type { TenantSubscriptionGate } from "./onboarding-subscription-access";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  license: vi.fn(),
+  hasVerifiedTenantEnrollment: vi.fn(),
   loadAccessFacts: vi.fn(),
   loadOnboardedClinic: vi.fn(),
   getTenantSubscriptionGate: vi.fn<(_tenantId: string) => Promise<TenantSubscriptionGate>>(),
@@ -20,14 +24,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
-vi.mock("@/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/auth", () => ({ auth: (handler?: unknown) => handler ?? mocks.auth() }));
 vi.mock("@/lib/onboarding-server", () => ({ loadOnboardedClinic: mocks.loadOnboardedClinic }));
-vi.mock("@/lib/onboarding-subscription-gate", () => ({ getTenantSubscriptionGate: mocks.getTenantSubscriptionGate }));
 vi.mock("@nutri-bot/db", () => ({
   prisma: { appointment: { findMany: mocks.appointmentFindMany } },
 }));
 vi.mock("@nutri-bot/db/domain", () => ({
   LEGACY_TENANT_ID: "legacy-tenant",
+  getTenantSubscriptionGate: mocks.getTenantSubscriptionGate,
+  hasVerifiedTenantEnrollment: mocks.hasVerifiedTenantEnrollment,
+  getTenantAccess: mocks.license,
   loadAccessFacts: mocks.loadAccessFacts,
   removeTenantMember: mocks.removeTenantMember,
   TenantScopeError: mocks.TenantScopeError,
@@ -36,6 +42,13 @@ vi.mock("@nutri-bot/db/domain", () => ({
 
 import { removeTeamMemberAction } from "@/app/(panel)/ajustes/team-actions";
 import { GET as getAppointments } from "@/app/api/appointments/route";
+
+import { panelGate } from "@/middleware";
+import { requirePageContext, requireSubscriptionOwnerContext } from "./tenant-context";
+
+const session = { userId: "owner-1", user: { email: "ana@example.test" }, expires: "2030-01-02T00:00:00.000Z" };
+const request = (path: string) => Object.assign(new NextRequest(`https://panel.example.test${path}`), { auth: session });
+const appointmentsPath = "/api/appointments?from=2030-01-01&to=2030-01-02";
 
 const ownerFacts = {
   linked: true,
@@ -47,9 +60,11 @@ const ownerFacts = {
 describe("HU-026 real guard enforcement (panel action + API route)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.auth.mockResolvedValue({ userId: "owner-1", user: { email: "ana@example.test" } });
+    mocks.auth.mockResolvedValue(session);
+    mocks.license.mockReset().mockResolvedValue({ mode: "full", reason: "not_enrolled" });
+    mocks.hasVerifiedTenantEnrollment.mockResolvedValue(false);
     mocks.loadAccessFacts.mockResolvedValue(ownerFacts);
-    mocks.loadOnboardedClinic.mockResolvedValue({ name: "Consultorio Sur", setupComplete: true });
+    mocks.loadOnboardedClinic.mockResolvedValue({ name: "Consultorio Sur", setupComplete: true, timeZone: "America/Montevideo" });
     mocks.getTenantSubscriptionGate.mockResolvedValue("pending");
     mocks.resolvePrimaryAgenda.mockResolvedValue({
       scope: { tenantId: "clinic-new", agendaId: "agenda-new" },
@@ -75,6 +90,65 @@ describe("HU-026 real guard enforcement (panel action + API route)", () => {
     );
     expect(apiRes.status).toBe(401);
     expect(mocks.appointmentFindMany).not.toHaveBeenCalled();
+  });
+
+  it("mantiene pendiente el alta sin autorización local verificada", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const page = await panelGate(request("/pacientes"));
+      expect(page.status).toBe(307);
+      expect(page.headers.get("location")).toBe("https://panel.example.test/inicio");
+      const api = await panelGate(request(appointmentsPath));
+      expect(api.status).toBe(401);
+      expect(await api.json()).toEqual({ error: "unauthorized" });
+      await expect(requirePageContext()).rejects.toMatchObject({ url: "/inicio" });
+      expect(await requireSubscriptionOwnerContext()).toEqual({
+        userId: "owner-1", tenantId: "clinic-new", isOwner: true, onboarding: true, timeZone: "America/Montevideo",
+      });
+      const fd = new FormData();
+      fd.set("userId", "staff-1");
+      expect(await removeTeamMemberAction(null, fd)).toEqual({ ok: false, error: TEAM_TEXT.genericError, reauth: true });
+      expect(mocks.license).not.toHaveBeenCalled();
+      expect(mocks.removeTenantMember).not.toHaveBeenCalled();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each([true, false])("con cancelación verificada mantiene lectura y aplica cobertura vigente=%s", async (paid) => {
+    const paidUntil = new Date("2030-01-01T03:00:00Z");
+    const now = new Date(paidUntil.getTime() - (paid ? 1 : 0));
+    mocks.hasVerifiedTenantEnrollment.mockResolvedValue(true);
+    mocks.license.mockImplementation((_tenantId, at) => resolveTenantLicense({
+      status: "CANCELED", paidUntil, trialEndsAt: null, renewalRejectedAt: null,
+    }, at));
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect((await panelGate(request("/pacientes"))).headers.get("x-middleware-next")).toBe("1");
+      expect((await panelGate(request(appointmentsPath))).headers.get("x-middleware-next")).toBe("1");
+      expect(await requirePageContext()).toMatchObject({ tenantId: "clinic-new", agendaId: "agenda-new" });
+      const api = await getAppointments(request(appointmentsPath));
+      expect(api.status).toBe(200);
+      expect(await api.json()).toEqual([]);
+      expect(mocks.hasVerifiedTenantEnrollment.mock.calls).toEqual(Array(4).fill(["clinic-new"]));
+      expect(mocks.license).not.toHaveBeenCalled();
+
+      const fd = new FormData();
+      fd.set("userId", "staff-1");
+      expect(await removeTeamMemberAction(null, fd)).toEqual(paid
+        ? { ok: true }
+        : { ok: false, error: TEAM_TEXT.genericError, reauth: true });
+      expect(mocks.license.mock.calls).toEqual([["clinic-new", now]]);
+      expect(mocks.removeTenantMember.mock.calls).toEqual(paid ? [[{
+        tenantId: "clinic-new", actorUserId: "owner-1", targetUserId: "staff-1",
+      }]] : []);
+      expect(mocks.revalidatePath.mock.calls).toEqual(paid ? [["/ajustes"]] : []);
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it.each(["not_required", "verified"] as const)("allows real action and API for completed clinic on %s", async (gate) => {
