@@ -249,6 +249,24 @@ binario viejo sigue andando en la ventana `migrate` → `up -d`.
   uso (inocuo). A mano, solo con el dump: `DROP TABLE` de `SubscriptionEvent`, `TenantSubscription`,
   `SubscriptionPlanOffer`, `SubscriptionPlan` (en ese orden) y `DROP TYPE` de los seis enums.
 
+### Cobros y período pagado (HU-029c)
+
+La migración `subscription_charges` es **aditiva**: un enum (`SubscriptionChargeStatus`), la tabla
+`SubscriptionCharge` (con tres CHECK de período) y una columna nullable `TenantSubscription.paidUntil` (sin
+backfill: hasta ahora no había cobros, `NULL` es el valor correcto). Sin variables nuevas. Con
+`ARZIUM_SUBSCRIPTIONS_ENABLED` apagado no corre nada nuevo; el binario viejo sigue andando en la ventana
+`migrate` → `up -d`. El bot suma un cron diario a las 05:20 (`reconcileSubscriptionRefunds`: devoluciones y
+contracargos de los últimos 180 días).
+
+- **Cuando HU-031 habilite `live`:** mirar en los logs del bot `Conciliación de suscripciones` y, con el primer
+  cobro real, que `paidUntil` avance una sola vez (solo lectura):
+  `SELECT status, "paidUntil" FROM "TenantSubscription" WHERE id = '<id>';` y
+  `SELECT status, "periodStart", "periodEnd" FROM "SubscriptionCharge" WHERE "subscriptionId" = '<id>' ORDER BY "createdAt";`.
+- **Logs a vigilar:** `[subscriptions] unknown_charge_status` (un estado de cobro que el mapeo no conoce: los
+  reintentos de MP no se pudieron verificar en sandbox, S11).
+- **Rollback:** código y base juntos con el `pg_dump` del deploy. Volver solo el código deja la tabla y la
+  columna sin uso (inocuo).
+
 **Planes y ofertas (sin consola de Arzium):** script `subscription-plans` (lo corre Arzium, nunca un agente):
 `docker compose run --rm migrate npx --no-install tsx packages/db/scripts/subscription-plans.ts <comando>`.
 Comandos: `list [--mode live|sandbox]`, `create --mode <m> --code <c> --name <n> --amount <a> --frequency <f>

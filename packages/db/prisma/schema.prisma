@@ -38,6 +38,8 @@ model Tenant {
   subscriptions          TenantSubscription[]
   subscriptionOffers     SubscriptionPlanOffer[]
   subscriptionEvents     SubscriptionEvent[]
+  /// HU-029c: cobros de las suscripciones del consultorio.
+  subscriptionCharges    SubscriptionCharge[]
   /// HU-032a: diseños de documentos e imágenes del consultorio.
   documentDesigns        DocumentDesign[]
   documentAssets         DocumentAsset[]
@@ -1723,7 +1725,11 @@ model TenantSubscription {
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
 
-  events SubscriptionEvent[]
+  /// HU-029c (X11): máximo periodEnd entre cobros APPROVED. null = nunca pagó o todo devuelto.
+  paidUntil DateTime?
+
+  events  SubscriptionEvent[]
+  charges SubscriptionCharge[]
 
   @@unique([id, tenantId])
   @@index([tenantId, createdAt])
@@ -1755,6 +1761,48 @@ model SubscriptionEvent {
   @@index([subscriptionId, createdAt])
   @@index([tenantId, createdAt])
   @@index([createdAt])
+}
+
+/// HU-029c: estado de un cobro de la suscripción (authorized_payment + pago subyacente).
+enum SubscriptionChargeStatus {
+  SCHEDULED
+  APPROVED
+  REJECTED
+  RECYCLING
+  CANCELLED
+  REFUNDED
+  CHARGED_BACK
+}
+
+/// HU-029c: un cobro de la suscripción. Único por authorized_payment de MP. Sin datos de tarjeta ni del pagador.
+model SubscriptionCharge {
+  id                             String                   @id @default(cuid())
+  tenantId                       String
+  tenant                         Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  subscriptionId                 String
+  subscription                   TenantSubscription       @relation(fields: [subscriptionId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Restrict)
+  mercadoPagoAuthorizedPaymentId String                   @unique
+  mercadoPagoPaymentId           String?                  @unique
+  status                         SubscriptionChargeStatus
+  /// Crudos de MP (diagnóstico): status del authorized_payment y status/status_detail del pago.
+  mercadoPagoStatus              String?
+  statusDetail                   String?
+  amount                         Decimal                  @db.Decimal(12, 2)
+  currency                       String
+  retryAttempt                   Int                      @default(0)
+  debitDate                      DateTime?
+  approvedAt                     DateTime?
+  /// Período que cubre. Se asigna UNA vez, al pasar a APPROVED; nunca se recalcula (X11).
+  periodStart                    DateTime?
+  periodEnd                      DateTime?
+  refundedAt                     DateTime?
+  lastSyncedAt                   DateTime?
+  createdAt                      DateTime                 @default(now())
+  updatedAt                      DateTime                 @updatedAt
+
+  @@index([subscriptionId, debitDate])
+  @@index([tenantId])
+  @@index([status, approvedAt])
 }
 
 // ─── HU-032a: NutriBot Studio (diseños de PDF) ──────────────────────────────────

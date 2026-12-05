@@ -3,6 +3,7 @@
 // El falso createPreapproval IGNORA la idempotency key (cada llamada crea otra, como MP en S4): ningún test
 // puede pasar apoyándose en ella.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { formatPrice } from "@nutri-bot/core";
 
 type Row = Record<string, any>;
 
@@ -11,6 +12,7 @@ const db = vi.hoisted(() => ({
   offers: [] as Row[],
   subs: [] as Row[],
   events: [] as Row[],
+  charges: [] as Row[],
   seq: 1,
   /** createdAt de las filas nuevas = el reloj del test (+ seq para desempatar). */
   clockMs: 0,
@@ -30,6 +32,8 @@ const mocks = vi.hoisted(() => {
     return Object.entries(where).every(([k, v]) => {
       if (k === "OR") return (v as Row[]).some((w) => matches(row, w));
       if (k === "AND") return (v as Row[]).every((w) => matches(row, w));
+      // Filtro por relación (charge.subscription): solo el que usa el dominio.
+      if (k === "subscription") return matches(db.subs.find((s) => s.id === row.subscriptionId) ?? {}, v as Row);
       const value = row[k];
       if (v === null) return value === null || value === undefined;
       if (v instanceof Date || typeof v !== "object") return eq(value, v);
@@ -79,11 +83,23 @@ const mocks = vi.hoisted(() => {
       throw Object.assign(new Error("Unique constraint failed (TenantSubscription_open_per_tenant_key)"), { code: "P2002" });
     }
   };
+  const chargeConstraints = (row: Row, self: Row = row) => {
+    const dup = (key: string) => row[key] != null && db.charges.some((c) => c !== self && c[key] === row[key]);
+    if (dup("mercadoPagoAuthorizedPaymentId") || dup("mercadoPagoPaymentId")) {
+      throw Object.assign(new Error("Unique constraint failed (SubscriptionCharge)"), { code: "P2002" });
+    }
+    if ((row.periodStart == null) !== (row.periodEnd == null)) throw new Error('violates check constraint "SubscriptionCharge_period_pair"');
+    if (row.periodEnd != null && !(row.periodEnd.getTime() > row.periodStart.getTime())) {
+      throw new Error('violates check constraint "SubscriptionCharge_period_order"');
+    }
+    if (row.periodStart != null && row.approvedAt == null) throw new Error('violates check constraint "SubscriptionCharge_period_needs_approval"');
+  };
   const subDefaults = () => ({
     offerId: null, status: "PENDING", mercadoPagoPreapprovalId: null, mercadoPagoStatus: null, collectorUserId: null,
     payerUserId: null, checkoutUrl: null, checkoutPayerEmail: null, checkoutCreateLeaseUntil: null, trialLength: null,
     trialUnit: null, billingCycles: null, authorizedAt: null, trialEndsAt: null, nextPaymentDate: null,
     cancelRequestedAt: null, canceledAt: null, cancelOrigin: null, mercadoPagoLastModified: null, lastSyncedAt: null,
+    paidUntil: null,
   });
   const prisma: any = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
@@ -117,6 +133,28 @@ const mocks = vi.hoisted(() => {
         return { ...row };
       }),
     },
+    subscriptionCharge: {
+      findUnique: vi.fn(async (args: Row) => project(db.charges.find((c) => matches(c, args.where)), args)),
+      findMany: vi.fn(async (args: Row) =>
+        sortBy(db.charges.filter((c) => matches(c, args.where)), args.orderBy).slice(0, args.take ?? Infinity).map((c) => ({ ...c }))),
+      create: vi.fn(async ({ data }: { data: Row }) => {
+        const row = {
+          mercadoPagoPaymentId: null, mercadoPagoStatus: null, statusDetail: null, retryAttempt: 0, debitDate: null, approvedAt: null,
+          periodStart: null, periodEnd: null, refundedAt: null, lastSyncedAt: null, ...data,
+          id: `chg-${db.seq++}`, createdAt: new Date(db.clockMs + db.seq),
+        };
+        chargeConstraints(row);
+        db.charges.push(row);
+        return { ...row };
+      }),
+      update: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const row = db.charges.find((c) => c.id === where.id);
+        if (!row) throw new Error("Record to update not found");
+        chargeConstraints({ ...row, ...data }, row);
+        Object.assign(row, data);
+        return { ...row };
+      }),
+    },
     subscriptionEvent: {
       create: vi.fn(async ({ data }: { data: Row }) => {
         db.events.push({ ...data });
@@ -139,8 +177,11 @@ import {
   reconcileOpenSubscriptions,
   refreshTenantSubscription,
   resumePendingCheckout,
+  reconcileSubscriptionRefunds,
   startTenantSubscription,
+  syncAuthorizedPayment,
   syncSubscriptionByPreapprovalId,
+  syncSubscriptionPayment,
 } from "./subscriptions";
 import type { ArziumMercadoPagoGateway } from "./subscriptionsGateway";
 
@@ -171,6 +212,8 @@ const advance = (ms: number) => {
 /** MP falso: preapproval en memoria, la idempotency key no deduplica (S4). */
 function fakeMercadoPago() {
   const store = new Map<string, Row>();
+  const invoices = new Map<string, Row>();
+  const payments = new Map<string, Row>();
   let n = 1;
   const touch = (p: Row) => {
     p.last_modified = new Date(clock.getTime() + n++).toISOString();
@@ -214,9 +257,20 @@ function fakeMercadoPago() {
     }),
     searchPreapprovalsByReference: vi.fn(async (ref: string) =>
       [...store.values()].filter((p) => p.external_reference === ref).map((p) => structuredClone(p))),
-    getAuthorizedPayment: vi.fn(),
-    searchAuthorizedPayments: vi.fn(),
-    getPayment: vi.fn(),
+    invoices,
+    payments,
+    getAuthorizedPayment: vi.fn(async (id: string) => {
+      const i = invoices.get(id);
+      if (!i) throw Object.assign(new Error("not found"), { status: 404 });
+      return structuredClone(i);
+    }),
+    searchAuthorizedPayments: vi.fn(async (pre: string) =>
+      [...invoices.values()].filter((i) => i.preapproval_id === pre).map((i) => structuredClone(i))),
+    getPayment: vi.fn(async (id: string) => {
+      const p = payments.get(id);
+      if (!p) throw Object.assign(new Error("not found"), { status: 404 });
+      return structuredClone(p);
+    }),
     /** Solo para el test: lo que haría la persona en el checkout. */
     authorize(id: string) {
       const p = store.get(id)!;
@@ -267,6 +321,7 @@ const lastEvent = () => db.events.at(-1);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  db.charges = [];
   clock = new Date("2027-04-01T12:00:00Z");
   db.clockMs = clock.getTime();
   db.plans = [monthly()];
@@ -938,10 +993,18 @@ describe("handleSubscriptionWebhook", () => {
     expect(subsOf("tenant-a")[0]!.status).toBe("TRIALING");
   });
 
-  it.each(["payment", "subscription_authorized_payment", "otro", null])("%s → ignored sin llamar al gateway (029b)", async (topic) => {
+  it.each(["otro", null])("%s → ignored sin llamar al gateway", async (topic) => {
     expect(await handleSubscriptionWebhook({ topic, resourceId: "123", requestId: null }, deps())).toBe("ignored");
     expect(mp.getPreapproval).not.toHaveBeenCalled();
     expect(mp.getPayment).not.toHaveBeenCalled();
+    expect(mp.getAuthorizedPayment).not.toHaveBeenCalled();
+  });
+
+  it.each(["payment", "subscription_authorized_payment"])("%s con un id que no es numérico → ignored sin llamar al gateway (029c)", async (topic) => {
+    expect(await handleSubscriptionWebhook({ topic, resourceId: "abc-1", requestId: null }, deps())).toBe("ignored");
+    expect(await handleSubscriptionWebhook({ topic, resourceId: "1".repeat(21), requestId: null }, deps())).toBe("ignored");
+    expect(mp.getPayment).not.toHaveBeenCalled();
+    expect(mp.getAuthorizedPayment).not.toHaveBeenCalled();
   });
 
   it("cobro apagado → ignored", async () => {
@@ -1001,7 +1064,7 @@ describe("reconcileOpenSubscriptions", () => {
 describe("getTenantSubscriptionView", () => {
   it("cobro apagado → unavailable sin planes", async () => {
     expect(await getTenantSubscriptionView(A, OWNER_A, { ...deps(), env: {} })).toEqual({
-      availability: "unavailable", plans: [], trialUsed: false, subscription: null,
+      availability: "unavailable", plans: [], trialUsed: false, subscription: null, recentCharges: [], pastDueReasonText: null,
     });
   });
 
@@ -1099,5 +1162,545 @@ describe("privacidad en eventos y logs", () => {
       expect(JSON.stringify(s.mock.calls)).not.toContain("@");
       s.mockRestore();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// HU-029c: cobros y período pagado
+// ---------------------------------------------------------------------------
+
+describe("cobros (HU-029c)", () => {
+  const PAY = (id: string) => `9${id}`;
+  /** Una suscripción de A autorizada con prueba (TRIALING); trialEndsAt = creación + 7 d. */
+  async function trialingA() {
+    await startA();
+    const row = subsOf("tenant-a")[0]!;
+    mp.authorize(row.mercadoPagoPreapprovalId);
+    await syncSubscriptionByPreapprovalId(row.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    expect(row.status).toBe("TRIALING");
+    return row;
+  }
+  /** authorized_payment de MP (forma de S10) con su pago. */
+  function invoice(row: Row, id: string, over: Row = {}, payment: Row | null | undefined = undefined) {
+    const raw: Row = {
+      id: Number(id),
+      preapproval_id: row.mercadoPagoPreapprovalId,
+      status: "processed",
+      transaction_amount: 60000,
+      currency_id: "ARS",
+      retry_attempt: 0,
+      debit_date: clock.toISOString(),
+      last_modified: clock.toISOString(),
+      payment: payment === null ? undefined : { id: Number(PAY(id)), status: "approved", status_detail: "accredited", ...payment },
+      ...over,
+    };
+    mp.invoices.set(id, raw);
+    return raw;
+  }
+  const sync = (id: string, source: "WEBHOOK" | "RECONCILIATION" = "WEBHOOK") => syncAuthorizedPayment(id, source, { requestId: "req-c" }, deps());
+  const chargesOf = (subId: string) => db.charges.filter((c) => c.subscriptionId === subId);
+
+  it("primer cobro aprobado: una fila, período [trialEndsAt, +1 mes), paidUntil, TRIALING → ACTIVE", async () => {
+    const row = await trialingA();
+    const trialEnd = row.trialEndsAt as Date;
+    advance(7 * DAY + 5_000);
+    invoice(row, "1001", { debit_date: trialEnd.toISOString() });
+    expect(await sync("1001")).toBe("applied");
+    expect(chargesOf(row.id)).toHaveLength(1);
+    const c = chargesOf(row.id)[0]!;
+    expect(c).toMatchObject({
+      tenantId: "tenant-a", subscriptionId: row.id, mercadoPagoAuthorizedPaymentId: "1001", mercadoPagoPaymentId: PAY("1001"),
+      status: "APPROVED", mercadoPagoStatus: "processed", statusDetail: "accredited", amount: "60000.00", currency: "ARS", retryAttempt: 0,
+    });
+    expect(c.approvedAt).toEqual(clock);
+    expect(c.periodStart).toEqual(trialEnd);
+    expect(c.periodEnd).toEqual(new Date("2027-05-08T12:00:00Z")); // +1 mes calendario sobre trialEndsAt (8 abr 12:00)
+    expect(row.status).toBe("ACTIVE");
+    expect(row.paidUntil).toEqual(c.periodEnd);
+    expect(lastEvent()).toMatchObject({ source: "WEBHOOK", topic: "authorized_payment", resourceId: "1001", result: "APPLIED", requestId: "req-c", tenantId: "tenant-a" });
+  });
+
+  it("sin prueba: el primer cobro empieza en approvedAt y PENDING autorizada → ACTIVE", async () => {
+    db.plans = [monthly({ trialLength: null, trialUnit: null })];
+    await startA();
+    const row = subsOf("tenant-a")[0]!;
+    mp.authorize(row.mercadoPagoPreapprovalId);
+    await syncSubscriptionByPreapprovalId(row.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    expect(row.status).toBe("PENDING");
+    invoice(row, "1002");
+    await sync("1002");
+    const c = chargesOf(row.id)[0]!;
+    expect(c.periodStart).toEqual(clock);
+    expect(c.periodEnd).toEqual(new Date("2027-05-01T12:00:00Z"));
+    expect(row).toMatchObject({ status: "ACTIVE", paidUntil: new Date("2027-05-01T12:00:00Z") });
+  });
+
+  it("el mismo webhook dos veces y fuera de orden: una fila, período una vez, estado sin retroceder", async () => {
+    const row = await trialingA();
+    invoice(row, "1001");
+    await sync("1001");
+    const before = { ...chargesOf(row.id)[0]! };
+    advance(60_000);
+    expect(await sync("1001")).toBe("unchanged");
+    expect(lastEvent()).toMatchObject({ result: "UNCHANGED", topic: "authorized_payment" });
+    // llega un rejected viejo del mismo cobro
+    invoice(row, "1001", { status: "processed" }, { status: "rejected", status_detail: "cc_rejected_other_reason" });
+    expect(await sync("1001")).toBe("unchanged");
+    const c = chargesOf(row.id);
+    expect(c).toHaveLength(1);
+    expect(c[0]).toMatchObject({ status: "APPROVED", periodStart: before.periodStart, periodEnd: before.periodEnd, approvedAt: before.approvedAt, statusDetail: "accredited" });
+    expect(row).toMatchObject({ status: "ACTIVE", paidUntil: before.periodEnd });
+  });
+
+  it("renovación: paidUntil +1 mes exacto, una sola vez", async () => {
+    const row = await trialingA();
+    invoice(row, "1001");
+    await sync("1001");
+    const first = chargesOf(row.id)[0]!;
+    advance(31 * DAY);
+    invoice(row, "1002");
+    await sync("1002");
+    await sync("1002");
+    const second = chargesOf(row.id).find((c) => c.mercadoPagoAuthorizedPaymentId === "1002")!;
+    expect(second.periodStart).toEqual(first.periodEnd);
+    expect(second.periodEnd).toEqual(new Date(new Date(first.periodEnd).setUTCMonth(first.periodEnd.getUTCMonth() + 1)));
+    expect(row.paidUntil).toEqual(second.periodEnd);
+    expect(chargesOf(row.id)).toHaveLength(2);
+  });
+
+  it("rechazo → PAST_DUE sin extender; reintento aprobado → ACTIVE y +1 período una vez", async () => {
+    const row = await trialingA();
+    invoice(row, "1001");
+    await sync("1001");
+    const paid = row.paidUntil as Date;
+    advance(31 * DAY);
+    invoice(row, "1002", { status: "processed" }, { status: "rejected", status_detail: "cc_rejected_insufficient_amount" });
+    expect(await sync("1002")).toBe("applied");
+    expect(row).toMatchObject({ status: "PAST_DUE", paidUntil: paid });
+    expect(chargesOf(row.id).find((c) => c.mercadoPagoAuthorizedPaymentId === "1002")).toMatchObject({ status: "REJECTED", statusDetail: "cc_rejected_insufficient_amount", periodStart: null });
+
+    advance(DAY);
+    invoice(row, "1002", { status: "recycling", retry_attempt: 1 }, null);
+    await sync("1002");
+    expect(chargesOf(row.id).find((c) => c.mercadoPagoAuthorizedPaymentId === "1002")).toMatchObject({ status: "RECYCLING", retryAttempt: 1 });
+    expect(row.status).toBe("PAST_DUE");
+
+    advance(2 * DAY);
+    invoice(row, "1002", { status: "processed", retry_attempt: 1 });
+    await sync("1002");
+    await sync("1002");
+    const retry = chargesOf(row.id).find((c) => c.mercadoPagoAuthorizedPaymentId === "1002")!;
+    expect(retry.status).toBe("APPROVED");
+    expect(retry.periodStart).toEqual(paid); // encadena al anterior, no a la fecha de aprobación
+    expect(row).toMatchObject({ status: "ACTIVE", paidUntil: retry.periodEnd });
+  });
+
+  it("status desconocido → IGNORED unknown_status con console.warn de los dos strings y nada más", async () => {
+    const row = await trialingA();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    invoice(row, "1003", { status: "algo_raro" }, { status: "otro_estado" });
+    expect(await sync("1003")).toBe("ignored");
+    expect(warn).toHaveBeenCalledWith("[subscriptions] unknown_charge_status", { status: "algo_raro", paymentStatus: "otro_estado" });
+    expect(lastEvent()).toMatchObject({ result: "IGNORED", reason: "unknown_status" });
+    expect(chargesOf(row.id)).toHaveLength(0);
+    warn.mockRestore();
+  });
+
+  it("cobro de otra preapproval, otro importe u otra moneda → REJECTED sin filas", async () => {
+    const row = await trialingA();
+    invoice(row, "1004", { transaction_amount: 59999 });
+    expect(await sync("1004")).toBe("rejected");
+    expect(lastEvent()).toMatchObject({ result: "REJECTED", reason: "amount_mismatch", tenantId: "tenant-a" });
+    invoice(row, "1005", { currency_id: "USD" });
+    expect(await sync("1005")).toBe("rejected");
+    expect(lastEvent()).toMatchObject({ reason: "currency_mismatch" });
+    invoice(row, "1006", { preapproval_id: "pre-ajena" });
+    expect(await sync("1006")).toBe("ignored");
+    expect(lastEvent()).toMatchObject({ result: "IGNORED", reason: "unknown_preapproval", tenantId: null });
+    expect(db.charges).toHaveLength(0);
+    expect(row.status).toBe("TRIALING");
+  });
+
+  it("recurso inválido (sin id/status) → REJECTED/invalid_resource; cobro apagado → ignored sin consultar", async () => {
+    mp.invoices.set("1007", { foo: "bar" });
+    expect(await sync("1007")).toBe("rejected");
+    expect(lastEvent()).toMatchObject({ result: "REJECTED", reason: "invalid_resource" });
+    mp.getAuthorizedPayment.mockClear();
+    expect(await syncAuthorizedPayment("1007", "WEBHOOK", {}, { ...deps(), env: {} })).toBe("ignored");
+    expect(mp.getAuthorizedPayment).not.toHaveBeenCalled();
+  });
+
+  it("error del SDK → tira un error genérico y loguea solo el código", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mp.getAuthorizedPayment.mockRejectedValueOnce(Object.assign(new Error("secreto"), { status: 500 }));
+    await expect(sync("1008")).rejects.toThrow("mp_unavailable");
+    expect(warn).toHaveBeenCalledWith("[subscriptions] mp_error", { op: "get_authorized_payment" });
+    warn.mockRestore();
+  });
+
+  it("el cobro de A no toca a B", async () => {
+    const a = await trialingA();
+    await startTenantSubscription(B, OWNER_B, { planId: "plan-mensual", payerEmail: EMAIL }, deps());
+    const b = subsOf("tenant-b")[0]!;
+    mp.authorize(b.mercadoPagoPreapprovalId);
+    await syncSubscriptionByPreapprovalId(b.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    invoice(a, "1001");
+    await sync("1001");
+    expect(chargesOf(b.id)).toHaveLength(0);
+    expect(b).toMatchObject({ status: "TRIALING", paidUntil: null });
+    expect(a.status).toBe("ACTIVE");
+  });
+
+  it("suscripción CANCELED: el cobro se registra y paidUntil se calcula, pero el estado no cambia", async () => {
+    const row = await trialingA();
+    await cancelTenantSubscription(A, OWNER_A, deps());
+    expect(row.status).toBe("CANCELED");
+    invoice(row, "1001");
+    await sync("1001");
+    expect(chargesOf(row.id)).toHaveLength(1);
+    expect(row.status).toBe("CANCELED");
+    expect(row.paidUntil).not.toBeNull();
+  });
+
+  it("applySnapshot usa los cobros: un sync de la preapproval no baja ACTIVE a TRIALING", async () => {
+    const row = await trialingA();
+    invoice(row, "1001");
+    await sync("1001");
+    advance(1_000);
+    mp.store.get(row.mercadoPagoPreapprovalId)!.last_modified = new Date(clock.getTime() + 5_000).toISOString();
+    await syncSubscriptionByPreapprovalId(row.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    expect(row.status).toBe("ACTIVE");
+  });
+
+  describe("syncSubscriptionPayment (devoluciones y card_validation)", () => {
+    async function paid() {
+      const row = await trialingA();
+      invoice(row, "1001");
+      await sync("1001");
+      invoice(row, "1002", { debit_date: new Date(clock.getTime() + 31 * DAY).toISOString() });
+      advance(31 * DAY);
+      await sync("1002");
+      return row;
+    }
+    const payment = (id: string, over: Row = {}) => {
+      mp.payments.set(PAY(id), { id: Number(PAY(id)), status: "approved", status_detail: "accredited", operation_type: "recurring_payment", transaction_amount: 60000, transaction_amount_refunded: 0, ...over });
+      return PAY(id);
+    };
+    const syncPay = (id: string) => syncSubscriptionPayment(id, "WEBHOOK", { requestId: "req-p" }, deps());
+
+    it("devolución total del último → REFUNDED, paidUntil baja al anterior; el período se conserva", async () => {
+      const row = await paid();
+      const [c1, c2] = chargesOf(row.id);
+      const period = { periodStart: c2!.periodStart, periodEnd: c2!.periodEnd };
+      expect(row.paidUntil).toEqual(c2!.periodEnd);
+      expect(await syncPay(payment("1002", { status: "refunded", transaction_amount_refunded: 60000 }))).toBe("applied");
+      expect(c2).toMatchObject({ status: "REFUNDED", ...period });
+      expect(c2!.refundedAt).toEqual(clock);
+      expect(row.paidUntil).toEqual(c1!.periodEnd);
+      expect(row.status).toBe("ACTIVE");
+      expect(lastEvent()).toMatchObject({ topic: "payment", result: "APPLIED", requestId: "req-p", tenantId: "tenant-a" });
+      // idempotente
+      expect(await syncPay(PAY("1002"))).toBe("unchanged");
+      expect(row.paidUntil).toEqual(c1!.periodEnd);
+    });
+
+    it("devolución total de uno del medio no cambia paidUntil", async () => {
+      const row = await paid();
+      const [c1, c2] = chargesOf(row.id);
+      await syncPay(payment("1001", { status: "refunded", transaction_amount_refunded: 60000 }));
+      expect(c1!.status).toBe("REFUNDED");
+      expect(row.paidUntil).toEqual(c2!.periodEnd);
+    });
+
+    it("approved con devuelto = total → REFUNDED", async () => {
+      const row = await paid();
+      await syncPay(payment("1002", { transaction_amount_refunded: 60000 }));
+      expect(chargesOf(row.id)[1]!.status).toBe("REFUNDED");
+    });
+
+    it("parcial (forma real de S12) y dos payment.updated seguidos → dos UNCHANGED, sin cambios", async () => {
+      const row = await paid();
+      const before = { ...chargesOf(row.id)[1]! };
+      const paidUntil = row.paidUntil;
+      const id = payment("1002", { status_detail: "partially_refunded", transaction_amount_refunded: 10000 });
+      expect(await syncPay(id)).toBe("unchanged");
+      expect(lastEvent()).toMatchObject({ result: "UNCHANGED", reason: "partial_refund" });
+      expect(await syncPay(id)).toBe("unchanged");
+      expect(db.events.filter((e) => e.reason === "partial_refund")).toHaveLength(2);
+      expect(chargesOf(row.id)[1]).toMatchObject({ status: "APPROVED", periodEnd: before.periodEnd, refundedAt: null });
+      expect(row.paidUntil).toEqual(paidUntil);
+    });
+
+    it("contracargo → CHARGED_BACK y baja paidUntil", async () => {
+      const row = await paid();
+      await syncPay(payment("1002", { status: "charged_back" }));
+      expect(chargesOf(row.id)[1]!.status).toBe("CHARGED_BACK");
+      expect(row.paidUntil).toEqual(chargesOf(row.id)[0]!.periodEnd);
+    });
+
+    it("payment de $0 card_validation (con o sin prueba) → IGNORED/card_validation, sin tocar cobros ni suscripción", async () => {
+      const row = await trialingA();
+      const snapshot = { ...row };
+      mp.payments.set("555", { id: 555, status: "approved", operation_type: "card_validation", transaction_amount: 0 });
+      mp.payments.set("556", { id: 556, status: "approved", transaction_amount: 0 });
+      mocks.prisma.subscriptionCharge.findUnique.mockClear();
+      mocks.prisma.subscriptionCharge.findMany.mockClear();
+      expect(await syncPay("555")).toBe("ignored");
+      expect(lastEvent()).toMatchObject({ topic: "payment", result: "IGNORED", reason: "card_validation", tenantId: null });
+      expect(await syncPay("556")).toBe("ignored");
+      expect(mocks.prisma.subscriptionCharge.findUnique).not.toHaveBeenCalled();
+      expect(mocks.prisma.subscriptionCharge.findMany).not.toHaveBeenCalled();
+      expect(db.charges).toHaveLength(0);
+      expect(row).toEqual(snapshot);
+    });
+
+    it("pago desconocido → IGNORED/unknown_payment; recurso inválido → REJECTED; error del SDK tira", async () => {
+      payment("1099");
+      expect(await syncPay(PAY("1099"))).toBe("ignored");
+      expect(lastEvent()).toMatchObject({ result: "IGNORED", reason: "unknown_payment" });
+      mp.payments.set("77", { foo: 1 });
+      expect(await syncPay("77")).toBe("rejected");
+      expect(lastEvent()).toMatchObject({ result: "REJECTED", reason: "invalid_resource" });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      mp.getPayment.mockRejectedValueOnce(new Error("x"));
+      await expect(syncPay("78")).rejects.toThrow("mp_unavailable");
+      warn.mockRestore();
+    });
+
+    it("privacidad: statusDetail sí; nunca el email ni la tarjeta del pago", async () => {
+      const row = await trialingA();
+      invoice(row, "1001", {}, { payer: { email: "comprador@example.test" }, card: { last_four_digits: "1234" } });
+      await sync("1001");
+      payment("1001", { payer: { email: "comprador@example.test" }, card: { last_four_digits: "1234" }, status: "refunded" });
+      await syncPay(PAY("1001"));
+      expect(chargesOf(row.id)[0]!.statusDetail).toBe("accredited");
+      const dump = JSON.stringify([db.charges, db.events]);
+      expect(dump).not.toContain("comprador@example.test");
+      expect(dump).not.toContain("1234");
+    });
+  });
+
+  describe("webhook y conciliación", () => {
+    it("subscription_authorized_payment y payment se rutean al dominio", async () => {
+      const row = await trialingA();
+      invoice(row, "1001");
+      expect(await handleSubscriptionWebhook({ topic: "subscription_authorized_payment", resourceId: "1001", requestId: "r" }, deps())).toBe("processed");
+      expect(chargesOf(row.id)).toHaveLength(1);
+      mp.payments.set(PAY("1001"), { id: Number(PAY("1001")), status: "refunded", transaction_amount: 60000 });
+      expect(await handleSubscriptionWebhook({ topic: "payment", resourceId: PAY("1001"), requestId: "r" }, deps())).toBe("processed");
+      expect(chargesOf(row.id)[0]!.status).toBe("REFUNDED");
+    });
+
+    it("reconcileOpenSubscriptions sincroniza los cobros de la suscripción (sin eventos UNCHANGED de cobros)", async () => {
+      const row = await trialingA();
+      invoice(row, "1001");
+      expect(await reconcileOpenSubscriptions(undefined, deps())).toEqual({ processed: 1, failed: 0, skipped: 0 });
+      expect(mp.searchAuthorizedPayments).toHaveBeenCalledWith(row.mercadoPagoPreapprovalId);
+      expect(chargesOf(row.id)).toHaveLength(1);
+      expect(row.status).toBe("ACTIVE");
+      const paidUntil = row.paidUntil;
+      const events = db.events.filter((e) => e.topic === "authorized_payment").length;
+      advance(60_000);
+      await reconcileOpenSubscriptions(undefined, deps());
+      expect(row.paidUntil).toEqual(paidUntil);
+      expect(chargesOf(row.id)).toHaveLength(1);
+      expect(db.events.filter((e) => e.topic === "authorized_payment")).toHaveLength(events);
+    });
+
+    it("si la búsqueda trae un processed sin pago, se consulta el cobro completo", async () => {
+      const row = await trialingA();
+      invoice(row, "1001", {}, null);
+      mp.getAuthorizedPayment.mockImplementationOnce(async () => ({ ...mp.invoices.get("1001")!, payment: { id: 9001, status: "approved" } }));
+      await reconcileOpenSubscriptions(undefined, deps());
+      expect(mp.getAuthorizedPayment).toHaveBeenCalledWith("1001");
+      expect(chargesOf(row.id)[0]).toMatchObject({ status: "APPROVED" });
+    });
+
+    it("un error de la búsqueda de cobros cuenta como failed y no frena a las demás", async () => {
+      await startA();
+      await startTenantSubscription(B, OWNER_B, { planId: "plan-mensual", payerEmail: EMAIL }, deps());
+      const [a, b] = [subsOf("tenant-a")[0]!, subsOf("tenant-b")[0]!];
+      for (const r of [a, b]) {
+        mp.authorize(r.mercadoPagoPreapprovalId);
+        await syncSubscriptionByPreapprovalId(r.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+      }
+      invoice(b, "2001");
+      mp.searchAuthorizedPayments.mockImplementation(async (pre: string) => {
+        if (pre === a.mercadoPagoPreapprovalId) throw new Error("boom");
+        return [...mp.invoices.values()].filter((i) => i.preapproval_id === pre).map((i) => structuredClone(i));
+      });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const onError = vi.fn();
+      expect(await reconcileOpenSubscriptions(onError, deps())).toEqual({ processed: 1, failed: 1, skipped: 0 });
+      expect(onError).toHaveBeenCalledWith(a.id);
+      expect(chargesOf(b.id)).toHaveLength(1);
+      warn.mockRestore();
+    });
+
+    it("reconcileSubscriptionRefunds: aplica devoluciones, aísla fallas y mira solo cobros APPROVED recientes del modo actual", async () => {
+      const row = await trialingA();
+      invoice(row, "1001");
+      await sync("1001");
+      advance(31 * DAY);
+      invoice(row, "1002");
+      await sync("1002");
+      const [c1, c2] = chargesOf(row.id);
+      mp.payments.set(PAY("1001"), { id: Number(PAY("1001")), status: "approved", transaction_amount: 60000, transaction_amount_refunded: 60000 });
+      mp.getPayment.mockImplementation(async (id: string) => {
+        if (id === PAY("1002")) throw new Error("boom");
+        return structuredClone(mp.payments.get(id)!);
+      });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const onError = vi.fn();
+      expect(await reconcileSubscriptionRefunds(onError, deps())).toEqual({ processed: 1, failed: 1, skipped: 0 });
+      expect(onError).toHaveBeenCalledWith(c2!.id);
+      expect(c1!.status).toBe("REFUNDED");
+      expect(c2!.status).toBe("APPROVED");
+      warn.mockRestore();
+
+      // fuera de los 180 días o de otro modo: no se consultan
+      mp.getPayment.mockClear();
+      advance(200 * DAY);
+      expect(await reconcileSubscriptionRefunds(undefined, deps())).toEqual({ processed: 0, failed: 0, skipped: 0 });
+      expect(mp.getPayment).not.toHaveBeenCalled();
+    });
+
+    it("reconcileSubscriptionRefunds: cobro apagado → 0/0/0 sin consultas; modo distinto → no consulta", async () => {
+      expect(await reconcileSubscriptionRefunds(undefined, { ...deps(), env: {} })).toEqual({ processed: 0, failed: 0, skipped: 0 });
+      expect(mocks.prisma.subscriptionCharge.findMany).not.toHaveBeenCalled();
+      const row = await trialingA();
+      invoice(row, "1001");
+      await sync("1001");
+      row.mode = "LIVE";
+      mp.getPayment.mockClear();
+      expect(await reconcileSubscriptionRefunds(undefined, deps())).toEqual({ processed: 0, failed: 0, skipped: 0 });
+      expect(mp.getPayment).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("vista", () => {
+    it("paidUntil, últimos 6 cobros (debitDate ?? createdAt desc, sin ids de MP) y motivo del rechazo en PAST_DUE", async () => {
+      const row = await trialingA();
+      for (let i = 1; i <= 7; i++) {
+        advance(31 * DAY);
+        invoice(row, `300${i}`);
+        await sync(`300${i}`);
+      }
+      advance(31 * DAY);
+      invoice(row, "3999", {}, { status: "rejected", status_detail: "cc_rejected_insufficient_amount" });
+      await sync("3999");
+      const view = await getTenantSubscriptionView(A, OWNER_A, deps());
+      expect(view.subscription).toMatchObject({ status: "PAST_DUE", paidUntil: row.paidUntil });
+      expect(view.recentCharges).toHaveLength(6);
+      expect(view.recentCharges[0]).toEqual({ date: clock, amountText: formatPrice("60000.00", "ARS"), status: "REJECTED" });
+      expect(view.recentCharges.map((c) => c.status)).toEqual(["REJECTED", "APPROVED", "APPROVED", "APPROVED", "APPROVED", "APPROVED"]);
+      expect(view.pastDueReasonText).toBe("fondos insuficientes");
+      expect(JSON.stringify(view)).not.toMatch(/3999|9300|preapproval|pre-/);
+    });
+
+    it("sin cobros: listas vacías y sin motivo; apagado: vacío", async () => {
+      await trialingA();
+      const view = await getTenantSubscriptionView(A, OWNER_A, deps());
+      expect(view).toMatchObject({ recentCharges: [], pastDueReasonText: null });
+      expect(view.subscription!.paidUntil).toBeNull();
+      expect(await getTenantSubscriptionView(A, OWNER_A, { ...deps(), env: {} })).toMatchObject({ recentCharges: [], pastDueReasonText: null });
+    });
+
+    it("PAST_DUE con RECYCLING y sin detalle → motivo genérico", async () => {
+      const row = await trialingA();
+      invoice(row, "1001");
+      await sync("1001");
+      advance(31 * DAY);
+      invoice(row, "1002", { status: "recycling" }, null);
+      await sync("1002");
+      const view = await getTenantSubscriptionView(A, OWNER_A, deps());
+      expect(view.pastDueReasonText).toBe("el medio de pago fue rechazado");
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// HU-029c: pendientes del review de la 029b (P-b1, P-b2, P-b3)
+// ---------------------------------------------------------------------------
+
+describe("pendientes de 029b (P-b1..P-b3)", () => {
+  it("P-b1: restart y paso 5 filtran por mode (no abandonan ni devuelven una suscripción de otro modo)", async () => {
+    db.subs.push({
+      id: "sub-live", tenantId: "tenant-a", planId: "plan-mensual", startedByUserId: "owner-a", mode: "LIVE", status: "PENDING",
+      externalReference: "sub_live", mercadoPagoPreapprovalId: "pre-live", checkoutUrl: "https://mp.example/live", checkoutPayerEmail: EMAIL,
+      checkoutCreateLeaseUntil: null, authorizedAt: null, cancelRequestedAt: null, createdAt: new Date(clock), amount: "60000.00",
+      currency: "ARS", frequency: 1, frequencyUnit: "MONTHS", trialGranted: false, paidUntil: null,
+    });
+    mocks.prisma.tenantSubscription.findFirst.mockClear();
+    // En la base real el índice parcial (una abierta por consultorio) hace fallar la creación: lo que importa es lo que no se toca.
+    await startA({ restart: true }).catch(() => undefined);
+    expect(mp.cancelPreapproval).not.toHaveBeenCalled();
+    expect(db.subs.find((s) => s.id === "sub-live")).toMatchObject({ status: "PENDING", cancelRequestedAt: null, checkoutUrl: "https://mp.example/live" });
+    const lookups = mocks.prisma.tenantSubscription.findFirst.mock.calls
+      .map(([a]: [Row]) => a.where)
+      .filter((w: Row) => w.status !== undefined && w.mode === undefined);
+    expect(lookups).toEqual([]);
+  });
+
+  it("P-b2: restart_unconfirmed deja cancelRequestedAt en null (un cancelled posterior de la cuenta de MP se atribuye a MERCADO_PAGO)", async () => {
+    await startA();
+    const row = subsOf("tenant-a")[0]!;
+    mp.cancelPreapproval.mockImplementationOnce(async () => ({}));
+    expect(await startA({ restart: true })).toEqual({ ok: false, error: "restart_unconfirmed" });
+    expect(row.cancelRequestedAt).toBeNull();
+    advance(60_000);
+    mp.store.get(row.mercadoPagoPreapprovalId)!.status = "cancelled";
+    mp.store.get(row.mercadoPagoPreapprovalId)!.last_modified = new Date(clock.getTime() + 1_000).toISOString();
+    await syncSubscriptionByPreapprovalId(row.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    expect(row).toMatchObject({ status: "CANCELED", cancelOrigin: "MERCADO_PAGO" });
+  });
+
+  it("P-b2: si la búsqueda falla antes de marcar, tampoco queda cancelRequestedAt; y si MP dice authorized se limpia", async () => {
+    await startA();
+    const row = subsOf("tenant-a")[0]!;
+    mp.getPreapproval.mockImplementationOnce(async () => {
+      throw new Error("down");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await startA({ restart: true })).toEqual({ ok: false, error: "restart_unconfirmed" });
+    expect(row.cancelRequestedAt).toBeNull();
+    warn.mockRestore();
+    mp.authorize(row.mercadoPagoPreapprovalId);
+    expect(await startA({ restart: true })).toEqual({ ok: false, error: "already_subscribed" });
+    expect(row.cancelRequestedAt).toBeNull();
+  });
+
+  it("P-b3: durante el abandono, otra pestaña que hace start recibe checkout_in_progress y no el checkoutUrl viejo; el lease se libera si no se confirma", async () => {
+    await startA();
+    const row = subsOf("tenant-a")[0]!;
+    const oldUrl = row.checkoutUrl;
+    let concurrent: unknown;
+    mp.cancelPreapproval.mockImplementationOnce(async () => {
+      concurrent = await startA();
+      return {}; // y MP no confirma
+    });
+    mocks.prisma.$executeRaw.mockClear();
+    expect(await startA({ restart: true })).toEqual({ ok: false, error: "restart_unconfirmed" });
+    expect(concurrent).toEqual({ ok: false, error: "checkout_in_progress" });
+    expect(mocks.prisma.$executeRaw).toHaveBeenCalled(); // tomó el advisory lock del consultorio
+    expect(row).toMatchObject({ status: "PENDING", checkoutUrl: oldUrl, checkoutCreateLeaseUntil: null });
+    // sin lease, la otra pestaña vuelve a recibir el checkout guardado
+    expect(await startA()).toEqual({ ok: true, checkoutUrl: oldUrl });
+  });
+
+  it("P-b3: abandono exitoso: otra pestaña que hace start durante la cancelación no recibe la URL vieja", async () => {
+    await startA();
+    const old = subsOf("tenant-a")[0]!;
+    const oldUrl = old.checkoutUrl;
+    const results: unknown[] = [];
+    const original = mp.cancelPreapproval.getMockImplementation()!;
+    mp.cancelPreapproval.mockImplementationOnce(async (id: string) => {
+      results.push(await startA());
+      return original(id);
+    });
+    expect((await startA({ restart: true })).ok).toBe(true);
+    expect(results).toEqual([{ ok: false, error: "checkout_in_progress" }]);
+    expect(old.status).toBe("CANCELED");
+    expect(JSON.stringify(results)).not.toContain(String(oldUrl));
   });
 });
