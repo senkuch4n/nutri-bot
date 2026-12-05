@@ -13,7 +13,17 @@ import { getBotShellStatus, getPendingInquiryCount, getProfessionalDisplayName }
 /** HU-029b (§B.6.7 punto 4): cuerpo del layout del panel (sidebar, topbar, toasts, confirm), extraído para
  *  usarlo también en `(suscripcion)/layout.tsx` sin duplicarlo. El tenant lo resuelve quien llama (siempre
  *  del servidor, nunca del cliente); el HTML es el mismo que tenía `(panel)/layout.tsx`. */
-export async function PanelShell({ tenantId, children }: { tenantId: string; children: React.ReactNode }) {
+export async function PanelShell({
+  tenantId,
+  supportBanner,
+  children,
+}: {
+  tenantId: string;
+  /** 025d (9.3): franja del modo soporte. Con franja, el shell va en un marco de alto fijo debajo de ella, así
+   *  ni la sidebar (desktop) ni la topbar sticky (celular) la tapan. Sin franja, el HTML no cambia. */
+  supportBanner?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   const session = await auth();
 
   // El estado del bot se calcula en cada render del layout: en navegación cliente puede quedar
@@ -29,6 +39,32 @@ export async function PanelShell({ tenantId, children }: { tenantId: string; chi
   const email = session?.user?.email;
   const account = <SignOutButton />;
 
+  const shell = (
+    <AppSidebar
+      initialCollapsed={collapsed}
+      professionalName={professionalName}
+      email={email}
+      botStatus={botStatus}
+      account={account}
+      badges={badges}
+    >
+      <MobileTopbar
+        professionalName={professionalName}
+        email={email}
+        botStatus={botStatus}
+        account={account}
+        badges={badges}
+      />
+      <main
+        id="contenido"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-screen-2xl px-6 py-8 focus-visible:outline-none lg:px-10"
+      >
+        {children}
+      </main>
+    </AppSidebar>
+  );
+
   return (
     <TooltipProvider delayDuration={300}>
       <ConfirmProvider>
@@ -38,29 +74,14 @@ export async function PanelShell({ tenantId, children }: { tenantId: string; chi
         >
           Saltar al contenido
         </a>
-        <AppSidebar
-          initialCollapsed={collapsed}
-          professionalName={professionalName}
-          email={email}
-          botStatus={botStatus}
-          account={account}
-          badges={badges}
-        >
-          <MobileTopbar
-            professionalName={professionalName}
-            email={email}
-            botStatus={botStatus}
-            account={account}
-            badges={badges}
-          />
-          <main
-            id="contenido"
-            tabIndex={-1}
-            className="mx-auto w-full max-w-screen-2xl px-6 py-8 focus-visible:outline-none lg:px-10"
-          >
-            {children}
-          </main>
-        </AppSidebar>
+        {supportBanner ? (
+          <div className="flex h-dvh flex-col">
+            {supportBanner}
+            <div className="panel-support-frame min-h-0 flex-1 overflow-y-auto">{shell}</div>
+          </div>
+        ) : (
+          shell
+        )}
         <Toaster position="bottom-right" />
         <PendingUnloadGuard />
       </ConfirmProvider>

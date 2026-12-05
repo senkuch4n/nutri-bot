@@ -170,3 +170,15 @@
     transform: none !important;
   }
 }
+
+/* 025d (9.3): con la franja de modo soporte el shell vive en un marco de alto fijo debajo de ella. */
+@media (min-width: 1024px) {
+  .panel-support-frame {
+    overflow: hidden;
+  }
+
+  .panel-support-frame .panel-sidebar-layout {
+    height: 100%;
+    min-height: 0;
+  }
+}

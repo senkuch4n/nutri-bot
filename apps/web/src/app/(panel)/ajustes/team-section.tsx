@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { TEAM_TEXT as T, type MembershipRole } from "@nutri-bot/core";
+import { SUPPORT_TEXT, TEAM_TEXT as T, type MembershipRole } from "@nutri-bot/core";
 import { useConfirm } from "@/components/confirm";
 import { GroupedList, GroupedListRow } from "@/components/grouped-list";
 import { Badge, Button, SectionLabel } from "@/components/ui";
@@ -17,7 +17,10 @@ export type TeamMemberView = { userId: string; email: string; role: MembershipRo
  * demás filas, "Quitar acceso" con confirmación destructiva. La fila desaparece al confirmar (y el servidor
  * revalida /ajustes); si el servidor rechaza, vuelve. Alta e invitaciones quedan para HU-026 (por soporte).
  */
-export function TeamSection({ members }: { members: TeamMemberView[] }) {
+/** 025d (C4): permiso de soporte vigente, ya formateado ("Acceso de solo lectura hasta el dd/MM HH:mm"). */
+export type SupportGrantView = { label: string };
+
+export function TeamSection({ members, supportGrants = [] }: { members: TeamMemberView[]; supportGrants?: SupportGrantView[] }) {
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const visible = members.filter((m) => !removed.has(m.userId));
 
@@ -53,6 +56,17 @@ export function TeamSection({ members }: { members: TeamMemberView[] }) {
           />
         ))}
       </GroupedList>
+      {/* 025d (C4): transparencia del acceso de soporte. Sin acciones: se crea y revoca por script. */}
+      {supportGrants.length > 0 ? (
+        <div className="mt-6">
+          <SectionLabel>{SUPPORT_TEXT.teamTitle}</SectionLabel>
+          <GroupedList footer={SUPPORT_TEXT.teamFooter}>
+            {supportGrants.map((grant, i) => (
+              <GroupedListRow key={`${i}-${grant.label}`} label={grant.label} />
+            ))}
+          </GroupedList>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -84,6 +84,12 @@ describe("puertas", () => {
     expect(mocks.refresh).toHaveBeenCalledWith({ tenantId: "tenant-a" });
   });
 
+  it("refresh con soporte READ_ONLY → no sincroniza con Mercado Pago (025d)", async () => {
+    mocks.requireSubscriptionReadContext.mockResolvedValue({ ...OWNER, isOwner: false, supportMode: "READ_ONLY" });
+    expect(await refreshSubscriptionAction()).toEqual({ status: null, authorized: false });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
   it("refresh sin contexto → status null sin llamar al dominio", async () => {
     mocks.requireSubscriptionReadContext.mockRejectedValue(new mocks.TenantAccessError("no_context"));
     expect(await refreshSubscriptionAction()).toEqual({ status: null, authorized: false });

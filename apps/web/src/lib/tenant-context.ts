@@ -3,7 +3,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { type AccessDenial, type AccessGrant } from "@nutri-bot/core";
 import { prisma } from "@nutri-bot/db";
-import { LEGACY_TENANT_ID, TenantScopeError, loadAccessFacts, resolvePrimaryAgenda } from "@nutri-bot/db/domain";
+import { LEGACY_TENANT_ID, TenantScopeError, loadAccessFacts, recordSupportRequest, resolvePrimaryAgenda } from "@nutri-bot/db/domain";
 import { auth } from "@/auth";
 import { createOnboardingAccessAdapter } from "./onboarding-access-adapter";
 import { tenantProfessionalWhere } from "./tenant-professional";
@@ -114,23 +114,57 @@ export class TenantAccessError extends Error {
   }
 }
 
-/** Server actions y rutas API. "write" rechazará el soporte READ_ONLY (025d); en 025a no hay soporte,
- *  así que el modo todavía no cambia el resultado. */
+/** 025d: deja en la auditoría el rechazo de un soporte en el handler (además de la fila ACTION/ALLOWED que
+ *  escribió el middleware). Sin path: este archivo no lee la request. Si la auditoría falla igual se rechaza. */
+async function auditSupportDenial(ctx: TenantContext, outcome: "DENIED_READ_ONLY" | "DENIED_BLOCKED"): Promise<void> {
+  if (ctx.access.kind !== "support") return;
+  await recordSupportRequest({
+    actorUserId: ctx.userId,
+    tenantId: ctx.tenantId,
+    grantId: ctx.access.grantId,
+    kind: "ACTION",
+    method: "POST",
+    path: null,
+    outcome,
+  });
+}
+
+/** Server actions y rutas API. "write" (default) rechaza el soporte READ_ONLY con "read_only" y lo audita
+ *  (DENIED_READ_ONLY). Un soporte READ_WRITE pasa (cada request ya quedó auditada por el middleware). */
 export async function requireTenantContext(mode: "read" | "write" = "write"): Promise<TenantContext> {
   const ctx = await getTenantContext();
   if (!ctx) throw new TenantAccessError("no_context");
-  if (mode === "write" && ctx.access.kind === "support" && ctx.access.mode === "READ_ONLY") {
-    // 025a: inalcanzable (decideTenantAccess no da soporte todavía). Falla cerrado si llegara a aparecer.
+  if (mode === "write" && ctx.access.kind === "support" && ctx.access.mode !== "READ_WRITE") {
+    // Un modo desconocido se trata como solo lectura (falla cerrado).
+    await auditSupportDenial(ctx, "DENIED_READ_ONLY");
     throw new TenantAccessError("read_only");
   }
   return ctx;
 }
 
-/** Equipo. Solo kind "member" con role OWNER; soporte nunca. */
+/** Equipo, Mercado Pago, Google Calendar. Solo kind "member" con role OWNER; soporte nunca (se audita
+ *  DENIED_BLOCKED). */
 export async function requireOwnerContext(): Promise<TenantContext> {
   const ctx = await getTenantContext();
   if (!ctx) throw new TenantAccessError("no_context");
+  if (ctx.access.kind === "support") {
+    await auditSupportDenial(ctx, "DENIED_BLOCKED");
+    throw new TenantAccessError("owner_only");
+  }
   if (ctx.access.kind !== "member" || ctx.access.role !== "OWNER") throw new TenantAccessError("owner_only");
+  return ctx;
+}
+
+/** 025d (Δ6): cualquier miembro (OWNER o STAFF), nunca soporte (se audita DENIED_BLOCKED y tira
+ *  "blocked_in_support"). mode "write" igual que requireTenantContext. Consume: ajustes/signature-actions.ts. */
+export async function requireMemberContext(mode: "read" | "write" = "write"): Promise<TenantContext> {
+  const ctx = await getTenantContext();
+  if (!ctx) throw new TenantAccessError("no_context");
+  if (ctx.access.kind !== "member") {
+    await auditSupportDenial(ctx, "DENIED_BLOCKED");
+    throw new TenantAccessError("blocked_in_support");
+  }
+  void mode; // Un miembro no tiene modo de solo lectura: "read" y "write" dan lo mismo.
   return ctx;
 }
 
@@ -156,6 +190,8 @@ export type SubscriptionContext = {
   onboarding: boolean;
   /** Operativa: la de la profesional de la agenda principal; onboarding: la del consultorio. */
   timeZone: string;
+  /** 025d: modo del grant cuando el acceso es de soporte (null/ausente = miembro). */
+  supportMode?: "READ_ONLY" | "READ_WRITE" | null;
 };
 
 const DEFAULT_TIME_ZONE = "America/Argentina/Buenos_Aires";
@@ -173,6 +209,7 @@ export async function getSubscriptionAccess(): Promise<SubscriptionContext | nul
       isOwner: ctx.access.kind === "member" && ctx.access.role === "OWNER",
       onboarding: false,
       timeZone: pro?.timezone ?? DEFAULT_TIME_ZONE,
+      supportMode: ctx.access.kind === "support" ? ctx.access.mode : null,
     };
   }
   if (access.reason === "onboarding_pending") {

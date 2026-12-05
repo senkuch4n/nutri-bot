@@ -99,10 +99,11 @@ export async function getTenantProfessional(tenantId: string, db: ScopeClient = 
 /** Para el shell: nunca tira (null ante error o consultorio sin agenda principal). */
 export async function findTenantProfessionalSummary(
   tenantId: string,
-): Promise<{ name: string; title: string | null; phoneJid: string | null; botPaused: boolean } | null> {
+): Promise<{ name: string; title: string | null; phoneJid: string | null; botPaused: boolean; timezone: string } | null> {
   try {
+    // 025d (Δ15): timezone para el vencimiento de la franja de soporte.
     const { professional } = await resolvePrimaryAgenda(prisma, tenantId, {
-      name: true, title: true, phoneJid: true, botPaused: true,
+      name: true, title: true, phoneJid: true, botPaused: true, timezone: true,
     } as const);
     return professional;
   } catch {

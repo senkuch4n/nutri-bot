@@ -38,6 +38,15 @@ describe("GET /api/professional/signature", () => {
     expect(mocks.getImage).not.toHaveBeenCalled();
   });
 
+  it.each(["READ_ONLY", "READ_WRITE"] as const)("025d: contexto de soporte %s → 403, sin consultar la firma", async (mode) => {
+    mocks.auth.mockResolvedValue({ ...CTX, access: { kind: "support", tenantId: "legacy-tenant", grantId: "g", mode, expiresAt: new Date() } });
+    const res = await GET();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "blocked_in_support" });
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(mocks.getImage).not.toHaveBeenCalled();
+  });
+
   it("con sesión y firma → 200 con los bytes y headers privados", async () => {
     mocks.auth.mockResolvedValue(CTX);
     mocks.getImage.mockResolvedValue({ data: PNG, mimeType: "image/png" });

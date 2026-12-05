@@ -18,6 +18,12 @@ export async function GET(
   if (!consultation || consultation.patientId !== id) {
     return NextResponse.json({ error: "no encontrado" }, { status: 404, headers: NO_STORE });
   }
+  // 025d (C2/Q5): el PDF guardado lleva la firma incrustada y no hay una variante sin firma confiable;
+  // por eso soporte (READ_ONLY y READ_WRITE) no lo descarga. El filtro de `loadProfessionalPdfBranding`
+  // solo cubre la generación. Va después del 404 para no distinguir consultas ajenas.
+  if (ctx.access?.kind === "support") {
+    return NextResponse.json({ error: "no disponible en modo soporte" }, { status: 403, headers: NO_STORE });
+  }
   const entry = await getIsakStudy(ctx, consultationId);
   const pdf = entry ? await getAnthropometricReportPdf(ctx, entry.id) : null;
   if (!pdf) return NextResponse.json({ error: "sin PDF" }, { status: 404, headers: NO_STORE });

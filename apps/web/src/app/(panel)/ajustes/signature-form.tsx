@@ -1,8 +1,8 @@
 "use client";
 
 import { startTransition, useActionState, useRef, useState } from "react";
-import { Signature } from "lucide-react";
-import { PROFESSIONAL_TEXT as T, signatureImageSizeError } from "@nutri-bot/core";
+import { EyeOff, Signature } from "lucide-react";
+import { PROFESSIONAL_TEXT as T, SUPPORT_TEXT, signatureImageSizeError } from "@nutri-bot/core";
 import { useConfirm } from "@/components/confirm";
 import { Separator } from "@/components/primitives/separator";
 import { Button, FormError } from "@/components/ui";
@@ -23,8 +23,11 @@ export function SignatureForm({
   hasSignature,
   version,
   lines,
+  hiddenInSupport = false,
 }: {
   hasSignature: boolean;
+  /** 025d (C2): en modo soporte no se pide la imagen a /api/professional/signature ni se puede cambiar. */
+  hiddenInSupport?: boolean;
   /** updatedAt de Professional: cambia la URL de la vista previa después de subir. */
   version: number;
   lines: { nameLine: string; licenseLine: string | null };
@@ -78,6 +81,15 @@ export function SignatureForm({
 
   const error = localError ?? uploadState.error ?? removeState.error;
   const showImage = hasSignature && !previewFailed;
+
+  if (hiddenInSupport) {
+    return (
+      <div className="flex min-h-20 items-center gap-2 rounded-md border border-dashed px-3 py-2 text-callout text-muted-foreground">
+        <EyeOff className="size-4 shrink-0" aria-hidden />
+        <p>{SUPPORT_TEXT.signatureHidden}</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

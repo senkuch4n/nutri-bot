@@ -4,9 +4,9 @@
   "slug": "portal-por-consultorio",
   "titulo": "Resto de 025c/025d: portal, booking y soporte por consultorio",
   "origen": "Issue #91: entregas 025c/025d de la HU-025 que nunca se hicieron (detectado por el architect de la 028c).",
-  "estado": "arquitectura_lista",
+  "estado": "en_revision",
   "lote": "lote-3-portal",
-  "intentos_revision": 0,
+  "intentos_revision": 1,
   "hu": "docs/hu-autenticacion-permisos-tenant.md",
   "sdd": "Refactorizaciones/autenticacion-permisos-tenant.md (§7.3, sin la parte de runBotAiTool)",
   "rama": "feat/HU-033-portal-por-consultorio",
@@ -27,16 +27,26 @@
       "pr": "#92 (mergeado 2026-11-27; se descartó el commit de ENABLED_TENANT_IDS por HU-026)"
     },
     "025d": {
-      "estado": "arquitectura_lista",
+      "estado": "en_revision",
       "migracion": true,
-      "nota": "SupportGrant; espera el turno de migración",
+      "nota": "Migración renombrada 2026-12-05 (antes 20261129174833) para quedar después de 20261205162000_agenda_absences (HU-034, ya en prod); mismo SQL.",
       "skills_architect": [
         "migracion-prisma"
       ],
       "worktree": "../Nutri-Bot-HU033d",
       "rama": "feat/HU-033-025d-soporte",
       "sdd": "Refactorizaciones/autenticacion-permisos-tenant.md §16 (2026-11-27)",
-      "migracion_nombre": "platform_support_access"
+      "migracion_nombre": "20261205170000_platform_support_access",
+      "modelo": "opus",
+      "skills": [
+        "migracion-prisma"
+      ],
+      "impl": "progress/impl_HU-033d.md",
+      "modelo_reviewer": "sonnet",
+      "review": "progress/review_HU-033d.md",
+      "seguimientos": "sendPlanWhatsAppAction con soporte READ_WRITE; refresh de suscripción con soporte READ_ONLY (ver review)",
+      "modelo_fix": "sonnet",
+      "feedback_pr": "Leo en #108 (2026-12-05): bloqueante C2/Q5 descarga de PDF antropométrico guardado con soporte; no bloqueante refreshSubscriptionAction READ_ONLY"
     }
   },
   "notas": "025c sin migración: se puede implementar en paralelo al candado de migraciones.",

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   loadAccessFacts: vi.fn(),
+  recordSupportRequest: vi.fn(),
   loadOnboardedClinic: vi.fn(),
   getTenantSubscriptionGate: vi.fn(),
   findAgenda: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("@nutri-bot/db", () => ({ prisma: fakePrisma }));
 vi.mock("@nutri-bot/db/domain", () => ({
   LEGACY_TENANT_ID: "legacy-tenant",
   loadAccessFacts: mocks.loadAccessFacts,
+  recordSupportRequest: mocks.recordSupportRequest,
   TenantScopeError: mocks.TenantScopeError,
   resolvePrimaryAgenda: async (db: unknown, tenantId: string, select: unknown) => {
     const agenda = (await mocks.findAgenda(db, tenantId, select)) as { id: string; professionalId: number } | null;
@@ -35,7 +37,7 @@ vi.mock("@nutri-bot/db/domain", () => ({
     return { scope: { tenantId, agendaId: agenda.id }, professionalId: agenda.professionalId, professional: {} };
   },
 }));
-// decideTenantAccess real, salvo en los casos de soporte (025d todavía no lo implementa en core).
+// decideTenantAccess real, salvo donde un caso fija la decisión con mocks.decide.
 vi.mock("@nutri-bot/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@nutri-bot/core")>();
   return {
@@ -50,6 +52,7 @@ import {
   TenantAccessError,
   getTenantAccess,
   getTenantContext,
+  requireMemberContext,
   requireOwnerContext,
   requirePageContext,
   requireTenantContext,
@@ -376,7 +379,7 @@ describe("getSubscriptionAccess y requireSubscription*", () => {
 
   it("operativa OWNER → isOwner true, zona de la profesional de la agenda principal", async () => {
     mocks.loadAccessFacts.mockResolvedValue(facts([{ tenantId: "legacy-tenant", role: "OWNER" }]));
-    expect(await getSubscriptionAccess()).toEqual({ onboarding: false, isOwner: true, tenantId: "legacy-tenant", userId: "user-a", timeZone: TZ });
+    expect(await getSubscriptionAccess()).toEqual({ onboarding: false, isOwner: true, tenantId: "legacy-tenant", userId: "user-a", timeZone: TZ, supportMode: null });
     expect(fakePrisma.professional.findUnique).toHaveBeenCalledWith({
       where: { id_tenantId: { id: 1, tenantId: "legacy-tenant" } },
       select: { timezone: true },
@@ -394,5 +397,111 @@ describe("getSubscriptionAccess y requireSubscription*", () => {
     mocks.auth.mockResolvedValue(null);
     expect(await getSubscriptionAccess()).toBeNull();
     expect(await codeOf(() => requireSubscriptionReadContext())).toBe("no_context");
+  });
+});
+
+describe("025d: soporte de plataforma en el handler (auditoría de rechazos y requireMemberContext)", () => {
+  const expiresAt = new Date("2030-01-01T00:00:00.000Z");
+  const supportFacts = (mode: "READ_ONLY" | "READ_WRITE", tenantId = "legacy-tenant") => ({
+    linked: true, memberships: [], platformOperator: true,
+    activeSupportGrants: [{ id: "grant-1", tenantId, mode, expiresAt }],
+  });
+  const denialRow = (outcome: string) => ({
+    actorUserId: "operator", tenantId: "legacy-tenant", grantId: "grant-1",
+    kind: "ACTION", method: "POST", path: null, outcome,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.decide = null;
+    mocks.auth.mockResolvedValue({ ...session, userId: "operator" });
+    mocks.loadOnboardedClinic.mockResolvedValue(null);
+    mocks.getTenantSubscriptionGate.mockResolvedValue("pending");
+    mocks.findAgenda.mockResolvedValue(legacyAgenda);
+    mocks.recordSupportRequest.mockResolvedValue(true);
+  });
+
+  it('requireTenantContext("write") con soporte READ_ONLY → read_only + fila DENIED_READ_ONLY', async () => {
+    mocks.loadAccessFacts.mockResolvedValue(supportFacts("READ_ONLY"));
+    expect(await codeOf(() => requireTenantContext("write"))).toBe("read_only");
+    expect(mocks.recordSupportRequest).toHaveBeenCalledOnce();
+    expect(mocks.recordSupportRequest).toHaveBeenCalledWith(denialRow("DENIED_READ_ONLY"));
+  });
+
+  it("requireTenantContext() (default write) con READ_ONLY → read_only aunque la auditoría falle", async () => {
+    mocks.loadAccessFacts.mockResolvedValue(supportFacts("READ_ONLY"));
+    mocks.recordSupportRequest.mockResolvedValue(false);
+    expect(await codeOf(() => requireTenantContext())).toBe("read_only");
+  });
+
+  it('requireTenantContext("read") con READ_ONLY → contexto de soporte, sin fila nueva', async () => {
+    mocks.loadAccessFacts.mockResolvedValue(supportFacts("READ_ONLY"));
+    const ctx = await requireTenantContext("read");
+    expect(ctx.access).toEqual({ kind: "support", tenantId: "legacy-tenant", grantId: "grant-1", mode: "READ_ONLY", expiresAt });
+    expect(mocks.recordSupportRequest).not.toHaveBeenCalled();
+  });
+
+  it('requireTenantContext("write") con READ_WRITE → ok', async () => {
+    mocks.loadAccessFacts.mockResolvedValue(supportFacts("READ_WRITE"));
+    expect((await requireTenantContext("write")).tenantId).toBe("legacy-tenant");
+    expect(mocks.recordSupportRequest).not.toHaveBeenCalled();
+  });
+
+  it("requireOwnerContext con soporte READ_WRITE → owner_only + fila DENIED_BLOCKED (invariante 1)", async () => {
+    mocks.loadAccessFacts.mockResolvedValue(supportFacts("READ_WRITE"));
+    expect(await codeOf(() => requireOwnerContext())).toBe("owner_only");
+    expect(mocks.recordSupportRequest).toHaveBeenCalledOnce();
+    expect(mocks.recordSupportRequest).toHaveBeenCalledWith(denialRow("DENIED_BLOCKED"));
+  });
+
+  it.each(["READ_ONLY", "READ_WRITE"] as const)("requireMemberContext con soporte %s → blocked_in_support + DENIED_BLOCKED", async (mode) => {
+    mocks.loadAccessFacts.mockResolvedValue(supportFacts(mode));
+    expect(await codeOf(() => requireMemberContext("write"))).toBe("blocked_in_support");
+    expect(await codeOf(() => requireMemberContext("read"))).toBe("blocked_in_support");
+    expect(mocks.recordSupportRequest).toHaveBeenCalledWith(denialRow("DENIED_BLOCKED"));
+  });
+
+  it.each(["OWNER", "STAFF"] as const)("requireMemberContext con %s → ok, sin auditoría", async (role) => {
+    mocks.auth.mockResolvedValue(session);
+    mocks.loadAccessFacts.mockResolvedValue(facts([{ tenantId: "legacy-tenant", role }]));
+    expect((await requireMemberContext()).access).toEqual({ kind: "member", tenantId: "legacy-tenant", role });
+    expect(mocks.recordSupportRequest).not.toHaveBeenCalled();
+  });
+
+  it("requireMemberContext sin contexto → no_context", async () => {
+    mocks.loadAccessFacts.mockResolvedValue(facts([]));
+    expect(await codeOf(() => requireMemberContext())).toBe("no_context");
+  });
+
+  it.each([
+    ["vencido o revocado (loadAccessFacts ya no lo trae)", { linked: true, memberships: [], platformOperator: true, activeSupportGrants: [] }, "support_no_grant"],
+    ["de operador revocado", { linked: true, memberships: [], platformOperator: false, activeSupportGrants: [] }, "no_membership"],
+  ] as const)("grant %s → sin contexto (%s)", async (_n, f, reason) => {
+    mocks.loadAccessFacts.mockResolvedValue(f);
+    expect(await getTenantContext()).toBeNull();
+    expect(await getTenantAccess()).toMatchObject({ ok: false, reason });
+    expect(await codeOf(() => requireTenantContext("read"))).toBe("no_context");
+  });
+
+  it("el tenant sale del grant: headers, cookies o ?tenant= del request no lo cambian (invariante 2)", async () => {
+    mocks.loadAccessFacts.mockResolvedValue(supportFacts("READ_ONLY", "tenant-b"));
+    mocks.findAgenda.mockResolvedValue({ id: "agenda-b", professionalId: 2 });
+    mocks.loadOnboardedClinic.mockResolvedValue({ name: "B", timeZone: "America/Montevideo", setupComplete: true });
+    mocks.getTenantSubscriptionGate.mockResolvedValue("verified");
+    mocks.headers.mockResolvedValue(new Headers({ "x-tenant-id": "legacy-tenant", referer: "/?tenant=legacy-tenant" }));
+    mocks.cookies.mockResolvedValue({ get: () => ({ value: "legacy-tenant" }) });
+    const ctx = await getTenantContext();
+    expect(ctx).toMatchObject({ tenantId: "tenant-b", agendaId: "agenda-b", access: { kind: "support", tenantId: "tenant-b" } });
+    expect(mocks.findAgenda).toHaveBeenCalledWith(fakePrisma, "tenant-b", expect.anything());
+    expect(mocks.headers).not.toHaveBeenCalled();
+    expect(mocks.cookies).not.toHaveBeenCalled();
+    expect(mocks.loadAccessFacts).toHaveBeenCalledWith("operator", expect.any(Date));
+  });
+
+  it("soporte en un consultorio nuevo con suscripción pendiente → sin contexto (nunca onboarding)", async () => {
+    mocks.loadAccessFacts.mockResolvedValue(supportFacts("READ_WRITE", "clinic-new"));
+    mocks.loadOnboardedClinic.mockResolvedValue({ name: "Nuevo", timeZone: "America/Montevideo", setupComplete: true });
+    mocks.getTenantSubscriptionGate.mockResolvedValue("pending");
+    expect(await getTenantAccess()).toMatchObject({ ok: false, reason: "tenant_not_enabled" });
   });
 });

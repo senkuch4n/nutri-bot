@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { PROFESSIONAL_TEXT, signatureImageSizeError, validateSignatureImage } from "@nutri-bot/core";
+import { PROFESSIONAL_TEXT, SUPPORT_TEXT, signatureImageSizeError, validateSignatureImage } from "@nutri-bot/core";
 import { removeProfessionalSignature, updateProfessionalSignature } from "@nutri-bot/db/domain";
 import { errorCode } from "@/lib/error-code";
-import { requireTenantContext } from "@/lib/tenant-context";
+import { requireMemberContext, type TenantContext } from "@/lib/tenant-context";
 import type { SettingsState } from "./actions";
 
 // HU-016: subir y quitar la imagen de la firma. Archivo aparte de actions.ts para testearlo aislado.
@@ -12,11 +12,24 @@ import type { SettingsState } from "./actions";
 // Prisma puede imprimir los argumentos del update (o sea, los bytes de la imagen).
 
 // HU-025: la firma es de la profesional del consultorio del contexto. Sin contexto (sesión vencida o
-// membresía revocada) → el mismo aviso de sesión vencida. 025d la veda en modo soporte (C2).
+// membresía revocada) → el mismo aviso de sesión vencida. 025d la veda en modo soporte (C2, Δ6):
+// requireMemberContext rechaza (y audita) cualquier contexto de soporte, aunque sea READ_WRITE.
+
+type SignatureContext = { ok: true; ctx: TenantContext } | { ok: false; state: SettingsState };
+
+async function signatureContext(): Promise<SignatureContext> {
+  try {
+    return { ok: true, ctx: await requireMemberContext("write") };
+  } catch (err) {
+    const blocked = (err as { code?: unknown } | null)?.code === "blocked_in_support";
+    return { ok: false, state: { ok: false, error: blocked ? SUPPORT_TEXT.blockedDenied : PROFESSIONAL_TEXT.sessionExpired } };
+  }
+}
 
 export async function uploadSignatureAction(_prev: SettingsState, formData: FormData): Promise<SettingsState> {
-  const ctx = await requireTenantContext("write").catch(() => null);
-  if (!ctx) return { ok: false, error: PROFESSIONAL_TEXT.sessionExpired };
+  const access = await signatureContext();
+  if (!access.ok) return access.state;
+  const { ctx } = access;
 
   const file = formData.get("signature");
   if (!(file instanceof File)) return { ok: false, error: PROFESSIONAL_TEXT.signatureEmpty };
@@ -43,8 +56,9 @@ export async function uploadSignatureAction(_prev: SettingsState, formData: Form
 // `_prev` lo exige useActionState; esta action no lo usa.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export async function removeSignatureAction(_prev: SettingsState): Promise<SettingsState> {
-  const ctx = await requireTenantContext("write").catch(() => null);
-  if (!ctx) return { ok: false, error: PROFESSIONAL_TEXT.sessionExpired };
+  const access = await signatureContext();
+  if (!access.ok) return access.state;
+  const { ctx } = access;
   try {
     await removeProfessionalSignature(ctx);
   } catch (err) {

@@ -38,6 +38,7 @@
     "test:ai-tenants": "bash scripts/test-bot-ai-per-tenant.sh",
     "test:subscriptions": "bash scripts/test-tenant-subscriptions.sh",
     "test:design-tenants": "bash scripts/test-document-designs-per-tenant.sh",
+    "test:support-access": "bash scripts/test-support-access.sh",
     "subscription-plans": "dotenv -e ../../.env -- tsx scripts/subscription-plans.ts",
     "gcal:transfer": "dotenv -e ../../.env -- tsx scripts/google-calendar-transfer.ts",
     "mp:subs-sandbox": "dotenv -e ../../.env.mp-sandbox.local -- tsx scripts/mp-subscriptions-sandbox.ts",
