@@ -4,6 +4,7 @@ import { listTemplates } from "@nutri-bot/db/domain";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { NewTemplateDialog } from "./new-template-dialog";
 import { TemplatesTable } from "./templates-table";
+import { PlantillasTabs } from "./plantillas-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export default async function PlantillasPage() {
         description="Planes reutilizables que podés aplicar a cualquier paciente en un click."
         action={<NewTemplateDialog />}
       />
+      <PlantillasTabs active="planes" />
 
       {templates.length === 0 ? (
         <Card>

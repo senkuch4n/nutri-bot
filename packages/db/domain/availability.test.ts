@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     service: { findUnique: vi.fn() },
     availabilityRule: { findMany: vi.fn() },
     availabilityException: { findMany: vi.fn() },
+    agendaAbsence: { findMany: vi.fn() },
     appointment: { findMany: vi.fn(), findUnique: vi.fn() },
   },
 }));
@@ -37,6 +38,7 @@ beforeEach(() => {
     { weekday: 4, startTime: "09:00", endTime: "14:00", active: true },
   ]);
   mocks.prisma.availabilityException.findMany.mockResolvedValue([]);
+  mocks.prisma.agendaAbsence.findMany.mockResolvedValue([]);
   // Otro turno 12:00–13:00 (el propio lo excluye la consulta).
   mocks.prisma.appointment.findMany.mockResolvedValue([{ startsAt: local("12:00"), endsAt: local("13:00") }]);
   mocks.prisma.appointment.findUnique.mockResolvedValue(OWN);
@@ -60,6 +62,33 @@ describe("getAvailableSlotsForService", () => {
       startsAt: { lt: DAY_END },
       endsAt: { gt: DAY_START },
     });
+  });
+
+  it("blocks both endpoints and custom hours using local civil dates, then restores regular hours", async () => {
+    const dbDate = (day: number) => new Date(`2027-01-${String(day).padStart(2, "0")}T00:00:00Z`);
+    const at = (day: number) => new Date(dbDate(day).getTime() + 27 * 3_600_000 - 3_600_000);
+    // 23:00 local is already the next UTC date.
+    mocks.prisma.availabilityRule.findMany.mockResolvedValue(
+      Array.from({ length: 7 }, (_, weekday) => ({ weekday, startTime: "23:00", endTime: "24:00" })),
+    );
+    mocks.prisma.availabilityException.findMany.mockResolvedValue([
+      { date: dbDate(20), type: "CUSTOM_HOURS", startTime: "23:00", endTime: "24:00" },
+      { date: dbDate(22), type: "BLOCKED" },
+    ]);
+    mocks.prisma.appointment.findMany.mockResolvedValue([]);
+    const full = { startsOn: dbDate(1), endsOn: dbDate(20) };
+    const overlapping = { startsOn: dbDate(20), endsOn: dbDate(20) };
+    mocks.prisma.agendaAbsence.findMany.mockResolvedValue([full, overlapping]);
+    const query = { serviceId: "s1", from: at(1), to: at(22), now: NOW };
+    await expect(getAvailableSlotsForService(T, query)).resolves.toEqual([at(21)]);
+    expect(mocks.prisma.agendaAbsence.findMany).toHaveBeenCalledWith({
+      where: { tenantId: T.tenantId, agendaId: "legacy-agenda", startsOn: { lte: dbDate(22) }, endsOn: { gte: dbDate(1) } },
+      select: { startsOn: true, endsOn: true },
+    });
+    mocks.prisma.agendaAbsence.findMany.mockResolvedValue([overlapping]);
+    await expect(getAvailableSlotsForService(T, { ...query, from: at(19) })).resolves.toEqual([at(19), at(21)]);
+    mocks.prisma.agendaAbsence.findMany.mockResolvedValue([]);
+    await expect(getAvailableSlotsForService(T, { ...query, from: at(19) })).resolves.toEqual([at(19), at(20), at(21)]);
   });
 
   it("con excludeAppointmentId deja afuera ese turno de los ocupados", async () => {

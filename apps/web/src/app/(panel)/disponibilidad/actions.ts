@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { AVAILABILITY_TEXT, exceptionFields, findOverlap } from "@nutri-bot/core";
+import { AVAILABILITY_TEXT, exceptionFields, findOverlap, isValidDayKey } from "@nutri-bot/core";
 import { prisma } from "@nutri-bot/db";
+import { removeAgendaAbsence, saveAgendaAbsence } from "@nutri-bot/db/domain/absences";
 import { requireTenantContext } from "@/lib/tenant-context";
 
 // HU-017b-2 (SDD 4.3 de 017b-2). Solo se leen, validan y tocan las reglas ACTIVAS (Q16): las inactivas
@@ -181,6 +182,52 @@ export async function addExceptionAction(_prev: FormState, fd: FormData): Promis
   }
   revalidatePath("/disponibilidad");
   return { ok: true };
+}
+
+const ABSENCE_GONE = "Esa ausencia ya no está. Recargá la página.";
+type AbsenceError = { kind: "error"; error: string };
+export type AbsenceActionState =
+  | AbsenceError
+  | { kind: "saved" | "removed" }
+  | Extract<Awaited<ReturnType<typeof saveAgendaAbsence>>, { kind: "confirmation_required" }>;
+
+export async function saveAbsenceAction(fd: FormData): Promise<AbsenceActionState> {
+  const startsOn = fd.get("startsOn");
+  const endsOn = fd.get("endsOn");
+  if (typeof startsOn !== "string" || typeof endsOn !== "string" ||
+      !isValidDayKey(startsOn) || !isValidDayKey(endsOn) || startsOn > endsOn) {
+    return { kind: "error", error: "Elegí un rango de fechas válido." };
+  }
+  const id = fd.get("id");
+  if (id !== null && (typeof id !== "string" || !id.trim())) {
+    return { kind: "error", error: ABSENCE_GONE };
+  }
+
+  try {
+    const { tenantId } = await requireTenantContext("write");
+    const acknowledged = fd.getAll("acknowledged").filter((key): key is string => typeof key === "string");
+    // El dominio vuelve a leer el impacto bajo el lock, incluso al confirmar.
+    const result = await saveAgendaAbsence({ tenantId }, {
+      ...(id === null ? {} : { id }), startsOn, endsOn, acknowledged,
+    });
+    if (result.kind === "confirmation_required") return result;
+  } catch (error) {
+    return { kind: "error", error: isNotFound(error) ? ABSENCE_GONE : SAVE_ERROR };
+  }
+  revalidatePath("/disponibilidad");
+  return { kind: "saved" };
+}
+
+export async function removeAbsenceAction(id: string): Promise<AbsenceActionState> {
+  if (typeof id !== "string" || !id.trim()) return { kind: "error", error: ABSENCE_GONE };
+  try {
+    const { tenantId } = await requireTenantContext("write");
+    await removeAgendaAbsence({ tenantId }, id);
+  } catch (error) {
+    return { kind: "error", error: isNotFound(error) ? ABSENCE_GONE : DELETE_ERROR };
+  }
+  revalidatePath("/disponibilidad");
+  return { kind: "removed" };
 }
 
 /** Commit del borrado diferido. Ya borrada → { ok: true }. */

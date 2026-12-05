@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { MorphDialogTitle } from "@/components/primitives/morph-dialog";
 import { prisma } from "@nutri-bot/db";
 import {
-  getPlan, getPlanConsultationId, getPlanTarget, getTenantProfessional, listFoods, listMeasuresForPicker,
+  getPlan, getPlanConsultationId, getPlanPdfDesignInfo, getPlanTarget, getTenantProfessional, listFoods, listMeasuresForPicker,
 } from "@nutri-bot/db/domain";
 import { computeAgeYears, computePlanMicronutrients, formatInTimeZone } from "@nutri-bot/core";
 import { requirePageContext } from "@/lib/tenant-context";
@@ -18,6 +18,7 @@ import { PlanMicronutrientsSection } from "@/components/plan-micronutrients";
 import { PlanSectionsEditor } from "@/components/plan-sections/plan-sections-editor";
 import { PlanMetaForm } from "./plan-meta-form";
 import { PlanPdfActions } from "./plan-pdf-actions";
+import { planPdfDesignView } from "./plan-pdf-design-view";
 import { DeletePlanButton } from "./delete-plan-button";
 import { AiPlanForm } from "./ai-plan-form";
 import {
@@ -52,12 +53,13 @@ export async function PlanDetail({
 }) {
   // HU-025: plan del consultorio de la sesión; uno de otro consultorio → notFound(), como inexistente.
   const ctx = await requirePageContext();
-  const [plan, foods, pro, planTarget, measures] = await Promise.all([
+  const [plan, foods, pro, planTarget, measures, pdfDesignInfo] = await Promise.all([
     getPlan(ctx, planId),
     listFoods(ctx, { activeOnly: true, source: "SARA2" }),
     getTenantProfessional(ctx.tenantId),
     getPlanTarget(ctx, planId),
     listMeasuresForPicker(ctx),
+    getPlanPdfDesignInfo(ctx, planId), // HU-032a
   ]);
   if (!plan || plan.patientId !== id) notFound();
 
@@ -175,6 +177,7 @@ export async function PlanDetail({
               hasPdf={Boolean(plan.pdfGeneratedAt)}
               pdfGeneratedAtLabel={plan.pdfGeneratedAt ? formatDateTime(plan.pdfGeneratedAt, pro.timezone) : null}
               patientPhone={patient.phone}
+              design={planPdfDesignView(Boolean(plan.pdfGeneratedAt), pdfDesignInfo)}
             />
           </section>
         </div>

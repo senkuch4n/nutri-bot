@@ -5,17 +5,20 @@ const db = vi.hoisted(() => ({
   availabilityRule: { findMany: vi.fn() },
   availabilityException: { findMany: vi.fn() },
 }));
-const { requirePageContext, getTenantProfessional } = vi.hoisted(() => ({
+const { requirePageContext, getTenantProfessional, listAgendaAbsences } = vi.hoisted(() => ({
   requirePageContext: vi.fn(),
   getTenantProfessional: vi.fn(),
+  listAgendaAbsences: vi.fn(),
 }));
 vi.mock("@nutri-bot/db", () => ({ prisma: db }));
 vi.mock("@/lib/tenant-context", () => ({ requirePageContext }));
 vi.mock("@nutri-bot/db/domain", () => ({ getTenantProfessional }));
+vi.mock("@nutri-bot/db/domain/absences", () => ({ listAgendaAbsences }));
 vi.mock("./view", () => ({ DisponibilidadView: () => null }));
 
 beforeEach(() => {
   vi.resetAllMocks();
+  listAgendaAbsences.mockResolvedValue([]);
 });
 
 it("reads only the session agenda's rules and exceptions and preserves their view shape", async () => {
@@ -42,7 +45,11 @@ it("HU-025: otro consultorio en el contexto → solo su agenda", async () => {
   getTenantProfessional.mockResolvedValue({ timezone: "UTC" });
   db.availabilityRule.findMany.mockResolvedValue([]);
   db.availabilityException.findMany.mockResolvedValue([]);
-  await DisponibilidadPage();
+  const absences = [{ id: "a", startsOn: "2030-01-01", endsOn: "2030-01-20" }];
+  listAgendaAbsences.mockResolvedValue(absences);
+  const page = await DisponibilidadPage();
+  expect(page.props).toMatchObject({ absences, timezone: "UTC" });
+  expect(listAgendaAbsences.mock.calls).toEqual([[{ tenantId: "tenant-b" }]]);
   expect(getTenantProfessional).toHaveBeenCalledWith("tenant-b");
   expect(db.availabilityRule.findMany.mock.calls[0]![0].where).toEqual({ agendaId: "agenda-b", agenda: { tenantId: "tenant-b" }, active: true });
 });
@@ -52,4 +59,5 @@ it("does not issue schedule reads without a tenant context (redirect a /inicio)"
   await expect(DisponibilidadPage()).rejects.toThrow("NEXT_REDIRECT");
   expect(db.availabilityRule.findMany).not.toHaveBeenCalled();
   expect(db.availabilityException.findMany).not.toHaveBeenCalled();
+  expect(listAgendaAbsences).not.toHaveBeenCalled();
 });

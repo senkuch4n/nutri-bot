@@ -9,6 +9,7 @@ import { useDeferredDelete, usePendingDeletions } from "@/lib/deferred-delete";
 import { WeeklySchedule, type Rule } from "./schedule";
 import { RangeSheet, suggestedRange, type RangeTarget } from "./range-sheet";
 import { ExceptionsSection } from "./exceptions";
+import { AbsencesSection, type AbsenceData } from "./absences";
 import { ExceptionSheet } from "./exception-sheet";
 import { deleteExceptionAction, deleteRuleAction } from "./actions";
 
@@ -35,10 +36,14 @@ export function exceptionDeletionKey(id: string): string {
 export function DisponibilidadView({
   rules,
   exceptions,
+  absences,
+  timezone,
   todayKey,
 }: {
   rules: Rule[];
   exceptions: ExceptionData[];
+  absences: AbsenceData[];
+  timezone: string;
   todayKey: string;
 }) {
   const [rangeTarget, setRangeTarget] = useState<RangeTarget | null>(null);
@@ -134,7 +139,8 @@ export function DisponibilidadView({
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] xl:items-start">
         <WeeklySchedule rules={visibleRules} onAdd={openAdd} onEdit={openEdit} />
 
-        <div className="xl:sticky xl:top-6">
+        <div className="space-y-4">
+          <AbsencesSection absences={absences} timezone={timezone} todayKey={todayKey} />
           <ExceptionsSection
             exceptions={visibleExceptions}
             todayKey={todayKey}

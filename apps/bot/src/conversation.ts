@@ -19,6 +19,7 @@ import {
   respondToAppointmentAttendance,
   runBotAiTool,
 } from "@nutri-bot/db/domain";
+import { getActiveAgendaAbsence } from "@nutri-bot/db/domain/absences";
 import {
   findConversationState,
   findLegacyConversationState,
@@ -51,6 +52,7 @@ import {
   normalize,
   parseBookingReason,
   trimHistory,
+  shiftDayKey,
   type AfterHoursConfig,
   type AiTurn,
   type BotAiLimits,
@@ -141,6 +143,8 @@ type Ctx = {
   alerted?: boolean;
   /** HU-011: ya se mandó la confirmación en esta sesión. */
   confirmed?: boolean;
+  /** Return date already given for a deferred inquiry in this session. */
+  deferredUntil?: string;
   /** HU-012: vueltas de esta sesión del modo pregunta (trimHistory). */
   aiHistory?: AiTurn[];
   /** HU-012 (D4 c): última pregunta "derivable" con 0 y su fila de BotAiQuestion. */
@@ -155,6 +159,12 @@ async function loadState(scope: TenantRef | undefined, jid: string): Promise<{ s
     ? await loadOrInitializeConversationState(scope, jid, STEP.DORMANT)
     : await loadOrInitializeLegacyConversationState(jid, STEP.DORMANT);
   return { step: row.step, ctx: (row.context ?? {}) as Ctx, updatedAt: row.updatedAt };
+}
+
+async function openingMenu(tenant: TenantRef, now: Date, menu: string, normalGreeting: string) {
+  const absence = await getActiveAgendaAbsence(tenant, now);
+  if (!absence) return normalGreeting;
+  return `${messages.absenceGreeting(absence.endsOn, shiftDayKey(absence.endsOn, 1))}\n\n${menu}`;
 }
 
 async function save(scope: TenantRef | undefined, jid: string, step: string, ctx: Ctx = {}): Promise<void> {
@@ -235,8 +245,9 @@ export async function handleIncoming(
       await save(scope, jid, STEP.ASK_NAME);
       await send(messages.ASK_NAME);
     } else {
+      const greeting = await openingMenu(tenant, now, menuText, messages.welcomeBack(patient.name, menuText));
       await save(scope, jid, STEP.MENU);
-      await send(messages.welcomeBack(patient.name, menuText));
+      await send(greeting);
     }
     return;
   }
@@ -305,9 +316,10 @@ export async function handleIncoming(
       await send(messages.ASK_NAME);
       return;
     }
+    const greeting = await openingMenu(tenant, now, menuText, messages.greetByName(name, menuText));
     await prisma.patient.update({ where: { id: patient.id, ...(scope && { tenantId: scope.tenantId }) }, data: { name } });
     await save(scope, jid, STEP.MENU);
-    await send(messages.greetByName(name, menuText));
+    await send(greeting);
     return;
   }
 
@@ -418,6 +430,12 @@ async function handleMenu(
   }
 
   if (choice === "0") {
+    const absence = await getActiveAgendaAbsence(scope ?? await getConversationTenant(), now);
+    if (absence) {
+      await send(messages.deferredInquiry(shiftDayKey(absence.endsOn, 1), false));
+      await save(scope, jid, STEP.AWAIT_INQUIRY, { alerted: false, confirmed: false });
+      return;
+    }
     const config = afterHoursConfigFor(pro, opts);
     if (isWithinAfterHours(now, config, pro.timezone)) {
       // HU-011: fuera de horario no se alerta en el momento; se pide la consulta.
@@ -805,25 +823,32 @@ async function handleInquiryText(
 
   const config = afterHoursConfigFor(pro, opts);
   const afterHours = isWithinAfterHours(now, config, pro.timezone); // según la hora de ESTE mensaje
-  const { inquiry } = await recordInquiryMessage((scope ?? await getConversationTenant()), {
+  const tenant = scope ?? await getConversationTenant();
+  const absence = await getActiveAgendaAbsence(tenant, now);
+  const { inquiry } = await recordInquiryMessage(tenant, {
     patientId: patient.id,
     text,
     at: now,
     afterHours,
+    deferred: Boolean(absence),
     inquiryId: ctx.inquiryId,
   });
+  const priorDeferral = inquiry.id === ctx.inquiryId ? ctx.deferredUntil : undefined;
+  const deferredUntil = absence ? shiftDayKey(absence.endsOn, 1) : priorDeferral;
 
   let alerted = ctx.alerted ?? false;
   // Cruce de franja (empezó de noche, escribe de día): alerta inmediata, salvo que la consulta
   // ya sea nocturna (entonces va en el resumen y no se notifica dos veces).
-  if (!afterHours && !alerted && !inquiry.receivedAfterHours) {
+  if (!deferredUntil && !afterHours && !alerted && !inquiry.receivedAfterHours) {
     const target = await handoffAlertTarget(scope, opts);
     if (target) {
       await enqueueHandoffAlert(patient, target);
       alerted = true;
     }
   }
-  if (!ctx.confirmed) {
+  if (absence && deferredUntil !== priorDeferral) {
+    await send(messages.deferredInquiry(shiftDayKey(absence.endsOn, 1), true));
+  } else if (!ctx.confirmed && !deferredUntil) {
     await send(
       afterHours
         ? messages.inquirySavedAfterHours({ attendFrom: formatClock(config.end) })
@@ -831,7 +856,7 @@ async function handleInquiryText(
     );
   }
   // El save renueva updatedAt: la sesión de 20 minutos sigue abierta.
-  await save(scope, jid, STEP.AWAIT_INQUIRY, { inquiryId: inquiry.id, alerted, confirmed: true });
+  await save(scope, jid, STEP.AWAIT_INQUIRY, { inquiryId: inquiry.id, alerted, confirmed: true, ...(deferredUntil && { deferredUntil }) });
 }
 
 /** Mensaje entrante sin texto (audio, foto sin epígrafe, sticker, documento…). D8. */
@@ -882,8 +907,12 @@ async function handoffFromQuestion(
 ): Promise<void> {
   const config = afterHoursConfigFor(pro, opts);
   const afterHours = isWithinAfterHours(now, config, pro.timezone);
-  const { inquiry } = await recordInquiryMessage((scope ?? await getConversationTenant()), {
+  const tenant = scope ?? await getConversationTenant();
+  const absence = await getActiveAgendaAbsence(tenant, now);
+  const deferredUntil = absence ? shiftDayKey(absence.endsOn, 1) : undefined;
+  const { inquiry } = await recordInquiryMessage(tenant, {
     patientId: patient.id,
+    deferred: Boolean(absence),
     // Sección 15 (P6): con prefijo, para que ella sepa que la IA ya respondió algo.
     text: inquiryBodyFromAiQuestion(ctx.lastQuestion ?? ""),
     at: now,
@@ -900,7 +929,7 @@ async function handoffFromQuestion(
   }
   let alerted = false;
   // De día: alerta inmediata (HU-011). De noche: va en el resumen de la mañana.
-  if (!afterHours && !inquiry.receivedAfterHours) {
+  if (!deferredUntil && !afterHours && !inquiry.receivedAfterHours) {
     const target = await handoffAlertTarget(scope, opts);
     if (target) {
       await enqueueHandoffAlert(patient, target);
@@ -909,9 +938,10 @@ async function handoffFromQuestion(
   }
   // P6: solo la confirmación de la HU-011 (la consulta ya está cargada).
   await send(
-    afterHours ? messages.inquirySavedAfterHours({ attendFrom: formatClock(config.end) }) : messages.INQUIRY_SAVED_DAY,
+    deferredUntil ? messages.deferredInquiry(deferredUntil, true)
+      : afterHours ? messages.inquirySavedAfterHours({ attendFrom: formatClock(config.end) }) : messages.INQUIRY_SAVED_DAY,
   );
-  await save(scope, jid, STEP.AWAIT_INQUIRY, { inquiryId: inquiry.id, alerted, confirmed: true });
+  await save(scope, jid, STEP.AWAIT_INQUIRY, { inquiryId: inquiry.id, alerted, confirmed: true, ...(deferredUntil && { deferredUntil }) });
 }
 
 /** Texto libre en el modo pregunta: va a la IA (con límites, registro y limpieza de formato). */

@@ -13,10 +13,8 @@ import {
   deleteMeal,
   addMealItem,
   deleteMealItem,
-  savePlanPdf,
   enqueuePlanPdfMessage,
   nextItemOrder,
-  getTenantProfessional,
   type TenantRef,
 } from "@nutri-bot/db/domain";
 import { MEASURE_TEXT, isWeekday } from "@nutri-bot/core";
@@ -24,7 +22,7 @@ import { readMeasureFields, resolveFormMeasure } from "@/lib/measure-form";
 import type { AddMealItemResult } from "@/components/food-measures/types";
 import { requireTenantContext } from "@/lib/tenant-context";
 import { toMealView } from "@/lib/meal-view";
-import { renderPlanPdf } from "@/lib/plan-pdf";
+import { generatePlanPdf, type PlanPdfGenerationResult } from "@/lib/plan-pdf-generation";
 
 export type PlanState = { ok: boolean; error?: string };
 
@@ -150,61 +148,43 @@ export async function deletePlanMealItemAction(formData: FormData): Promise<void
   await revalidatePlanPaths(ctx, planId);
 }
 
-async function buildAndSavePdf(t: TenantRef, planId: string) {
-  const plan = await getPlan(t, planId);
-  if (!plan) throw new Error("Plan no encontrado");
-  const [patient, pro] = await Promise.all([
-    prisma.patient.findUniqueOrThrow({ where: { id_tenantId: { id: plan.patientId, tenantId: t.tenantId } } }),
-    getTenantProfessional(t.tenantId),
-  ]);
-  // HU-025b-1: el logo es el de la profesional del consultorio (antes Professional(1)).
-  const logoRow = await prisma.professional.findUnique({
-    where: { id_tenantId: { id: pro.id, tenantId: t.tenantId } },
-    select: { logoData: true, logoMimeType: true },
-  });
-
-  const buffer = await renderPlanPdf({
-    planTitle: plan.title,
-    planNotes: plan.notes,
-    patientName: patient.name ?? patient.phone,
-    professionalName: pro.name,
-    logo: logoRow?.logoData && logoRow.logoMimeType ? { data: logoRow.logoData, mimeType: logoRow.logoMimeType } : null,
-    meals: toMealView(plan.meals),
-    generatedAtLabel: new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" }).format(new Date()),
-    accentColor: pro.pdfAccentColor,
-    footerText: pro.pdfFooterText,
-    // HU-020 (D9): textos del plan.
-    sections: plan.sections.map(({ title, body }) => ({ title, body })),
-  });
-
-  const fileName = `plan-${plan.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}.pdf`;
-  await savePlanPdf(t, planId, { data: buffer, fileName });
-  return { patient, fileName };
+// HU-032a (SDD 7.7): la generación (con el diseño predeterminado o legacy) vive en lib/plan-pdf-generation.ts.
+// `opts.useLegacy` = "Generar con Clásico" después de una falla del diseño (repite la misma acción, Q7).
+function legacyOpt(opts?: { useLegacy?: boolean }): { useLegacy: boolean } {
+  return { useLegacy: opts?.useLegacy === true };
 }
 
-export async function generatePlanPdfAction(planId: string): Promise<PlanState> {
+export async function generatePlanPdfAction(
+  planId: string,
+  opts?: { useLegacy?: boolean },
+): Promise<PlanPdfGenerationResult> {
   try {
     const ctx = await requireTenantContext("write");
-    await buildAndSavePdf(ctx, planId);
-    await revalidatePlanPaths(ctx, planId);
-    return { ok: true };
+    const { patient: _patient, ...res } = await generatePlanPdf(ctx, planId, legacyOpt(opts));
+    if (res.ok) await revalidatePlanPaths(ctx, planId);
+    return res;
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Error generando el PDF" };
+    return { ok: false, code: "error", error: err instanceof Error ? err.message : "Error generando el PDF" };
   }
 }
 
-export async function sendPlanWhatsAppAction(planId: string): Promise<PlanState> {
+export async function sendPlanWhatsAppAction(
+  planId: string,
+  opts?: { useLegacy?: boolean },
+): Promise<PlanPdfGenerationResult> {
   try {
     const ctx = await requireTenantContext("write");
-    const { patient } = await buildAndSavePdf(ctx, planId);
+    const { patient, ...res } = await generatePlanPdf(ctx, planId, legacyOpt(opts));
+    // Solo se encola si el PDF se generó: si falla el diseño, no sale nada por WhatsApp.
+    if (!res.ok || !patient) return res.ok ? { ok: false, code: "error", error: "Error enviando el plan" } : res;
     await enqueuePlanPdfMessage(ctx, {
       planId,
       toJid: patient.whatsappJid,
       caption: "📄 Te comparto tu plan alimentario actualizado.",
     });
     await revalidatePlanPaths(ctx, planId);
-    return { ok: true };
+    return res;
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Error enviando el plan" };
+    return { ok: false, code: "error", error: err instanceof Error ? err.message : "Error enviando el plan" };
   }
 }

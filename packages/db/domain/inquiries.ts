@@ -6,6 +6,7 @@ import {
   type AfterHoursConfig,
 } from "@nutri-bot/core";
 import { prisma } from "../index";
+import { findActiveAgendaAbsence } from "./absences";
 import { resolveTenantDigestContext, type TenantRef } from "./tenantScope";
 
 /** Tope por mensaje: lo que exceda se recorta (sin aviso al paciente). */
@@ -14,12 +15,16 @@ export const INQUIRY_MESSAGE_MAX = 4000;
 /**
  * Agrega `text` al final de una consulta PENDING, de forma atómica (sin leer y reescribir el body).
  * El UPDATE crudo no dispara @updatedAt: por eso va explícito. Devuelve las filas afectadas.
+ * Prisma enlaza Date como timestamptz; guardar UTC en las columnas timestamp sin zona
+ * evita que PostgreSQL convierta los instantes a la hora local de la sesión.
  */
-async function appendToInquiry(tenantId: string, id: string, patientId: string, text: string, at: Date): Promise<number> {
+async function appendToInquiry(tenantId: string, id: string, patientId: string, text: string, at: Date, deferred: boolean): Promise<number> {
   return prisma.$executeRaw`
     UPDATE "PatientInquiry"
-    SET "body" = "body" || ${"\n" + text}, "lastMessageAt" = ${at}, "updatedAt" = ${new Date()}
+    SET "body" = "body" || ${"\n" + text},
+        "lastMessageAt" = (${at}::timestamptz AT TIME ZONE 'UTC'), "updatedAt" = (${new Date()}::timestamptz AT TIME ZONE 'UTC')
     WHERE "id" = ${id} AND "patientId" = ${patientId} AND "status" = 'PENDING'::"InquiryStatus"
+      AND (NOT ${deferred} OR NOT "receivedAfterHours" OR "digestedAt" IS NOT NULL)
       AND EXISTS (SELECT 1 FROM "Patient" WHERE "Patient"."id" = ${patientId} AND "Patient"."tenantId" = ${tenantId})`;
 }
 
@@ -29,8 +34,9 @@ async function appendAndLoad(
   patientId: string,
   text: string,
   at: Date,
+  deferred = false,
 ): Promise<PatientInquiry | null> {
-  const affected = await appendToInquiry(tenantId, id, patientId, text, at);
+  const affected = await appendToInquiry(tenantId, id, patientId, text, at, deferred);
   if (affected === 0) return null;
   return prisma.patientInquiry.findFirst({ where: { id, patient: { tenantId } } });
 }
@@ -53,10 +59,13 @@ export async function recordInquiryMessage(t: TenantRef, params: {
   at: Date;
   afterHours: boolean;
   inquiryId?: string | null;
+  deferred?: boolean;
 }): Promise<{ inquiry: PatientInquiry; created: boolean }> {
   const text = params.text.trim().slice(0, INQUIRY_MESSAGE_MAX);
   if (!text) throw new Error("recordInquiryMessage: el texto de la consulta está vacío");
-  const { patientId, at, afterHours } = params;
+  const { patientId, at, deferred = false } = params;
+  // An absence message must never join the after-hours digest, even after return.
+  const afterHours = params.afterHours && !deferred;
   const { tenantId } = t;
   // HU-025: el paciente tiene que ser del consultorio de la conversación.
   const owned = await prisma.patient.findFirst({ where: { id: patientId, tenantId }, select: { id: true } });
@@ -64,7 +73,7 @@ export async function recordInquiryMessage(t: TenantRef, params: {
 
   // 1. La consulta de esta sesión.
   if (params.inquiryId) {
-    const inquiry = await appendAndLoad(tenantId, params.inquiryId, patientId, text, at);
+    const inquiry = await appendAndLoad(tenantId, params.inquiryId, patientId, text, at, deferred);
     if (inquiry) return { inquiry, created: false };
   }
 
@@ -176,7 +185,8 @@ export async function enqueueAfterHoursDigest(
     alertJid?: string | null;
   } = {},
 ): Promise<{ digested: number; outboundId: string | null }> {
-  const { scope: { tenantId }, professional: pro } = await resolveTenantDigestContext(prisma, t.tenantId);
+  const context = await resolveTenantDigestContext(prisma, t.tenantId);
+  const { scope: { tenantId }, professional: pro } = context;
   const config = opts.config ?? afterHoursConfigFrom(pro);
   const now = opts.now ?? new Date();
 
@@ -185,6 +195,8 @@ export async function enqueueAfterHoursDigest(
   // Each inquiry belongs to its Patient via a required FK; no JID inference.
   const patient = { tenantId };
   return prisma.$transaction(async (tx) => {
+    // No delivery or mutation: pre-existing eligible inquiries retain their usual digest on return.
+    if (await findActiveAgendaAbsence(tx, context, now)) return { digested: 0, outboundId: null };
     const rows = await tx.patientInquiry.findMany({
       where: {
         status: "PENDING",

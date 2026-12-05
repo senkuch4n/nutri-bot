@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   nextItemOrder: vi.fn().mockResolvedValue(0), deleteMeal: vi.fn(),
   // HU-018b-2: la página del plan carga el objetivo (D7) y la consulta del aviso (D11).
   getPlanTarget: vi.fn().mockResolvedValue(null), getPlanConsultationId: vi.fn().mockResolvedValue(null),
+  getPlanPdfDesignInfo: vi.fn().mockResolvedValue(null), // HU-032a
   patient: vi.fn(), evolution: vi.fn(), clinical: vi.fn(),
   // HU-018d: las páginas cargan las medidas de los SARA 2 y las actions resuelven la medida elegida.
   listMeasuresForPicker: vi.fn().mockResolvedValue({}), resolveMeasureItem: vi.fn(),

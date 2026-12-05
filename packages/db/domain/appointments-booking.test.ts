@@ -8,13 +8,14 @@ const mocks = vi.hoisted(() => ({
     service: { findUnique: vi.fn() },
     patient: { findUnique: vi.fn(), updateMany: vi.fn() },
     availabilityRule: { findMany: vi.fn() }, availabilityException: { findMany: vi.fn() },
+    agendaAbsence: { findMany: vi.fn() },
     appointment: { findMany: vi.fn(), create: vi.fn() },
   },
 }));
 vi.mock("../index", () => ({ prisma: mocks.prisma, Prisma: {} }));
 vi.mock("./outbox", () => ({ enqueueMessage: mocks.enqueue }));
 import { createAppointment, SlotUnavailableError } from "./appointments";
-import { checkSlotAvailable } from "./availability";
+import { checkSlotAvailable, getAvailableSlotsForService } from "./availability";
 
 const T = { tenantId: "legacy-tenant" };
 
@@ -37,6 +38,7 @@ describe("booking with the existing availability domain", () => {
     mocks.prisma.patient.findUnique.mockImplementation(async ({ where }) => where.tenantId === patient.tenantId ? patient : null);
     mocks.prisma.availabilityRule.findMany.mockResolvedValue([{ weekday: 1, startTime: "09:00", endTime: "18:00", active: true }]);
     mocks.prisma.availabilityException.findMany.mockResolvedValue([]);
+    mocks.prisma.agendaAbsence.findMany.mockResolvedValue([]);
     mocks.prisma.appointment.findMany.mockImplementation(async () => appointments.filter((a) => ["CONFIRMED", "AWAITING_PAYMENT"].includes(a.status)));
     mocks.prisma.appointment.create.mockImplementation(async ({ data }) => {
       const appointment = { id: `appointment-${appointments.length}`, ...data };
@@ -65,6 +67,22 @@ describe("booking with the existing availability domain", () => {
       where: { id: "patient", tenantId: "legacy-tenant", archivedAt: { not: null } },
       data: { archivedAt: null },
     });
+  });
+
+  it("rejects a previously offered slot after an absence is saved, without booking side effects", async () => {
+    const query = { serviceId: params.serviceId, from: params.startsAt, to: params.startsAt };
+    await expect(getAvailableSlotsForService(T, query)).resolves.toEqual([params.startsAt]);
+    const day = new Date("2026-10-05T00:00:00Z");
+    mocks.prisma.agendaAbsence.findMany.mockResolvedValue([{ startsOn: day, endsOn: day }]);
+
+    await expect(createAppointment(T, params)).rejects.toBeInstanceOf(SlotUnavailableError);
+    expect(appointments).toEqual([]);
+    expect(mocks.prisma.appointment.create).not.toHaveBeenCalled();
+    expect(mocks.prisma.patient.updateMany).not.toHaveBeenCalled();
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(mocks.prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.prisma.agendaAbsence.findMany.mock.invocationCallOrder.at(-1)!,
+    );
   });
 
   it("fails closed without the original primary agenda before touching booking data", async () => {

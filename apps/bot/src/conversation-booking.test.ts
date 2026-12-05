@@ -19,6 +19,7 @@ vi.mock("@nutri-bot/db/domain", () => ({
   notifyMercadoPagoMissingForBooking: mocks.notifyMissing,
   MercadoPagoUnavailableError: mocks.MercadoPagoUnavailableError,
 }));
+vi.mock("@nutri-bot/db/domain/absences", () => ({ getActiveAgendaAbsence: async () => null }));
 vi.mock("./booking", () => ({ cancelableAppointments: mocks.cancelable }));
 vi.mock("./ai/ask", () => ({}));
 vi.mock("./ai/runtime", () => ({ getBotAiRuntime: () => null }));

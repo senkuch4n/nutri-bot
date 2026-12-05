@@ -19,6 +19,7 @@ vi.mock("@nutri-bot/db/domain", async () => ({
   getTenantProfessional: async () => ({ botPaused: false, botAiEnabled: false, timezone: "UTC" }),
   findOrCreatePatientByJid: mocks.createPatient,
 }));
+vi.mock("@nutri-bot/db/domain/absences", () => ({ getActiveAgendaAbsence: async () => null }));
 vi.mock("./booking", () => ({}));
 vi.mock("./ai/ask", () => ({}));
 vi.mock("./ai/runtime", () => ({ getBotAiRuntime: () => null }));
