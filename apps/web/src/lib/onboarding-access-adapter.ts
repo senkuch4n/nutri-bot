@@ -33,6 +33,17 @@ export function createOnboardingAccessAdapter(deps: OnboardingAccessDependencies
     if (!decision.ok) return { kind: "denied", reason: decision.reason };
 
     const { grant } = decision;
+    if (deps.existingEnabledTenantIds.includes(grant.tenantId)) {
+      return { kind: "operational", grant };
+    }
+    if (grant.kind === "support") {
+      // 025d (Δ3, Q2): soporte solo entra a un consultorio que ya opera (alta completa + suscripción que
+      // permite operar). Nunca recibe `setup` ni `onboarding`: no ve el alta ni la espera de suscripción.
+      const clinic = await deps.loadOnboardedClinic(grant.tenantId);
+      if (!clinic || !clinic.setupComplete) return { kind: "denied", reason: "tenant_not_enabled" };
+      const subscription = await resolveOnboardingSubscriptionAccess(grant.tenantId, deps.getTenantSubscriptionGate);
+      return subscription.canOperate ? { kind: "operational", grant } : { kind: "denied", reason: "tenant_not_enabled" };
+    }
     const preClinic = decidePreClinicOnboardingAccess(grant, deps.existingEnabledTenantIds);
     if (preClinic) return preClinic;
 

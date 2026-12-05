@@ -50,4 +50,39 @@ describe("GET informe/pdf", () => {
     expect((await call("p1", "c1")).status).toBe(401);
     expect(mocks.getConsultation).not.toHaveBeenCalled();
   });
+
+  // 025d (C2/Q5): un PDF guardado ya lleva la firma incrustada; no hay variante sin firma confiable.
+  describe("PDF firmado preexistente", () => {
+    const SIGNED_PDF = Buffer.from("%PDF-1.4 firma-incrustada");
+    beforeEach(() => {
+      mocks.getConsultation.mockResolvedValue({ id: "c1", patientId: "p1" });
+      mocks.getIsakStudy.mockResolvedValue({ id: "e1" });
+      mocks.getAnthropometricReportPdf.mockResolvedValue({ data: SIGNED_PDF, fileName: "informe.pdf" });
+    });
+
+    it.each(["READ_ONLY", "READ_WRITE"])("soporte %s → 403 sin bytes del PDF", async (mode) => {
+      mocks.getTenantContext.mockResolvedValue({ ...ctxA, access: { kind: "support", grantId: "g1", mode, expiresAt: new Date() } });
+      const res = await call("p1", "c1");
+      expect(res.status).toBe(403);
+      expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(res.headers.get("Content-Type")).not.toBe("application/pdf");
+      expect(await res.text()).not.toContain("%PDF");
+      expect(mocks.getAnthropometricReportPdf).not.toHaveBeenCalled();
+    });
+
+    it("miembro del consultorio → 200 con el archivo original", async () => {
+      mocks.getTenantContext.mockResolvedValue({ ...ctxA, access: { kind: "member", role: "STAFF" } });
+      const res = await call("p1", "c1");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("application/pdf");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(Buffer.from(await res.arrayBuffer()).equals(SIGNED_PDF)).toBe(true);
+    });
+
+    it("soporte con consulta ajena → 404, no 403", async () => {
+      mocks.getTenantContext.mockResolvedValue({ ...ctxA, access: { kind: "support", grantId: "g1", mode: "READ_ONLY", expiresAt: new Date() } });
+      mocks.getConsultation.mockResolvedValue(null);
+      expect((await call("p-b", "c-b")).status).toBe(404);
+    });
+  });
 });

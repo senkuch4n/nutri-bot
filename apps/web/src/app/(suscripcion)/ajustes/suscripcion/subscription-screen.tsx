@@ -9,7 +9,8 @@ import { CircleCheck, CircleDashed, CircleSlash, Clock, CreditCard, TriangleAler
 import { SUBSCRIPTION_TEXT as T, type SubscriptionStatusValue } from "@nutri-bot/core";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { useConfirm } from "@/components/confirm";
-import { Alert, Button, EmptyState, PageHeader } from "@/components/ui";
+import { GroupedList } from "@/components/grouped-list";
+import { Alert, Badge, Button, EmptyState, PageHeader } from "@/components/ui";
 import { notify } from "@/lib/notify";
 import {
   cancelSubscriptionAction,
@@ -19,7 +20,7 @@ import {
 import { PayerEmailField } from "./payer-email-field";
 import { PlanOptionCard } from "./plan-option-card";
 import { SubscriptionConfirming } from "./subscription-confirming";
-import type { PlanOption, ScreenModel } from "./subscription-model";
+import type { ChargeItem, PlanOption, ScreenModel } from "./subscription-model";
 
 /** Respaldo de S14 (sin enlace verificado de gestión del comprador). */
 const MERCADO_PAGO_HOME = "https://www.mercadopago.com.ar/";
@@ -54,6 +55,7 @@ export function SubscriptionScreen({ model, onboarding }: { model: ScreenModel; 
         <div className="space-y-6">
           <StatusCard model={model} />
           <StateBody model={model} />
+          <ChargesList charges={model.charges} />
           {!model.isOwner ? <p className="text-callout text-muted-foreground">{T.staffOnly}</p> : null}
         </div>
       )}
@@ -83,6 +85,7 @@ function StateBody({ model }: { model: ScreenModel }) {
       return (
         <div className="space-y-6">
           {state.canceledText ? <p className="text-body">{state.canceledText}</p> : null}
+          {state.paidUntilText ? <p className="text-body">{state.paidUntilText}</p> : null}
           {isOwner ? (
             <StartForm plans={state.plans} defaultPayerEmail={model.defaultPayerEmail} resubscribe={state.canceledText !== null} />
           ) : null}
@@ -133,6 +136,27 @@ function StateBody({ model }: { model: ScreenModel }) {
         </div>
       );
   }
+}
+
+/** P6/P7/P8: "Últimos cobros". Estado en texto + color (no depende solo del color). */
+function ChargesList({ charges }: { charges: ChargeItem[] }) {
+  if (charges.length === 0) return null;
+  return (
+    <GroupedList header={T.chargesTitle}>
+      {charges.map((c, i) => (
+        <li
+          key={i}
+          className="relative flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 after:absolute after:bottom-0 after:left-4 after:right-0 after:h-px after:bg-border last:after:hidden"
+        >
+          <div className="min-w-0">
+            <p className="text-callout">{c.dateText}</p>
+            <p className="text-footnote tabular-nums text-muted-foreground">{c.amountText}</p>
+          </div>
+          <Badge tone={c.tone}>{c.statusLabel}</Badge>
+        </li>
+      ))}
+    </GroupedList>
+  );
 }
 
 /** P4: AutoRefresh con tope (no refresca para siempre si MP tarda en informar el primer cobro). */

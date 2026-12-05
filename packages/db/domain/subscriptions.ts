@@ -11,29 +11,43 @@
 // - Nunca toca Payment, Appointment ni MercadoPagoAccount.
 import { randomBytes } from "node:crypto";
 import {
+  SUBSCRIPTION_TEXT,
+  assignChargePeriod,
+  checkAuthorizedPaymentAgainstSubscription,
   checkPreapprovalAgainstSubscription,
   classifyPreapprovalCreateError,
+  computePaidUntil,
   decideSubscriptionStatus,
   formatPlanPrice,
+  formatPrice,
   formatTrialLength,
+  isCardValidationPayment,
   isCheckoutStale,
   isTrialEligible,
+  mapAuthorizedPaymentStatus,
+  mapPaymentRefundStatus,
+  nextChargeStatus,
   normalizePayerEmail,
+  parseAuthorizedPayment,
   parseMercadoPagoDate,
   parsePreapproval,
+  parseSubscriptionPayment,
   resolveSubscriptionBillingConfig,
   resolveTrialEnd,
+  summarizeCharges,
   toCents,
   validatePlanTerms,
+  type AuthorizedPaymentSnapshot,
   type BillingMode,
   type BillingPeriodUnit,
+  type ChargeStatusValue,
   type PlanTerms,
   type PreapprovalSnapshot,
   type SubscriptionBillingConfig,
   type SubscriptionCancelOriginValue,
   type SubscriptionStatusValue,
 } from "@nutri-bot/core";
-import { Prisma, prisma, type SubscriptionPlan, type TenantSubscription } from "../index";
+import { Prisma, prisma, type SubscriptionCharge, type SubscriptionPlan, type TenantSubscription } from "../index";
 import { createArziumMercadoPagoGateway, type ArziumMercadoPagoGateway, type ArziumPreapprovalCreate } from "./subscriptionsGateway";
 import type { TenantRef } from "./tenantScope";
 
@@ -77,7 +91,13 @@ export type TenantSubscriptionView = {
     planId: string;
     /** Solo PENDING sin autorizar (X14). La página lo pasa a la pantalla SOLO si isOwner. */
     checkoutPayerEmail: string | null;
+    /** HU-029c (X11): máximo periodEnd entre cobros APPROVED. null = nunca pagó o todo devuelto. */
+    paidUntil: Date | null;
   };
+  /** HU-029c: últimos 6 cobros (debitDate ?? createdAt desc). Sin ids de MP. */
+  recentCharges: { date: Date; amountText: string; status: ChargeStatusValue }[];
+  /** HU-029c: motivo en palabras llanas del último cobro fallido; solo con la suscripción en PAST_DUE. */
+  pastDueReasonText: string | null;
 };
 
 export type StartSubscriptionError =
@@ -107,10 +127,15 @@ export type TenantSubscriptionGate = "not_required" | "verified" | "pending";
 
 /** > 2 llamadas de 10 s de timeout + margen (§B.5.4). */
 export const CHECKOUT_CREATE_LEASE_MS = 45_000;
+const NUMERIC_ID = /^\d{1,20}$/;
 const CANCEL_RECENT_MS = 15 * 60 * 1000;
 const REFRESH_THROTTLE_MS = 3_000;
 const RECONCILE_PENDING_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONCILE_BATCH = 200;
+const RECENT_CHARGES = 6;
+/** Ventana de lectura para ordenar por debitDate ?? createdAt sin traer toda la historia. */
+const CHARGES_WINDOW = 24;
+const REFUND_CHECK_WINDOW_MS = 180 * 24 * 60 * 60 * 1000;
 const OPEN_STATUSES: SubscriptionStatusValue[] = ["PENDING", "TRIALING", "ACTIVE", "PAST_DUE"];
 
 type Row = TenantSubscription;
@@ -333,7 +358,7 @@ export async function getTenantSubscriptionView(
   deps?: SubscriptionDeps,
 ): Promise<TenantSubscriptionView> {
   const ctx = context(deps);
-  if (!ctx) return { availability: "unavailable", plans: [], trialUsed: false, subscription: null };
+  if (!ctx) return { availability: "unavailable", plans: [], trialUsed: false, subscription: null, recentCharges: [], pastDueReasonText: null };
   const { mode } = ctx.config;
   const now = ctx.now();
 
@@ -381,10 +406,21 @@ export async function getTenantSubscriptionView(
     });
   }
 
+  const charges = latest ? await prisma.subscriptionCharge.findMany({ where: { subscriptionId: latest.id }, orderBy: [{ createdAt: "desc" }], take: CHARGES_WINDOW }) : [];
+  const byDate = (c: Pick<SubscriptionCharge, "debitDate" | "createdAt">) => (c.debitDate ?? c.createdAt).getTime();
+  const sorted = [...charges].sort((a, b) => byDate(b) - byDate(a));
+  const lastFailed = sorted.find((c) => c.status === "REJECTED" || c.status === "RECYCLING");
+
   return {
     availability: "enabled",
     plans: views,
     trialUsed,
+    recentCharges: sorted.slice(0, RECENT_CHARGES).map((c) => ({
+      date: c.debitDate ?? c.createdAt,
+      amountText: formatPrice(decimalString(c.amount), c.currency),
+      status: c.status,
+    })),
+    pastDueReasonText: latest?.status === "PAST_DUE" ? SUBSCRIPTION_TEXT.rejectionReason(lastFailed?.statusDetail ?? null) : null,
     subscription: latest
       ? {
           id: latest.id,
@@ -399,6 +435,7 @@ export async function getTenantSubscriptionView(
           hasCheckout: latest.checkoutUrl !== null,
           planId: latest.planId,
           checkoutPayerEmail: latest.status === "PENDING" && !isAuthorized(latest) ? latest.checkoutPayerEmail : null,
+          paidUntil: latest.paidUntil,
         }
       : null,
   };
@@ -448,7 +485,7 @@ async function startWithContext(
   // 4. Empezar de nuevo: abandonar la PENDING sin autorizar antes de seguir.
   if (input.restart) {
     const pending = await prisma.tenantSubscription.findFirst({
-      where: { tenantId: t.tenantId, status: "PENDING", authorizedAt: null },
+      where: { tenantId: t.tenantId, mode, status: "PENDING", authorizedAt: null },
     });
     if (pending) {
       const abandoned = await abandonPending(ctx, pending, restartReason);
@@ -463,14 +500,15 @@ async function startWithContext(
       await lockTenant(tx, t.tenantId);
       const leaseUntil = new Date(now.getTime() + CHECKOUT_CREATE_LEASE_MS);
       const open = await tx.tenantSubscription.findFirst({
-        where: { tenantId: t.tenantId, status: { in: OPEN_STATUSES } },
+        where: { tenantId: t.tenantId, mode, status: { in: OPEN_STATUSES } },
       });
       if (open) {
         if (open.status !== "PENDING" || isAuthorized(open)) return { kind: "done", result: { ok: false, error: "already_subscribed" } };
-        if (open.checkoutUrl) return { kind: "done", result: { ok: true, checkoutUrl: open.checkoutUrl } };
+        // P-b3: el lease también lo toma el abandono; primero el lease, así no se devuelve un checkout que se está anulando.
         if (open.checkoutCreateLeaseUntil && open.checkoutCreateLeaseUntil.getTime() > now.getTime()) {
           return { kind: "done", result: { ok: false, error: "checkout_in_progress" } };
         }
+        if (open.checkoutUrl) return { kind: "done", result: { ok: true, checkoutUrl: open.checkoutUrl } };
         const row = await tx.tenantSubscription.update({
           where: { id: open.id },
           data: { checkoutCreateLeaseUntil: leaseUntil, checkoutPayerEmail: email.email },
@@ -700,15 +738,47 @@ async function finalizeCheckout(ctx: Ctx, row: Row, snapshot: PreapprovalSnapsho
   return { ok: false, error: "mp_unavailable" };
 }
 
-/** §B.5.4 paso 4a. Abandonar la PENDING sin autorizar ("Empezar de nuevo" o checkout viejo). */
+/** §B.5.4 paso 4a. Abandonar la PENDING sin autorizar ("Empezar de nuevo" o checkout viejo).
+ *  P-b3: bajo el advisory lock del consultorio toma el lease de la fila, así un start de otra pestaña recibe
+ *  checkout_in_progress en vez del checkoutUrl que se está anulando. El lease se suelta si no se abandona. */
 async function abandonPending(
   ctx: Ctx,
   row: Row,
   reason: "restart" | "stale_checkout",
 ): Promise<"ok" | "checkout_in_progress" | "restart_unconfirmed" | "already_subscribed"> {
   const now = ctx.now();
-  if (row.checkoutCreateLeaseUntil && row.checkoutCreateLeaseUntil.getTime() > now.getTime()) return "checkout_in_progress";
+  const claimed = await prisma.$transaction(async (tx): Promise<"claimed" | "checkout_in_progress" | "gone"> => {
+    await lockTenant(tx, row.tenantId);
+    const current = await lockRow(tx, row.id);
+    if (!current || current.status !== "PENDING" || isAuthorized(current)) return "gone";
+    if (current.checkoutCreateLeaseUntil && current.checkoutCreateLeaseUntil.getTime() > now.getTime()) return "checkout_in_progress";
+    await tx.tenantSubscription.update({
+      where: { id: row.id },
+      data: { checkoutCreateLeaseUntil: new Date(now.getTime() + CHECKOUT_CREATE_LEASE_MS) },
+    });
+    return "claimed";
+  });
+  if (claimed === "checkout_in_progress") return "checkout_in_progress";
+  // Ya no está pendiente (un webhook la autorizó o la canceló): que el llamador relea el estado.
+  if (claimed === "gone") return "already_subscribed";
 
+  const outcome = await abandonClaimed(ctx, row, reason, now);
+  if (outcome !== "ok") {
+    // P-b2: sin anulación confirmada no debe quedar la marca de "cancelación pedida desde el panel".
+    await prisma.tenantSubscription.update({
+      where: { id: row.id },
+      data: { checkoutCreateLeaseUntil: null, cancelRequestedAt: null },
+    });
+  }
+  return outcome;
+}
+
+async function abandonClaimed(
+  ctx: Ctx,
+  row: Row,
+  reason: "restart" | "stale_checkout",
+  now: Date,
+): Promise<"ok" | "restart_unconfirmed" | "already_subscribed"> {
   let ids: string[];
   if (row.mercadoPagoPreapprovalId) {
     ids = [row.mercadoPagoPreapprovalId];
@@ -926,11 +996,13 @@ async function applySnapshot(
 
     const cancelRequestedRecently =
       row.cancelRequestedAt !== null && now.getTime() - row.cancelRequestedAt.getTime() <= CANCEL_RECENT_MS;
+    // HU-029c: el estado sale de la preapproval y de los cobros leídos bajo el mismo FOR UPDATE.
+    const charges = await tx.subscriptionCharge.findMany({ where: { subscriptionId: row.id } });
     const decision = decideSubscriptionStatus({
       current: row.status,
       mpStatus: snapshot.status,
       trialGranted: row.trialGranted,
-      charges: { everApproved: false, latestOutcome: null }, // 029c lo calcula de los cobros
+      charges: summarizeCharges(charges),
       cancelRequestedRecently,
     });
 
@@ -1097,21 +1169,356 @@ export async function cancelTenantSubscription(
   return after?.status === "CANCELED" ? { ok: true } : { ok: false, error: "cancel_unconfirmed" };
 }
 
+
+// ---------------------------------------------------------------------------
+// Cobros (HU-029c, SDD §C.4.2)
+// ---------------------------------------------------------------------------
+
+type ChargeRow = SubscriptionCharge;
+
+/** Recalcula paidUntil y el estado de la suscripción con TODOS sus cobros, bajo el FOR UPDATE de la fila.
+ *  CANCELED es terminal: el cobro (plata real) se registra y paidUntil se recalcula, pero el estado no cambia. */
+async function applyChargesToSubscription(
+  tx: Tx,
+  row: Row,
+  charges: ChargeRow[],
+  now: Date,
+): Promise<boolean> {
+  const paidUntil = computePaidUntil(charges);
+  const data: Prisma.TenantSubscriptionUpdateInput = {};
+  let changed = (paidUntil?.getTime() ?? null) !== (row.paidUntil?.getTime() ?? null);
+  if (changed) data.paidUntil = paidUntil;
+
+  if (row.status !== "CANCELED" && row.mercadoPagoStatus !== null) {
+    const cancelRequestedRecently = row.cancelRequestedAt !== null && now.getTime() - row.cancelRequestedAt.getTime() <= CANCEL_RECENT_MS;
+    const decision = decideSubscriptionStatus({
+      current: row.status,
+      mpStatus: row.mercadoPagoStatus,
+      trialGranted: row.trialGranted,
+      charges: summarizeCharges(charges),
+      cancelRequestedRecently,
+    });
+    if (decision.kind === "set" && decision.status !== "CANCELED" && decision.status !== row.status) {
+      data.status = decision.status;
+      if (decision.status !== "PENDING") {
+        // El CHECK TenantSubscription_payer_email_transient lo exige fuera de PENDING sin autorizar.
+        data.checkoutUrl = null;
+        data.checkoutPayerEmail = null;
+        data.checkoutCreateLeaseUntil = null;
+      }
+      changed = true;
+    }
+  }
+  if (changed) await tx.tenantSubscription.update({ where: { id: row.id }, data });
+  return changed;
+}
+
+/** web (webhook) y bot. Consulta el authorized_payment, lo valida contra su suscripción y lo aplica. */
+export async function syncAuthorizedPayment(
+  authorizedPaymentId: string,
+  source: SubscriptionSyncSource,
+  meta?: { requestId?: string | null },
+  deps?: SubscriptionDeps,
+): Promise<SubscriptionSyncResult> {
+  const ctx = context(deps);
+  if (!ctx) return "ignored";
+  return syncAuthorizedPaymentWithContext(ctx, authorizedPaymentId, source, meta?.requestId ?? null);
+}
+
+async function syncAuthorizedPaymentWithContext(
+  ctx: Ctx,
+  authorizedPaymentId: string,
+  source: EventSource,
+  requestId: string | null,
+): Promise<SubscriptionSyncResult> {
+  let raw: unknown;
+  try {
+    raw = await ctx.gateway().getAuthorizedPayment(authorizedPaymentId);
+  } catch {
+    mpWarn("get_authorized_payment");
+    throw new Error("mp_unavailable");
+  }
+  const snapshot = parseAuthorizedPayment(raw);
+  if (!snapshot) {
+    await logEvent(prisma, { source, topic: "authorized_payment", resourceId: authorizedPaymentId, result: "REJECTED", reason: "invalid_resource", requestId });
+    return "rejected";
+  }
+  return applyAuthorizedPayment(ctx, snapshot, source, requestId);
+}
+
+async function applyAuthorizedPayment(
+  ctx: Ctx,
+  snapshot: AuthorizedPaymentSnapshot,
+  source: EventSource,
+  requestId: string | null,
+): Promise<SubscriptionSyncResult> {
+  const found = snapshot.preapprovalId
+    ? await prisma.tenantSubscription.findUnique({ where: { mercadoPagoPreapprovalId: snapshot.preapprovalId } })
+    : null;
+  if (!found || found.mode !== ctx.config.mode) {
+    await logEvent(prisma, { source, topic: "authorized_payment", resourceId: snapshot.id, result: "IGNORED", reason: "unknown_preapproval", requestId });
+    return "ignored";
+  }
+
+  const now = ctx.now();
+  const result = await prisma.$transaction(async (tx): Promise<EventResult> => {
+    // Serializa los cobros y el estado de la misma suscripción.
+    const row = await lockRow(tx, found.id);
+    if (!row || !row.mercadoPagoPreapprovalId) return "IGNORED";
+    const event = (result: EventResult, reason: string | null) => {
+      // La conciliación repite cada cobro cada 10 min: sin cambios no deja evento.
+      if (source === "RECONCILIATION" && result === "UNCHANGED") return Promise.resolve();
+      return logEvent(tx, { source, topic: "authorized_payment", resourceId: snapshot.id, result, reason, requestId, tenantId: row.tenantId, subscriptionId: row.id });
+    };
+
+    const check = checkAuthorizedPaymentAgainstSubscription(snapshot, {
+      preapprovalId: row.mercadoPagoPreapprovalId,
+      amount: decimalString(row.amount),
+      currency: row.currency,
+    });
+    if (!check.ok) {
+      await event("REJECTED", check.reason);
+      return "REJECTED";
+    }
+    const incoming = mapAuthorizedPaymentStatus(snapshot);
+    if (!incoming) {
+      console.warn("[subscriptions] unknown_charge_status", { status: snapshot.status, paymentStatus: snapshot.paymentStatus });
+      await event("IGNORED", "unknown_status");
+      return "IGNORED";
+    }
+
+    const all = await tx.subscriptionCharge.findMany({ where: { subscriptionId: row.id } });
+    const existing = await tx.subscriptionCharge.findUnique({ where: { mercadoPagoAuthorizedPaymentId: snapshot.id } });
+    if (existing && existing.subscriptionId !== row.id) {
+      await event("REJECTED", "charge_other_subscription");
+      return "REJECTED";
+    }
+
+    const status = nextChargeStatus(existing?.status ?? null, incoming);
+    const accepted = status === incoming;
+    const data: Prisma.SubscriptionChargeUncheckedUpdateInput = { status, lastSyncedAt: now };
+    if (accepted) {
+      data.mercadoPagoStatus = snapshot.status;
+      data.statusDetail = snapshot.paymentStatusDetail ?? existing?.statusDetail ?? null;
+      data.retryAttempt = snapshot.retryAttempt;
+      if (snapshot.debitDate) data.debitDate = snapshot.debitDate;
+      if (snapshot.paymentId) data.mercadoPagoPaymentId = snapshot.paymentId;
+    }
+
+    // X11: el período se asigna UNA vez, al aprobarse por primera vez, encadenado al último válido.
+    if (status === "APPROVED" && !existing?.approvedAt) {
+      const others = all.filter((c) => c.id !== existing?.id);
+      const firstApproved = !others.some((c) => c.approvedAt !== null);
+      const period = assignChargePeriod({
+        approvedAt: now,
+        latestValidPeriodEnd: computePaidUntil(others),
+        trialEndsAt: firstApproved ? row.trialEndsAt : null,
+        frequency: row.frequency,
+        frequencyUnit: row.frequencyUnit,
+      });
+      data.approvedAt = now;
+      data.periodStart = period.periodStart;
+      data.periodEnd = period.periodEnd;
+    }
+
+    let saved: ChargeRow;
+    let chargeChanged: boolean;
+    if (existing) {
+      chargeChanged =
+        status !== existing.status ||
+        (data.approvedAt !== undefined) ||
+        (accepted &&
+          (existing.retryAttempt !== snapshot.retryAttempt ||
+            (snapshot.paymentId !== null && existing.mercadoPagoPaymentId !== snapshot.paymentId) ||
+            existing.mercadoPagoStatus !== snapshot.status ||
+            (snapshot.paymentStatusDetail !== null && existing.statusDetail !== snapshot.paymentStatusDetail) ||
+            (snapshot.debitDate !== null && existing.debitDate?.getTime() !== snapshot.debitDate.getTime())));
+      saved = await tx.subscriptionCharge.update({ where: { id: existing.id }, data });
+    } else {
+      chargeChanged = true;
+      saved = await tx.subscriptionCharge.create({
+        data: {
+          tenantId: row.tenantId,
+          subscriptionId: row.id,
+          mercadoPagoAuthorizedPaymentId: snapshot.id,
+          mercadoPagoPaymentId: snapshot.paymentId,
+          status,
+          mercadoPagoStatus: snapshot.status,
+          statusDetail: snapshot.paymentStatusDetail,
+          amount: row.amount,
+          currency: row.currency,
+          retryAttempt: snapshot.retryAttempt,
+          debitDate: snapshot.debitDate,
+          lastSyncedAt: now,
+          approvedAt: (data.approvedAt as Date | undefined) ?? null,
+          periodStart: (data.periodStart as Date | undefined) ?? null,
+          periodEnd: (data.periodEnd as Date | undefined) ?? null,
+        },
+      });
+    }
+
+    const merged = [...all.filter((c) => c.id !== saved.id), saved];
+    const subChanged = await applyChargesToSubscription(tx, row, merged, now);
+    const changed = chargeChanged || subChanged;
+    await event(changed ? "APPLIED" : "UNCHANGED", null);
+    return changed ? "APPLIED" : "UNCHANGED";
+  });
+  return resultOf(result);
+}
+
+/** web (webhook) y bot. Consulta el pago; si es de un SubscriptionCharge conocido (por mercadoPagoPaymentId),
+ *  aplica devolución/contracargo. Desconocido → "ignored" (unknown_payment). */
+export async function syncSubscriptionPayment(
+  paymentId: string,
+  source: SubscriptionSyncSource,
+  meta?: { requestId?: string | null },
+  deps?: SubscriptionDeps,
+): Promise<SubscriptionSyncResult> {
+  const ctx = context(deps);
+  if (!ctx) return "ignored";
+  return syncPaymentWithContext(ctx, paymentId, source, meta?.requestId ?? null);
+}
+
+async function syncPaymentWithContext(ctx: Ctx, paymentId: string, source: EventSource, requestId: string | null): Promise<SubscriptionSyncResult> {
+  let raw: unknown;
+  try {
+    raw = await ctx.gateway().getPayment(paymentId);
+  } catch {
+    mpWarn("get_payment");
+    throw new Error("mp_unavailable");
+  }
+  const base = { source, topic: "payment", resourceId: paymentId, requestId };
+  // B.0 R6: el pago de $0 de la autorización nunca es un cobro: ni se buscan cobros ni suscripción.
+  if (isCardValidationPayment(raw)) {
+    await logEvent(prisma, { ...base, result: "IGNORED", reason: "card_validation" });
+    return "ignored";
+  }
+  const payment = parseSubscriptionPayment(raw);
+  if (!payment) {
+    await logEvent(prisma, { ...base, result: "REJECTED", reason: "invalid_resource" });
+    return "rejected";
+  }
+  const known = await prisma.subscriptionCharge.findUnique({ where: { mercadoPagoPaymentId: payment.id } });
+  if (!known) {
+    await logEvent(prisma, { ...base, result: "IGNORED", reason: "unknown_payment" });
+    return "ignored";
+  }
+
+  const now = ctx.now();
+  const result = await prisma.$transaction(async (tx): Promise<EventResult> => {
+    const row = await lockRow(tx, known.subscriptionId);
+    const charge = await tx.subscriptionCharge.findUnique({ where: { id: known.id } });
+    if (!row || !charge) return "IGNORED";
+    const event = (result: EventResult, reason: string | null) => {
+      // El chequeo diario no deja evento por cada cobro sin novedades.
+      if (source === "RECONCILIATION" && result === "UNCHANGED") return Promise.resolve();
+      return logEvent(tx, { ...base, result, reason, tenantId: row.tenantId, subscriptionId: row.id });
+    };
+
+    const refund = mapPaymentRefundStatus({
+      status: payment.status,
+      statusDetail: payment.statusDetail,
+      transactionAmountRefunded: payment.transactionAmountRefunded,
+      transactionAmount: payment.transactionAmount,
+    });
+    if (!refund || charge.status !== "APPROVED") {
+      // D12: una devolución parcial no descuenta (MP manda dos payment.updated: ambos UNCHANGED).
+      const partial = !refund && (payment.transactionAmountRefunded ?? 0) > 0;
+      await tx.subscriptionCharge.update({ where: { id: charge.id }, data: { lastSyncedAt: now } });
+      await event("UNCHANGED", partial ? "partial_refund" : refund ? "not_approved" : "no_refund");
+      return "UNCHANGED";
+    }
+
+    // Los períodos se conservan (auditoría): computePaidUntil solo mira los APPROVED.
+    const updated = await tx.subscriptionCharge.update({
+      where: { id: charge.id },
+      data: { status: nextChargeStatus(charge.status, refund), refundedAt: now, lastSyncedAt: now },
+    });
+    const all = await tx.subscriptionCharge.findMany({ where: { subscriptionId: row.id } });
+    await applyChargesToSubscription(tx, row, [...all.filter((c) => c.id !== updated.id), updated], now);
+    await event("APPLIED", null);
+    return "APPLIED";
+  });
+  return resultOf(result);
+}
+
+/** Cobros de una preapproval vía búsqueda. El resultado de la búsqueda se aplica directo; si llega un
+ *  `processed` sin su pago, se consulta el cobro completo. Un error corta (lo cuenta el llamador). */
+async function reconcileCharges(ctx: Ctx, preapprovalId: string): Promise<void> {
+  let results: unknown[];
+  try {
+    results = await ctx.gateway().searchAuthorizedPayments(preapprovalId);
+  } catch {
+    mpWarn("search_authorized_payments");
+    throw new Error("mp_unavailable");
+  }
+  for (const raw of results) {
+    const snapshot = parseAuthorizedPayment(raw);
+    if (!snapshot) continue;
+    if (snapshot.status === "processed" && snapshot.paymentStatus === null) {
+      await syncAuthorizedPaymentWithContext(ctx, snapshot.id, "RECONCILIATION", null);
+    } else {
+      await applyAuthorizedPayment(ctx, snapshot, "RECONCILIATION", null);
+    }
+  }
+}
+
+/** bot (diario). Cobros APPROVED con approvedAt en los últimos 180 días del modo actual: getPayment →
+ *  devolución/contracargo. Un error en un cobro no frena a los demás. */
+export async function reconcileSubscriptionRefunds(
+  onError?: (chargeId: string) => void,
+  deps?: SubscriptionDeps,
+): Promise<{ processed: number; failed: number; skipped: number }> {
+  const ctx = context(deps);
+  const counts = { processed: 0, failed: 0, skipped: 0 };
+  if (!ctx) return counts;
+  const now = ctx.now();
+  const charges = await prisma.subscriptionCharge.findMany({
+    where: {
+      status: "APPROVED",
+      mercadoPagoPaymentId: { not: null },
+      approvedAt: { gte: new Date(now.getTime() - REFUND_CHECK_WINDOW_MS) },
+      subscription: { mode: ctx.config.mode },
+    },
+    orderBy: [{ lastSyncedAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
+    take: RECONCILE_BATCH,
+  });
+  for (const charge of charges) {
+    try {
+      await syncPaymentWithContext(ctx, charge.mercadoPagoPaymentId!, "RECONCILIATION", null);
+      counts.processed++;
+    } catch {
+      counts.failed++;
+      onError?.(charge.id);
+    }
+  }
+  return counts;
+}
+
 // ---------------------------------------------------------------------------
 // Webhook y conciliación
 // ---------------------------------------------------------------------------
 
-/** web (webhook). topic "subscription_preapproval" → sync; el resto → "ignored" (029c suma tópicos; el
- *  payment de $0 card_validation de la autorización nunca es un cobro, S9). */
+/** web (webhook). "subscription_preapproval" → sync de la preapproval; "subscription_authorized_payment" →
+ *  syncAuthorizedPayment; "payment" → syncSubscriptionPayment (el de $0 card_validation de la autorización
+ *  nunca es un cobro, S9); el resto → "ignored". El id de cobros y pagos es numérico (≤ 20 dígitos). */
 export async function handleSubscriptionWebhook(
   n: { topic: string | null; resourceId: string; requestId: string | null },
   deps?: SubscriptionDeps,
 ): Promise<"processed" | "ignored"> {
   const ctx = context(deps);
   if (!ctx) return "ignored";
-  if (n.topic !== "subscription_preapproval") return "ignored";
-  await syncWithContext(ctx, n.resourceId, "WEBHOOK", n.requestId);
-  return "processed";
+  if (n.topic === "subscription_preapproval") {
+    await syncWithContext(ctx, n.resourceId, "WEBHOOK", n.requestId);
+    return "processed";
+  }
+  if (n.topic === "subscription_authorized_payment" || n.topic === "payment") {
+    if (!NUMERIC_ID.test(n.resourceId)) return "ignored";
+    if (n.topic === "payment") await syncPaymentWithContext(ctx, n.resourceId, "WEBHOOK", n.requestId);
+    else await syncAuthorizedPaymentWithContext(ctx, n.resourceId, "WEBHOOK", n.requestId);
+    return "processed";
+  }
+  return "ignored";
 }
 
 /** bot. Suscripciones del modo actual en PENDING (≤ 30 días), TRIALING, ACTIVE, PAST_DUE; las menos
@@ -1140,6 +1547,7 @@ export async function reconcileOpenSubscriptions(
     try {
       if (row.mercadoPagoPreapprovalId) {
         await syncWithContext(ctx, row.mercadoPagoPreapprovalId, "RECONCILIATION", null);
+        await reconcileCharges(ctx, row.mercadoPagoPreapprovalId);
       } else if (row.checkoutCreateLeaseUntil && row.checkoutCreateLeaseUntil.getTime() > now.getTime()) {
         counts.skipped++;
         continue;

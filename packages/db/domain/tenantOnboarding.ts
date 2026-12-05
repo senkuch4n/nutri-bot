@@ -36,6 +36,13 @@ export async function createOrResumeTenantOnboarding(
       FOR UPDATE`;
     if (identities.length !== 1) throw new Error("Verified Google identity is required");
 
+    // HU-025 (025d, C6): un operador de Arzium activo nunca se da de alta ni queda OWNER de un consultorio.
+    const operator = await tx.platformOperator.findUnique({
+      where: { userId: input.userId },
+      select: { revokedAt: true },
+    });
+    if (operator && operator.revokedAt === null) throw new Error("Platform operators cannot own a clinic");
+
     const memberships = await tx.tenantMembership.findMany({
       where: { userId: input.userId },
       select: { role: true, tenant: { select: { id: true, name: true, timeZone: true } } },

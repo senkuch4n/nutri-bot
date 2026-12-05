@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ gcalTenants: vi.fn(), schedule: vi.fn(), reconcile: vi.fn(), expire: vi.fn(), error: vi.fn(), digest: vi.fn(), purge: vi.fn(), aiTenants: vi.fn(), aiCutoff: vi.fn(), clearSessions: vi.fn(), cleanupTenants: vi.fn(), serviceReminders: vi.fn(), prep: vi.fn(), gcal: vi.fn(), mpRefresh: vi.fn(), info: vi.fn(), connected: vi.fn(), pending: vi.fn(), warn: vi.fn(), subs: vi.fn() }));
+const mocks = vi.hoisted(() => ({ gcalTenants: vi.fn(), schedule: vi.fn(), reconcile: vi.fn(), expire: vi.fn(), error: vi.fn(), digest: vi.fn(), purge: vi.fn(), aiTenants: vi.fn(), aiCutoff: vi.fn(), clearSessions: vi.fn(), cleanupTenants: vi.fn(), serviceReminders: vi.fn(), prep: vi.fn(), gcal: vi.fn(), mpRefresh: vi.fn(), info: vi.fn(), connected: vi.fn(), pending: vi.fn(), warn: vi.fn(), subs: vi.fn(), refunds: vi.fn() }));
 vi.mock("node-cron", () => ({ default: { schedule: mocks.schedule } }));
 const outbox = vi.hoisted(() => ({ findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), resolveScope: vi.fn() }));
 const agenda = vi.hoisted(() => ({ findFirst: vi.fn() }));
@@ -35,6 +35,7 @@ vi.mock("@nutri-bot/db/domain", () => ({
   listConnectedMercadoPagoTenants: mocks.connected,
   listTenantsWithPendingMercadoPagoPayments: mocks.pending,
   reconcileOpenSubscriptions: mocks.subs,
+  reconcileSubscriptionRefunds: mocks.refunds,
 }));
 // HU-028b: Google Calendar sale del barrel general (subpath propio).
 vi.mock("@nutri-bot/db/domain/googleCalendar", () => ({
@@ -46,7 +47,7 @@ vi.mock("./whatsapp", () => ({ sendDocument: vi.fn(), sendText: vi.fn() }));
 
 vi.mock("./env", () => ({ env: { pollIntervalMs: 4000 } }));
 vi.mock("./logger", () => ({ logger: { info: mocks.info, warn: mocks.warn, error: mocks.error } }));
-import { runGoogleCalendarSync, runServiceReminders, runStartupJobs, runSubscriptionReconciliation, startCron, startOutboxConsumer } from "./workers";
+import { runGoogleCalendarSync, runServiceReminders, runStartupJobs, runSubscriptionReconciliation, runSubscriptionRefundCheck, startCron, startOutboxConsumer } from "./workers";
 import { sendDocument, sendText } from "./whatsapp";
 import { OUTBOX_INCLUDE } from "./outbound-payload";
 
@@ -578,7 +579,7 @@ describe("WhatsApp-intent sweeps", () => {
   const schedules = [
     { name: "reminders", index: 1, expression: "*/5 * * * *", run: mocks.serviceReminders, result: { reminders: 0, confirmations: 0 } },
     { name: "prep", index: 2, expression: "*/15 * * * *", run: mocks.prep, result: 0 },
-    { name: "digest", index: 8, expression: "* * * * *", run: mocks.digest, result: { digested: 0, outboundId: null } },
+    { name: "digest", index: 9, expression: "* * * * *", run: mocks.digest, result: { digested: 0, outboundId: null } },
   ];
 
   beforeEach(() => {
@@ -842,5 +843,62 @@ describe("conciliación de suscripciones (HU-029b)", () => {
     await expect(runSubscriptionReconciliation()).resolves.toBeUndefined();
     expect(mocks.error).toHaveBeenCalledWith("Error en conciliación de suscripciones");
     expect(JSON.stringify(mocks.error.mock.calls)).not.toContain("secreto");
+  });
+});
+
+// HU-029c (§C.4.3, §C.6.4): chequeo diario de devoluciones de los cobros de la suscripción.
+describe("revisión de devoluciones de suscripciones (HU-029c)", () => {
+  beforeEach(() => vi.resetAllMocks());
+  const tick = () => {
+    startCron();
+    return mocks.schedule.mock.calls.find((c) => c[0] === "20 5 * * *")![1] as () => Promise<void>;
+  };
+
+  it("se registra justo después de la conciliación de 10 minutos, una sola vez, sin romper los invariantes", () => {
+    startCron();
+    const crons = mocks.schedule.mock.calls.map((c) => c[0]);
+    expect(crons.filter((c) => c === "20 5 * * *")).toHaveLength(1);
+    expect(crons.indexOf("20 5 * * *")).toBe(crons.indexOf("*/10 * * * *") + 1);
+    expect(crons.indexOf("*/10 * * * *")).toBe(crons.indexOf("0 6 * * *") + 1);
+  });
+
+  it("su tick llama reconcileSubscriptionRefunds y loguea solo si hubo trabajo", async () => {
+    mocks.refunds.mockResolvedValue({ processed: 0, failed: 0, skipped: 0 });
+    await tick()();
+    expect(mocks.refunds).toHaveBeenCalledTimes(1);
+    expect(mocks.info).not.toHaveBeenCalled();
+    mocks.refunds.mockResolvedValue({ processed: 4, failed: 1, skipped: 0 });
+    await runSubscriptionRefundCheck();
+    expect(mocks.info).toHaveBeenCalledWith({ processed: 4, failed: 1, skipped: 0 }, "Revisión de devoluciones de suscripciones");
+  });
+
+  it("no se solapa: dos ticks concurrentes → una sola llamada", async () => {
+    let release!: () => void;
+    mocks.refunds.mockImplementation(() => new Promise((r) => { release = () => r({ processed: 0, failed: 0, skipped: 0 }); }));
+    const run = tick();
+    const first = run();
+    await run();
+    expect(mocks.refunds).toHaveBeenCalledTimes(1);
+    release();
+    await first;
+  });
+
+  it("un error por cobro se loguea con el id interno; un throw → logger.error sin el error", async () => {
+    mocks.refunds.mockImplementation(async (onError: (id: string) => void) => {
+      onError("chg-1");
+      return { processed: 0, failed: 1, skipped: 0 };
+    });
+    await runSubscriptionRefundCheck();
+    expect(mocks.warn).toHaveBeenCalledWith({ chargeId: "chg-1" }, "Error revisando devoluciones de un cobro");
+    mocks.refunds.mockRejectedValue(new Error("Bearer TEST-secreto"));
+    await expect(runSubscriptionRefundCheck()).resolves.toBeUndefined();
+    expect(mocks.error).toHaveBeenCalledWith("Error en revisión de devoluciones de suscripciones");
+    expect(JSON.stringify(mocks.error.mock.calls)).not.toContain("secreto");
+  });
+
+  it("no corre en el arranque (runStartupJobs)", async () => {
+    mocks.subs.mockResolvedValue({ processed: 0, failed: 0, skipped: 0 });
+    await runStartupJobs().catch(() => undefined);
+    expect(mocks.refunds).not.toHaveBeenCalled();
   });
 });

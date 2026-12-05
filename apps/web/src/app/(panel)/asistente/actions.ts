@@ -99,7 +99,9 @@ export async function askAssistantAction(
 
   let ctx: TenantContext;
   try {
-    ctx = await requireTenantContext("read");
+    // 025d (Δ9, Q4): "write" porque consume el cupo de IA del consultorio, escribe PanelAiUsage y manda datos
+    // clínicos al proveedor: un soporte de solo lectura no usa el asistente.
+    ctx = await requireTenantContext("write");
   } catch {
     return { ok: false, error: ASSISTANT_ERROR, messages: history };
   }

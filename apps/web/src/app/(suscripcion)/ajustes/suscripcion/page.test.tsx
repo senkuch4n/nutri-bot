@@ -20,6 +20,7 @@ vi.mock("./actions", () => ({
 }));
 
 import SubscriptionPage from "./page";
+import { buildScreenModel } from "./subscription-model";
 
 const OWNER = { userId: "owner-1", tenantId: "tenant-a", isOwner: true, onboarding: false, timeZone: "America/Argentina/Buenos_Aires" };
 const STAFF = { ...OWNER, userId: "staff-1", isOwner: false };
@@ -36,10 +37,10 @@ const annual = {
 const sub = (over: Partial<NonNullable<TenantSubscriptionView["subscription"]>>): TenantSubscriptionView["subscription"] => ({
   id: "sub-1", status: "PENDING", planName: "Plan mensual", priceText: "$ 60.000 por mes", authorized: false,
   trialEndsAt: null, nextPaymentDate: null, canceledAt: null, cancelOrigin: null, hasCheckout: true,
-  planId: "plan_mensual_live", checkoutPayerEmail: null, ...over,
+  planId: "plan_mensual_live", checkoutPayerEmail: null, paidUntil: null, ...over,
 });
 const view = (over: Partial<TenantSubscriptionView> = {}): TenantSubscriptionView => ({
-  availability: "enabled", plans: [monthly], trialUsed: false, subscription: null, ...over,
+  availability: "enabled", plans: [monthly], trialUsed: false, subscription: null, recentCharges: [], pastDueReasonText: null, ...over,
 });
 
 async function html(params: Record<string, string> = {}) {
@@ -136,7 +137,7 @@ describe("página /ajustes/suscripcion", () => {
   });
 
   it("P9: no disponible", async () => {
-    mocks.view.mockResolvedValue({ availability: "unavailable", plans: [], trialUsed: false, subscription: null });
+    mocks.view.mockResolvedValue({ availability: "unavailable", plans: [], trialUsed: false, subscription: null, recentCharges: [], pastDueReasonText: null });
     const out = decode(await html());
     expect(out).toContain(T.unavailable);
     expect(out).not.toContain("<form");
@@ -170,5 +171,85 @@ describe("página /ajustes/suscripcion", () => {
     expect(out).not.toContain('href="/ajustes?tab=suscripcion"');
     mocks.ctx.mockResolvedValue(OWNER);
     expect(await html()).toContain('href="/ajustes?tab=suscripcion"');
+  });
+});
+
+describe("cobros y período pagado (HU-029c, §C.5)", () => {
+  const charges = [
+    { date: new Date("2027-05-08T15:00:00Z"), amountText: "$ 60.000", status: "APPROVED" as const },
+    { date: new Date("2027-04-08T15:00:00Z"), amountText: "$ 60.000", status: "REFUNDED" as const },
+  ];
+  const active = (over: Partial<NonNullable<TenantSubscriptionView["subscription"]>> = {}) =>
+    sub({ status: "ACTIVE", authorized: true, hasCheckout: false, nextPaymentDate: new Date("2027-06-08T15:00:00Z"), paidUntil: new Date("2027-06-08T15:00:00Z"), ...over });
+
+  it("P6: ACTIVE con 'Últimos cobros' (fecha, importe y estado en texto) y sin ids de MP", async () => {
+    mocks.view.mockResolvedValue(view({ subscription: active(), recentCharges: charges }));
+    const out = decode(await html());
+    expect(out).toContain(T.active(monthly.priceText, "martes 8 de junio"));
+    expect(out).toContain(T.chargesTitle);
+    expect(out).toContain(T.chargeStatus.APPROVED);
+    expect(out).toContain(T.chargeStatus.REFUNDED);
+    expect(out).toContain("sábado 8 de mayo");
+    expect(out).toContain(T.cancel);
+    expect(out).not.toMatch(/preapproval|authorized_payment|sub_[0-9a-f]{8}/);
+  });
+
+  it("sin cobros no hay lista", async () => {
+    mocks.view.mockResolvedValue(view({ subscription: active() }));
+    expect(decode(await html())).not.toContain(T.chargesTitle);
+  });
+
+  it("P7: PAST_DUE con el motivo real, ir a Mercado Pago, cancelar y la lista", async () => {
+    mocks.view.mockResolvedValue(view({
+      subscription: sub({ status: "PAST_DUE", authorized: true, hasCheckout: false }),
+      pastDueReasonText: "fondos insuficientes",
+      recentCharges: [{ date: new Date("2027-05-08T15:00:00Z"), amountText: "$ 60.000", status: "REJECTED" }],
+    }));
+    const out = decode(await html());
+    expect(out).toContain(T.pastDue("fondos insuficientes"));
+    expect(out).toContain(T.goToMercadoPago);
+    expect(out).toContain('href="https://www.mercadopago.com.ar/"');
+    expect(out).toContain(T.cancel);
+    expect(out).toContain(T.chargeStatus.REJECTED);
+  });
+
+  it("P8: CANCELED con paidUntil futuro muestra «Pagado hasta»; pasado o null, no", async () => {
+    const canceled = (paidUntil: Date | null) => view({
+      subscription: sub({ status: "CANCELED", authorized: true, hasCheckout: false, canceledAt: new Date("2027-05-03T15:00:00Z"), cancelOrigin: "PANEL", paidUntil }),
+      recentCharges: charges,
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-05-10T12:00:00Z"));
+    try {
+      mocks.view.mockResolvedValue(canceled(new Date("2027-06-08T15:00:00Z")));
+      const out = decode(await html());
+      expect(out).toContain("Cancelaste la suscripción el lunes 3 de mayo.");
+      expect(out).toContain(T.paidUntil("martes 8 de junio"));
+      expect(out).toContain(T.chargesTitle);
+      expect(out).toContain(T.resubscribe);
+      mocks.view.mockResolvedValue(canceled(new Date("2027-05-08T15:00:00Z")));
+      expect(decode(await html())).not.toContain("Pagado hasta");
+      mocks.view.mockResolvedValue(canceled(null));
+      expect(decode(await html())).not.toContain("Pagado hasta");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe("modal de cancelación (M1)", () => {
+    const model = (v: TenantSubscriptionView) =>
+      buildScreenModel({ view: v, isOwner: true, returning: false, loginEmail: null, timeZone: OWNER.timeZone, now: new Date("2027-05-10T12:00:00Z") }).state;
+    it("ACTIVE/PAST_DUE con paidUntil vigente → cancelConfirmActive; sin él → plain; TRIALING → trial", () => {
+      expect(model(view({ subscription: active() }))).toMatchObject({ kind: "active", cancelDescription: T.cancelConfirmActive("martes 8 de junio") });
+      expect(model(view({ subscription: active({ status: "PAST_DUE" }) }))).toMatchObject({ kind: "past_due", cancelDescription: T.cancelConfirmActive("martes 8 de junio") });
+      expect(model(view({ subscription: active({ paidUntil: null }) }))).toMatchObject({ cancelDescription: T.cancelConfirmPlain });
+      expect(model(view({ subscription: active({ paidUntil: new Date("2027-05-01T00:00:00Z") }) }))).toMatchObject({ cancelDescription: T.cancelConfirmPlain });
+      const end = new Date("2027-05-14T15:00:00Z");
+      expect(model(view({ subscription: sub({ status: "TRIALING", authorized: true, trialEndsAt: end, nextPaymentDate: end }) })))
+        .toMatchObject({ kind: "trialing", cancelDescription: T.cancelConfirmTrial("viernes 14 de mayo") });
+    });
+    it("PAST_DUE sin motivo → texto genérico", () => {
+      expect(model(view({ subscription: active({ status: "PAST_DUE" }) }))).toMatchObject({ text: T.pastDue("el medio de pago fue rechazado") });
+    });
   });
 });

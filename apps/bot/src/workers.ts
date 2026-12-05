@@ -1,6 +1,6 @@
 import cron from "node-cron";
 import { prisma } from "@nutri-bot/db";
-import { botAiRetentionCutoff, enqueueAfterHoursDigest, enqueuePrepInstructions, enqueueServiceReminders, clearExpiredConversationText, expireStalePendingPayments, listConnectedMercadoPagoTenants, listTenantsWithExpiredBotAiQuestions, listTenantsWithExpiredConversationText, listTenantsWithPendingMercadoPagoPayments, purgeExpiredBotAiQuestionsForTenant, reconcileOpenSubscriptions, reconcilePendingPayments, refreshMercadoPagoAccountToken } from "@nutri-bot/db/domain";
+import { botAiRetentionCutoff, enqueueAfterHoursDigest, enqueuePrepInstructions, enqueueServiceReminders, clearExpiredConversationText, expireStalePendingPayments, listConnectedMercadoPagoTenants, listTenantsWithExpiredBotAiQuestions, listTenantsWithExpiredConversationText, listTenantsWithPendingMercadoPagoPayments, purgeExpiredBotAiQuestionsForTenant, reconcileOpenSubscriptions, reconcilePendingPayments, reconcileSubscriptionRefunds, refreshMercadoPagoAccountToken } from "@nutri-bot/db/domain";
 import { listConnectedGoogleCalendarTenants, syncGoogleCalendar } from "@nutri-bot/db/domain/googleCalendar";
 import { outboxOwnershipWhere } from "@nutri-bot/db/domain/outbox";
 import { LEGACY_TENANT_ID } from "@nutri-bot/db/domain/tenantAccess";
@@ -170,6 +170,8 @@ export function startCron(): void {
   cron.schedule("0 6 * * *", () => runMercadoPagoRefresh());
   // HU-029b: conciliación de las suscripciones de Arzium (respaldo del webhook de suscripciones).
   cron.schedule("*/10 * * * *", () => runSubscriptionReconciliation());
+  // HU-029c: chequeo diario de devoluciones y contracargos de los cobros de la suscripción.
+  cron.schedule("20 5 * * *", () => runSubscriptionRefundCheck());
 
   // Privacidad (HU-012/HU-013): el texto del paciente no queda guardado en sesiones vencidas.
   cron.schedule("*/5 * * * *", () => runSessionTextCleanup());
@@ -246,6 +248,24 @@ export async function runSubscriptionReconciliation(): Promise<void> {
     logger.error("Error en conciliación de suscripciones");
   } finally {
     subscriptionsRunning = false;
+  }
+}
+
+let refundCheckRunning = false;
+/** HU-029c: cobros APPROVED de los últimos 180 días → getPayment → devolución total o contracargo. Mismo
+ *  esqueleto que runSubscriptionReconciliation: no se solapa, solo loguea el id interno del cobro y nunca va
+ *  en runStartupJobs. */
+export async function runSubscriptionRefundCheck(): Promise<void> {
+  if (refundCheckRunning) return;
+  refundCheckRunning = true;
+  try {
+    const r = await reconcileSubscriptionRefunds((chargeId) =>
+      logger.warn({ chargeId }, "Error revisando devoluciones de un cobro"));
+    if (r.processed || r.failed) logger.info(r, "Revisión de devoluciones de suscripciones");
+  } catch {
+    logger.error("Error en revisión de devoluciones de suscripciones");
+  } finally {
+    refundCheckRunning = false;
   }
 }
 

@@ -106,6 +106,13 @@ describe("getTenantProfessional / findTenantProfessionalSummary", () => {
     mocks.prisma.agenda.findFirst.mockResolvedValue(agendaOf("t", "ag", 3, { name: "N", title: null, phoneJid: null, botPaused: false }));
     await expect(findTenantProfessionalSummary("t")).resolves.toEqual({ name: "N", title: null, phoneJid: null, botPaused: false });
   });
+
+  it("findTenantProfessionalSummary pide la zona horaria de la profesional (025d)", async () => {
+    mocks.prisma.agenda.findFirst.mockResolvedValue(
+      agendaOf("t", "ag", 3, { name: "N", title: null, phoneJid: null, botPaused: false, timezone: "America/Montevideo" }));
+    await expect(findTenantProfessionalSummary("t")).resolves.toMatchObject({ timezone: "America/Montevideo" });
+    expect(mocks.prisma.agenda.findFirst.mock.calls[0]![0].select.professional.select).toMatchObject({ timezone: true });
+  });
 });
 
 describe("lockTenantScheduling", () => {

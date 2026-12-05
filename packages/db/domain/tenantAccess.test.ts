@@ -11,12 +11,22 @@ const { tx, db } = vi.hoisted(() => {
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     user: { findUnique: vi.fn() },
     tenantMembership: { findMany: vi.fn() },
+    platformAuditEvent: { create: vi.fn() },
+    supportGrant: { findMany: vi.fn() },
   };
   return { tx, db };
 });
 vi.mock("../index", () => ({ prisma: db }));
 
-import { LEGACY_TENANT_ID, listTenantMembers, loadAccessFacts, registerGoogleIdentity, removeTenantMember } from "./tenantAccess";
+import {
+  LEGACY_TENANT_ID,
+  listActiveSupportGrants,
+  listTenantMembers,
+  loadAccessFacts,
+  recordSupportRequest,
+  registerGoogleIdentity,
+  removeTenantMember,
+} from "./tenantAccess";
 
 const now = new Date("2026-11-21T12:00:00Z");
 const identity = { subject: "google-sub-1", email: "daiana@example.test" };
@@ -105,7 +115,19 @@ describe("loadAccessFacts", () => {
   const select = {
     googleSubject: true,
     memberships: { take: 2, orderBy: { tenantId: "asc" }, select: { tenantId: true, role: true } },
+    platformOperator: {
+      select: {
+        revokedAt: true,
+        supportGrants: {
+          where: { revokedAt: null, startsAt: { lte: now }, expiresAt: { gt: now } },
+          orderBy: { expiresAt: "asc" },
+          take: 2,
+          select: { id: true, tenantId: true, mode: true, expiresAt: true },
+        },
+      },
+    },
   };
+  const grant = { id: "g1", tenantId: LEGACY_TENANT_ID, mode: "READ_ONLY", expiresAt: new Date("2026-11-22T12:00:00Z") };
 
   it("User inexistente → null", async () => {
     db.user.findUnique.mockResolvedValue(null);
@@ -119,7 +141,7 @@ describe("loadAccessFacts", () => {
   });
 
   it("User pendiente → linked sin membresías", async () => {
-    db.user.findUnique.mockResolvedValue({ googleSubject: "s", memberships: [] });
+    db.user.findUnique.mockResolvedValue({ googleSubject: "s", memberships: [], platformOperator: null });
     await expect(loadAccessFacts("u", now)).resolves.toEqual({
       linked: true, memberships: [], platformOperator: false, activeSupportGrants: [],
     });
@@ -136,6 +158,41 @@ describe("loadAccessFacts", () => {
     await expect(loadAccessFacts("u", now)).resolves.toEqual({
       linked: true, memberships, platformOperator: false, activeSupportGrants: [],
     });
+  });
+
+  it("025d: el where de grants filtra vigentes (revokedAt null, startsAt <= now, expiresAt > now, take 2)", async () => {
+    db.user.findUnique.mockResolvedValue(null);
+    await loadAccessFacts("u", now);
+    const arg = db.user.findUnique.mock.calls[0]![0] as { select: typeof select };
+    expect(arg.select.platformOperator.select.supportGrants.where).toEqual({
+      revokedAt: null, startsAt: { lte: now }, expiresAt: { gt: now },
+    });
+    expect(arg.select.platformOperator.select.supportGrants.take).toBe(2);
+    expect(db.user.findUnique).toHaveBeenCalledOnce();
+  });
+
+  it("025d: operador activo → platformOperator true y sus grants vigentes", async () => {
+    db.user.findUnique.mockResolvedValue({
+      googleSubject: "s", memberships: [], platformOperator: { revokedAt: null, supportGrants: [grant] },
+    });
+    await expect(loadAccessFacts("u", now)).resolves.toEqual({
+      linked: true, memberships: [], platformOperator: true, activeSupportGrants: [grant],
+    });
+  });
+
+  it("025d: operador revocado → platformOperator false y [] aunque el mock traiga grants", async () => {
+    db.user.findUnique.mockResolvedValue({
+      googleSubject: "s", memberships: [],
+      platformOperator: { revokedAt: new Date("2026-11-20T00:00:00Z"), supportGrants: [grant] },
+    });
+    await expect(loadAccessFacts("u", now)).resolves.toEqual({
+      linked: true, memberships: [], platformOperator: false, activeSupportGrants: [],
+    });
+  });
+
+  it("025d: sin operador → platformOperator false y []", async () => {
+    db.user.findUnique.mockResolvedValue({ googleSubject: "s", memberships: [], platformOperator: null });
+    await expect(loadAccessFacts("u", now)).resolves.toMatchObject({ platformOperator: false, activeSupportGrants: [] });
   });
 
   it("usa el cliente inyectado", async () => {
@@ -200,5 +257,74 @@ describe("Equipo (025b-2, 7.2.1)", () => {
   it("ids vacíos → not_member sin abrir transacción", async () => {
     await expect(removeTenantMember({ tenantId: T, actorUserId: "u-owner", targetUserId: "" })).resolves.toEqual({ ok: false, reason: "not_member" });
     expect(db.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("recordSupportRequest (025d)", () => {
+  const base = {
+    actorUserId: "op", tenantId: LEGACY_TENANT_ID, grantId: "g1", kind: "PAGE" as const,
+    method: "get", path: "/pacientes/abc?token=secreto#x", outcome: "ALLOWED" as const,
+  };
+
+  it("guarda un SUPPORT_REQUEST con path sin query y método en mayúsculas", async () => {
+    db.platformAuditEvent.create.mockResolvedValue({ id: 1n });
+    await expect(recordSupportRequest(base)).resolves.toBe(true);
+    expect(db.platformAuditEvent.create).toHaveBeenCalledWith({
+      data: {
+        action: "SUPPORT_REQUEST", actorUserId: "op", tenantId: LEGACY_TENANT_ID, grantId: "g1",
+        requestKind: "PAGE", outcome: "ALLOWED", method: "GET", path: "/pacientes/abc",
+      },
+      select: { id: true },
+    });
+    expect(JSON.stringify(db.platformAuditEvent.create.mock.calls)).not.toContain("secreto");
+  });
+
+  it("path null se guarda null; método largo se corta a 10", async () => {
+    db.platformAuditEvent.create.mockResolvedValue({ id: 2n });
+    await recordSupportRequest({ ...base, path: null, method: "verylongmethodname", outcome: "DENIED_READ_ONLY", kind: "ACTION" });
+    const data = db.platformAuditEvent.create.mock.calls[0]![0].data;
+    expect(data.path).toBeNull();
+    expect(data.method).toBe("VERYLONGME");
+    expect(data.outcome).toBe("DENIED_READ_ONLY");
+  });
+
+  it("error de Prisma → false, no tira, log con el código y sin path ni ids", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.platformAuditEvent.create.mockRejectedValue(Object.assign(new Error("boom /pacientes/abc"), { code: "P1001" }));
+    await expect(recordSupportRequest(base)).resolves.toBe(false);
+    expect(err).toHaveBeenCalledWith("[support] audit_write_failed code=P1001");
+    const logged = JSON.stringify(err.mock.calls);
+    expect(logged).not.toContain("/pacientes");
+    expect(logged).not.toContain("g1");
+    err.mockRestore();
+  });
+
+  it("error sin código → code=unknown", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.platformAuditEvent.create.mockRejectedValue(new Error("x"));
+    await expect(recordSupportRequest(base)).resolves.toBe(false);
+    expect(err).toHaveBeenCalledWith("[support] audit_write_failed code=unknown");
+    err.mockRestore();
+  });
+});
+
+describe("listActiveSupportGrants (025d, C4)", () => {
+  it("filtra vigentes del tenant (y de operadores activos) y devuelve solo mode y expiresAt", async () => {
+    const expiresAt = new Date("2026-11-22T12:00:00Z");
+    db.supportGrant.findMany.mockResolvedValue([{ mode: "READ_WRITE", expiresAt, reason: "no debería salir", userId: "op" }]);
+    await expect(listActiveSupportGrants(LEGACY_TENANT_ID, now)).resolves.toEqual([{ mode: "READ_WRITE", expiresAt }]);
+    expect(db.supportGrant.findMany).toHaveBeenCalledWith({
+      where: {
+        tenantId: LEGACY_TENANT_ID, revokedAt: null, startsAt: { lte: now }, expiresAt: { gt: now },
+        operator: { revokedAt: null },
+      },
+      orderBy: { expiresAt: "asc" },
+      select: { mode: true, expiresAt: true },
+    });
+  });
+
+  it("tenantId vacío → [] sin consultar", async () => {
+    await expect(listActiveSupportGrants("", now)).resolves.toEqual([]);
+    expect(db.supportGrant.findMany).not.toHaveBeenCalled();
   });
 });

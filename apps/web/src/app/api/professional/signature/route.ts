@@ -14,6 +14,10 @@ export async function GET(): Promise<Response> {
   if (!ctx) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401, headers: NO_STORE });
   }
+  // 025d (C2): segunda barrera además del middleware: soporte nunca ve la firma.
+  if (ctx.access.kind === "support") {
+    return NextResponse.json({ error: "blocked_in_support" }, { status: 403, headers: NO_STORE });
+  }
 
   const img = await getProfessionalSignatureImage(ctx);
   if (!img) return NextResponse.json({ error: "sin firma" }, { status: 404, headers: NO_STORE });
