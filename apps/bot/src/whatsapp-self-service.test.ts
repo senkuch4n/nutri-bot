@@ -31,6 +31,7 @@ vi.mock("@whiskeysockets/baileys", () => ({
   default: seams.socket,
   DisconnectReason: { loggedOut: 401 },
   fetchLatestBaileysVersion: async () => ({ version: [2, 3000, 0] }),
+  fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 0], isLatest: true }),
   useMultiFileAuthState: seams.auth,
 }));
 vi.mock("qrcode", () => ({ default: { toDataURL: seams.encode } }));
