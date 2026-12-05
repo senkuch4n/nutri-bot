@@ -467,3 +467,4 @@ orquestador, para que las revise a la mañana:
 - 029c implementada (migración 20261205200855_subscription_charges aplicada en dev; 5264 tests OK). Turno de migración → 028b-2.
 - 029c → en_revision (reviewer Sonnet).
 - 029c APROBADA (Sonnet, sin cambios). HU-029 aprobada. PR cuando #108 entre a develop. Dev: traslado de Calendar corrido (transferred=1) con OK del usuario; 028b-2 relanzada.
+- 028b-2 → implementando (Sonnet; migracion-prisma) en ../Nutri-Bot-HU028b2, basada en feat/HU-029c-cobros.
