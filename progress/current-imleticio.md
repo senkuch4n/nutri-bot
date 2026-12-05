@@ -1,7 +1,7 @@
 # Bitácora de imleticio
 
 ## HU-034 · Programar una ausencia por rango de fechas
-- [Issue #109](https://github.com/senkuch4n/nutri-bot/issues/109) asignado a `imleticio`; Project #5: **En curso**. Rama `feat/hu-034-ausencias-por-rango` desde `develop` en el worktree `hu-034`.
+- [Issue #109](https://github.com/senkuch4n/nutri-bot/issues/109) asignado a `imleticio`; Project #5: **En revisión**. Rama `feat/hu-034-ausencias-por-rango` desde `develop` en el worktree `hu-034`.
 - [Alcance funcional](../docs/hu-ausencias-por-rango.md) validado y [diseño técnico](../Refactorizaciones/ausencias-por-rango.md) listo. Durante la ausencia, el bot registra la consulta para el regreso sin alerta inmediata. [Plan de desarrollo](../odd/tasks/hu-034-ausencias-por-rango.md): Persistencia y reserva (`6d22302`, `06e4252`), panel (`cf130d9`) y WhatsApp (`d36a5fd`) implementados. Se probó el bloqueo transaccional con Postgres descartable. El ensayo de consultas detectó que el SQL previo perdía el instante UTC al anexar texto en una base no UTC; se corrigió en `0b9afbc`. Postgres descartable confirmó la corrección y el aislamiento de consultas y digest. Suite y typecheck globales, build web y revisión del SQL aprobados; faltan ejecución independiente del flujo del bot y demo en navegador. Sin base real ni mensajes de WhatsApp.
 
 ## HU-024 · Modelo multi-tenant y migración de la base de datos
