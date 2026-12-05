@@ -47,3 +47,6 @@ Escrita a mano (`migrate dev --create-only` es interactivo al dropear columnas c
 1. SELECT de solo lectura de §B12 (`legacy-tenant | t | t`; ya confirmado por el usuario el 2026-12-05).
 2. Deploy normal (`deploy.sh`: pg_dump → build → migrate → up -d). Si el guard corta, no se borró nada.
 3. Después, borrar `GOOGLE_CALENDAR_OWNER_EMAIL` de `deploy/.env` del VPS.
+
+## Corrección (orquestador, 2026-12-05)
+La nota de riesgo sobre `professional.update` sin `select` en `apps/web/src/app/(panel)/ajustes/actions.ts` era incorrecta: todos los `update` llevan `select: { id: true }` (verificado por el reviewer y por el orquestador). No hay riesgo en la ventana migrate → up -d.
