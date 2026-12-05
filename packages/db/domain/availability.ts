@@ -1,5 +1,7 @@
 import {
   dayKeyFromDbDate,
+  dayKeysBetween,
+  dayKeyInTz,
   dayRangeUtc,
   getAvailableSlots,
   isSlotAvailable,
@@ -12,17 +14,31 @@ import { prisma, type Prisma } from "../index";
 
 import { resolveTenantSchedulingContext, type SchedulingContext, type TenantRef } from "./tenantScope";
 
-type AvailabilityClient = Pick<Prisma.TransactionClient, "agenda" | "service" | "availabilityRule" | "availabilityException" | "appointment">;
+type AvailabilityClient = Pick<Prisma.TransactionClient, "agenda" | "service" | "availabilityRule" | "availabilityException" | "agendaAbsence" | "appointment">;
 
 function minLeadMinutes(): number {
   return Number(process.env.MIN_LEAD_MINUTES ?? 120);
 }
 
-async function loadRulesAndExceptions({ tenantId, agendaId }: SchedulingContext["scope"], db: AvailabilityClient = prisma) {
+async function loadRulesAndExceptions(
+  { tenantId, agendaId }: SchedulingContext["scope"],
+  from: Date,
+  to: Date,
+  timezone: string,
+  db: AvailabilityClient = prisma,
+) {
   const where = { agendaId, agenda: { tenantId } };
-  const [rules, exceptions] = await Promise.all([
+  const [rules, exceptions, absences] = await Promise.all([
     db.availabilityRule.findMany({ where: { ...where, active: true } }),
     db.availabilityException.findMany({ where }),
+    db.agendaAbsence.findMany({
+      where: {
+        tenantId, agendaId,
+        startsOn: { lte: new Date(`${dayKeyInTz(to, timezone)}T00:00:00Z`) },
+        endsOn: { gte: new Date(`${dayKeyInTz(from, timezone)}T00:00:00Z`) },
+      },
+      select: { startsOn: true, endsOn: true },
+    }),
   ]);
 
   const coreRules: Rule[] = rules.map((r) => ({
@@ -38,6 +54,19 @@ async function loadRulesAndExceptions({ tenantId, agendaId }: SchedulingContext[
     startTime: e.startTime,
     endTime: e.endTime,
   }));
+
+  // Project only days in the requested window. Full-day blocks already take precedence
+  // over custom hours in core, and none of these synthetic exceptions are persisted.
+  if (absences.length) {
+    const ranges = absences.map(({ startsOn, endsOn }) => ({
+      start: dayKeyFromDbDate(startsOn), end: dayKeyFromDbDate(endsOn),
+    }));
+    for (const dayKey of dayKeysBetween(from, to, timezone)) {
+      if (ranges.some(({ start, end }) => start <= dayKey && dayKey <= end)) {
+        coreExceptions.push({ dayKey, type: "BLOCKED" });
+      }
+    }
+  }
 
   return { coreRules, coreExceptions };
 }
@@ -80,7 +109,7 @@ async function listSlots(params: AvailableSlotsParams, { scope, professional: pr
   const service = await prisma.service.findUnique({ where: { id: params.serviceId, tenantId: scope.tenantId } });
   if (!service || !service.active) return [];
 
-  const { coreRules, coreExceptions } = await loadRulesAndExceptions(scope);
+  const { coreRules, coreExceptions } = await loadRulesAndExceptions(scope, params.from, params.to, pro.timezone);
   const busy = await loadBusy(scope, params.from, params.to, params.excludeAppointmentId);
 
   return getAvailableSlots({
@@ -151,7 +180,7 @@ export async function checkSlotAvailable(t: TenantRef, params: {
   const service = await db.service.findUnique({ where: { id: params.serviceId, tenantId: scope.tenantId } });
   if (!service || !service.active) return false;
 
-  const { coreRules, coreExceptions } = await loadRulesAndExceptions(scope, db);
+  const { coreRules, coreExceptions } = await loadRulesAndExceptions(scope, params.startsAt, params.startsAt, pro.timezone, db);
   const end = new Date(params.startsAt.getTime() + service.durationMin * 60_000);
   const busy = await loadBusy(scope, params.startsAt, end, params.excludeAppointmentId, db);
 

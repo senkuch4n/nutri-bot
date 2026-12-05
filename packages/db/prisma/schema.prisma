@@ -88,10 +88,23 @@ model Agenda {
   professional   Professional @relation(fields: [professionalId, tenantId], references: [id, tenantId], onDelete: Restrict)
   availabilityRules      AvailabilityRule[]
   availabilityExceptions AvailabilityException[]
+  absences               AgendaAbsence[]
   appointments           Appointment[]
 
   @@unique([id, tenantId])
   @@index([tenantId, professionalId])
+}
+
+/// Inclusive civil dates in the agenda's timezone. SQL enforces startsOn <= endsOn.
+model AgendaAbsence {
+  id        String   @id @default(cuid())
+  tenantId  String
+  agendaId  String
+  agenda    Agenda   @relation(fields: [agendaId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Restrict)
+  startsOn  DateTime @db.Date
+  endsOn    DateTime @db.Date
+
+  @@index([tenantId, agendaId, startsOn])
 }
 
 /// Professional profile; independent of the identity used to sign in.
