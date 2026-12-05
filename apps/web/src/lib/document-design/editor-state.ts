@@ -53,7 +53,8 @@ export type EditorAction =
   | { type: "select"; target: { zone: DesignZone; id: string } | null }
   | { type: "undo" }
   | { type: "redo" }
-  | { type: "markSaved"; revision: number }
+  /** `saved`: lo que se mandó a guardar (si se siguió editando mientras tanto, eso queda como cambio sin guardar). */
+  | { type: "markSaved"; revision: number; saved?: { doc: DocumentDesignV1; name: string } }
   | { type: "reset"; doc: DocumentDesignV1; name: string; revision: number };
 
 const ZONES: readonly DesignZone[] = ["header", "body", "footer"];
@@ -239,7 +240,12 @@ export function editorReducer(s: EditorState, a: EditorAction): EditorState {
       };
     }
     case "markSaved":
-      return { ...s, savedRevision: a.revision, savedSnapshot: snapshotOf(s.doc, s.name), coalesceKey: null };
+      return {
+        ...s,
+        savedRevision: a.revision,
+        savedSnapshot: a.saved ? snapshotOf(a.saved.doc, a.saved.name) : snapshotOf(s.doc, s.name),
+        coalesceKey: null,
+      };
     case "reset":
       return createEditorState(a.doc, a.name, a.revision);
   }

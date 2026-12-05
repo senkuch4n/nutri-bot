@@ -247,6 +247,15 @@ describe("isDirty", () => {
     expect(s.savedRevision).toBe(4);
   });
 
+  it("edits made while saving stay dirty (markSaved with the sent snapshot)", () => {
+    let s = run(fresh(), { type: "addBlock", zone: "body", block: text(1) });
+    const sent = { doc: s.doc, name: s.name };
+    s = run(s, { type: "addBlock", zone: "body", block: text(2) }, { type: "markSaved", revision: 4, saved: sent });
+    expect(isDirty(s)).toBe(true);
+    expect(run(s, { type: "undo" }).savedRevision).toBe(4);
+    expect(isDirty(run(s, { type: "undo" }))).toBe(false);
+  });
+
   it("is false after undoing back to the saved state", () => {
     let s = run(fresh(), { type: "addBlock", zone: "body", block: text(1) }, { type: "markSaved", revision: 4 });
     s = run(s, { type: "addBlock", zone: "body", block: text(2) });

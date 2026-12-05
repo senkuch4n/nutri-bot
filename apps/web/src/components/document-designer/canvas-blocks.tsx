@@ -118,7 +118,7 @@ function Logo({ ctx, block }: { ctx: CanvasContext; block: Extract<DesignBlock, 
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: FLEX[block.align] }}>
       {/* eslint-disable-next-line @next/next/no-img-element -- ruta autenticada del panel, sin optimizador */}
-      <img src="/api/professional/logo" alt="" style={{ height: pt(ctx, block.heightPt), width: "auto", maxWidth: "100%", objectFit: "contain" }} />
+      <img src="/api/professional/logo" alt="" draggable={false} style={{ height: pt(ctx, block.heightPt), width: "auto", maxWidth: "100%", objectFit: "contain" }} />
     </div>
   );
 }
@@ -391,7 +391,7 @@ function ImageView({ ctx, block }: { ctx: CanvasContext; block: Extract<BodyBloc
     <div style={{ marginTop: pt(ctx, block.marginTopPt), display: "flex", flexDirection: "column", alignItems: FLEX[block.align] }}>
       {asset ? (
         // eslint-disable-next-line @next/next/no-img-element -- ruta autenticada del panel, sin optimizador
-        <img src={`/api/disenos/imagenes/${block.assetId}`} alt="" style={{ width: pt(ctx, width), height: pt(ctx, height), objectFit: "contain" }} />
+        <img src={`/api/disenos/imagenes/${block.assetId}`} alt="" draggable={false} style={{ width: pt(ctx, width), height: pt(ctx, height), objectFit: "contain" }} />
       ) : (
         <div style={{ width: pt(ctx, width), height: pt(ctx, height), background: pdfColors.subtle, display: "grid", placeItems: "center" }}>
           <Ghost ctx={ctx}>Imagen no disponible</Ghost>
