@@ -5,6 +5,7 @@ import { PublicPage } from "@/components/public-page";
 export const metadata: Metadata = {
   title: "Qué es Numa",
   description: "Numa: turnos por WhatsApp y seguimiento clínico para consultorios de nutrición.",
+  alternates: { canonical: "/acerca" },
 };
 
 /** Página de inicio pública (la que figura en Google OAuth como "página principal de la app"). */

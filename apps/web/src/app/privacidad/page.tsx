@@ -4,6 +4,7 @@ import { ARZIUM_CONTACT_EMAIL, PublicPage } from "@/components/public-page";
 export const metadata: Metadata = {
   title: "Política de privacidad — Numa",
   description: "Qué datos trata Numa, para qué, con quién se comparten y cómo ejercer tus derechos.",
+  alternates: { canonical: "/privacidad" },
 };
 
 /** Política de privacidad pública. Requisito de Google OAuth (verificación de la app) y de la Ley 25.326.
