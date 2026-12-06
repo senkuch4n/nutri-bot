@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   findOrCreatePatient: vi.fn(),
   revalidatePath: vi.fn(),
   completeMercadoPagoOAuth: vi.fn(),
+  completeGoogleCalendarOAuth: vi.fn(),
   loadAccessFacts: vi.fn(),
   recordSupportRequest: vi.fn(),
   loadOnboardedClinic: vi.fn(),
@@ -86,6 +87,9 @@ import { AGENDA_TEXT } from "@nutri-bot/core";
 import { createAppointmentAction } from "@/app/(panel)/actions";
 import { GET as getAppointments } from "@/app/api/appointments/route";
 import { GET as completeMercadoPago } from "@/app/api/mercadopago/oauth/callback/route";
+import { GET as completeGoogleCalendar } from "@/app/api/google-calendar/oauth/callback/route";
+
+vi.mock("@nutri-bot/db/domain/googleCalendar", () => ({ completeGoogleCalendarOAuth: mocks.completeGoogleCalendarOAuth }));
 
 beforeEach(() => {
   mocks.license.mockReset().mockResolvedValue({ mode: "full", reason: "not_enrolled" });
@@ -314,13 +318,16 @@ describe("HU-030: licencia de escritura", () => {
     expect(mocks.license).not.toHaveBeenCalled();
   });
 
-  it("bloquea el callback OAuth operativo antes de canjear el código", async () => {
-    mocks.completeMercadoPagoOAuth.mockResolvedValue("rejected");
-    const response = await completeMercadoPago(new Request("https://panel.example.test/api/mercadopago/oauth/callback"));
+  it.each([
+    ["mercadopago", completeMercadoPago, mocks.completeMercadoPagoOAuth],
+    ["google-calendar", completeGoogleCalendar, mocks.completeGoogleCalendarOAuth],
+  ] as const)("bloquea el callback OAuth de %s antes de canjear el código", async (service, callback, complete) => {
+    complete.mockResolvedValue("rejected");
+    const response = await callback(new Request(`https://panel.example.test/api/${service}/oauth/callback`));
     expect(response.status).toBe(303);
     expect(new URL(response.headers.get("location")!).pathname).toBe("/inicio");
     expect(await response.text()).toBe("");
-    expect(mocks.completeMercadoPagoOAuth).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 });
