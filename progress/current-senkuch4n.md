@@ -471,3 +471,12 @@ orquestador, para que las revise a la mañana:
 - 028b-2 implementada (migración 20261205230000_google_calendar_contraction aplicada en dev con migrate deploy; 5264 tests OK). Riesgo anotado: professional.update sin select en ajustes/actions.ts durante la ventana migrate→up.
 - 028b-2 → en_revision (reviewer Sonnet).
 - 028b-2 APROBADA (Sonnet). HU-028 aprobada. Cadena de PRs: #108 (025d) → 029c → 028b-2.
+- #108 mergeado (migración 025d renombrada a 20261205170000_platform_support_access, después de agenda_absences de Leo que ya estaba en prod). #114 (029c) y #115 (028b-2) mergeados a develop.
+- PUBLICADO #116 (025d + 029c): migraciones OK, pero el bot entró en loop de 405 (fetchLatestBaileysVersion da 404 → versión vieja). Hotfix #117 a main (resolveWaVersion: pide la versión a web.whatsapp.com primero); bot reconectado (~45 min caído). #118 lleva el fix a develop.
+- PUBLICADO #119 (028b-2 sola): migración google_calendar_contraction aplicada, columnas google* borradas, bot conectado sin 405.
+- .env de prod: GOOGLE_CALENDAR_OWNER_EMAIL borrada (respaldo en /root/backups/deploy-env-pre-028b2-*.bak, modo 600).
+- Worktrees mergeados borrados.
+
+## 2026-12-06
+- #120 mergeado a develop (robots.txt solo con páginas públicas, canonical en /acerca, /privacidad y /login, borrado lib/age.ts sin uso). Falta publicarlo y reenviar robots.txt en Search Console.
+- Pendientes: recorrido manual del editor de diseños (/plantillas/disenos, Chrome + Safari), pruebas de MP sandbox antes de prender el cobro, #47, test-confirm-attendance.ts, HU-031 (#74) sin asignar.
