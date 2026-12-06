@@ -21,7 +21,9 @@ function expectDeliveryLock(call: number, tenantId: string, messageId: string) {
 }
 vi.mock("@nutri-bot/db/domain/legacySchedulingScope", () => ({ resolveLegacySchedulingScope: outbox.resolveScope }));
 const license = vi.hoisted(() => ({ access: vi.fn(), prepare: vi.fn() }));
+const sweepLicenseNotices = vi.hoisted(() => vi.fn());
 vi.mock("@nutri-bot/db/domain", () => ({
+  runTenantLicenseNoticeEmails: sweepLicenseNotices,
   getTenantAccess: (...args: unknown[]) => license.access(...args) ?? { mode: "full", reason: "not_enrolled" },
   prepareQueuedReminder: license.prepare,
   reconcilePendingPayments: mocks.reconcile, expireStalePendingPayments: mocks.expire,
@@ -53,6 +55,40 @@ vi.mock("./logger", () => ({ logger: { info: mocks.info, warn: mocks.warn, error
 import { runGoogleCalendarSync, runServiceReminders, runStartupJobs, runSubscriptionReconciliation, runSubscriptionRefundCheck, startCron, startOutboxConsumer } from "./workers";
 import { sendDocument, sendText } from "./whatsapp";
 import { OUTBOX_INCLUDE } from "./outbound-payload";
+
+describe("license notice cron (HU-030)", () => {
+  it("runs the DB sweep without a WhatsApp tenant or transport", async () => {
+    vi.resetAllMocks();
+    vi.stubEnv("AUTH_URL", "https://panel.example.test");
+    vi.stubEnv("ARZIUM_RESEND_API_KEY", "test-key");
+    vi.stubEnv("ARZIUM_LICENSE_NOTICE_FROM", "test@example.test");
+    const request = vi.fn().mockRejectedValue(new Error("Live provider not allowed"));
+    vi.stubGlobal("fetch", request);
+    vi.useFakeTimers();
+    const at = new Date("2026-12-06T06:00:00Z");
+    vi.setSystemTime(at);
+    try {
+      sweepLicenseNotices.mockResolvedValue({ nextCursor: null });
+      startCron();
+      const jobs = mocks.schedule.mock.calls.filter(([expr]) => expr === "*/2 * * * *");
+      expect(jobs).toHaveLength(1);
+      await jobs[0]![1]();
+      expect(sweepLicenseNotices).toHaveBeenCalledTimes(1);
+      expect(sweepLicenseNotices).toHaveBeenCalledWith(at, expect.any(Function), {
+        regularizationLink: "https://panel.example.test/ajustes/suscripcion",
+      });
+      expect(botStatus.findMany).not.toHaveBeenCalled();
+      expect(outbox.resolveScope).not.toHaveBeenCalled();
+      expect(sendText).not.toHaveBeenCalled();
+      expect(sendDocument).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("outbox bound to a WhatsApp connection", () => {
   it("fails closed when the bound tenant has no primary agenda, without looking up the legacy installation", async () => {
@@ -649,7 +685,7 @@ describe("WhatsApp-intent sweeps", () => {
   const schedules = [
     { name: "reminders", index: 1, expression: "*/5 * * * *", run: mocks.serviceReminders, result: { reminders: 0, confirmations: 0 } },
     { name: "prep", index: 2, expression: "*/15 * * * *", run: mocks.prep, result: 0 },
-    { name: "digest", index: 9, expression: "* * * * *", run: mocks.digest, result: { digested: 0, outboundId: null } },
+    { name: "digest", index: 10, expression: "* * * * *", run: mocks.digest, result: { digested: 0, outboundId: null } },
   ];
 
   beforeEach(() => {

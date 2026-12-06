@@ -11,6 +11,8 @@ import { env } from "./env";
 import { logger } from "./logger";
 import { getBotAiConfig } from "./ai/runtime";
 import { getConversationTenant } from "./tenant";
+import { runTenantLicenseNoticeEmails } from "@nutri-bot/db/domain";
+import { createLicenseNoticeWorker } from "./license-notice-worker";
 
 const MAX_ATTEMPTS = 5;
 // Prisma's 5s default is shorter than one Baileys query (60s by default). A send
@@ -175,6 +177,11 @@ async function tick(delivery: OutboxTransport, isStopped: () => boolean): Promis
   }
 }
 
+const runLicenseNotices = createLicenseNoticeWorker(
+  (at, send, settings) => runTenantLicenseNoticeEmails(at, send, settings),
+  (message) => logger.error(message),
+);
+
 export function startCron(): void {
   cron.schedule("* * * * *", () => reconcilePayments());
   // HU-014: recordatorios por servicio (incluye el pedido de confirmación de asistencia).
@@ -190,6 +197,8 @@ export function startCron(): void {
   cron.schedule("*/10 * * * *", () => runSubscriptionReconciliation());
   // HU-029c: chequeo diario de devoluciones y contracargos de los cobros de la suscripción.
   cron.schedule("20 5 * * *", () => runSubscriptionRefundCheck());
+  // HU-030: avisos por email independientes de la sesión de WhatsApp.
+  cron.schedule("*/2 * * * *", runLicenseNotices);
 
   // Privacidad (HU-012/HU-013): el texto del paciente no queda guardado en sesiones vencidas.
   cron.schedule("*/5 * * * *", () => runSessionTextCleanup());
