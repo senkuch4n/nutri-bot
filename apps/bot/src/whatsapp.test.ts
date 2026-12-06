@@ -22,6 +22,7 @@ vi.mock("@whiskeysockets/baileys", () => ({
   default: mocks.makeWASocket,
   DisconnectReason: { loggedOut: 401 },
   fetchLatestBaileysVersion: async () => ({ version: [2, 3000, 0] }),
+  fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 0], isLatest: true }),
   normalizeMessageContent: (m: unknown) => m,
   useMultiFileAuthState: mocks.useAuth,
 }));
