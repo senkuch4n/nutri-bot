@@ -63,6 +63,7 @@ model User {
   googleCalendarOAuthStates GoogleCalendarOAuthState[]
   /// HU-029: suscripciones que esta persona inició (prueba gratis una vez por persona, D7b).
   startedSubscriptions      TenantSubscription[]
+  licenseNoticeDeliveries   TenantLicenseNoticeDelivery[]
   /// HU-025 (025d): operador de Arzium (soporte) y eventos de auditoría de plataforma que hizo.
   platformOperator          PlatformOperator?
   platformAuditEvents       PlatformAuditEvent[]
@@ -1723,12 +1724,45 @@ model TenantSubscription {
 
   events  SubscriptionEvent[]
   charges SubscriptionCharge[]
+  licenseNoticeDeliveries TenantLicenseNoticeDelivery[]
 
   @@unique([id, tenantId])
   @@index([tenantId, createdAt])
   @@index([status])
   @@index([startedByUserId])
   @@index([offerId])
+}
+
+enum TenantLicenseNoticeDeliveryState {
+  READY
+  SENDING
+  RETRYABLE
+  ACCEPTED
+  STOPPED
+}
+
+/// HU-030: deduplication and retry state. No checkout or account email is retained.
+model TenantLicenseNoticeDelivery {
+  id             String                           @id @default(cuid())
+  tenantId       String
+  subscriptionId String
+  subscription   TenantSubscription               @relation(fields: [subscriptionId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  mode           BillingMode
+  recipientId    String
+  recipient      User                             @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  kind           String
+  effectiveAt    DateTime
+  addressHash    String
+  subject        String
+  text           String
+  state          TenantLicenseNoticeDeliveryState @default(READY)
+  attempt        Int                              @default(0)
+  firstAttemptAt DateTime?
+  leaseUntil     DateTime?
+
+  @@unique([tenantId, mode, kind, effectiveAt, recipientId], map: "TenantLicenseNoticeDelivery_dedupe_key")
+  @@index([subscriptionId, tenantId])
+  @@index([recipientId])
 }
 
 /// HU-029: log de lo que se consultó y aplicó (webhook, conciliación, panel). Resumen, nunca el cuerpo

@@ -1601,7 +1601,7 @@ export async function reconcileOpenSubscriptions(
 // License access (HU-030) and onboarding authorization (HU-026)
 // ---------------------------------------------------------------------------
 
-const tenantLicenseMode = () => process.env.NODE_ENV === "production" ? "LIVE" : "SANDBOX";
+export const tenantLicenseMode = (): BillingMode => process.env.NODE_ENV === "production" ? "LIVE" : "SANDBOX";
 
 /** HU-030. Historical local authorization distinguishes an established clinic from an unfinished
  * checkout. It is not evidence of current coverage and does not grant write access. */
@@ -1613,12 +1613,12 @@ export async function hasVerifiedTenantEnrollment(tenantId: string): Promise<boo
   return enrollment !== null;
 }
 
-/** HU-030. Use verified local facts even when billing credentials are unavailable. */
-export async function getTenantAccess(tenantId: string, at: Date): Promise<TenantLicense> {
+/** HU-030. Share the same verified local facts between access and notices. */
+export async function readTenantLicenseFacts(tenantId: string, mode = tenantLicenseMode()) {
   const subscriptions = await prisma.tenantSubscription.findMany({
-    where: { tenantId, mode: tenantLicenseMode() },
+    where: { tenantId, mode },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { status: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true },
+    select: { id: true, status: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true },
   });
   const paidUntil = subscriptions.reduce<Date | null>(
     (latest, { paidUntil }) => paidUntil && (!latest || paidUntil > latest) ? paidUntil : latest,
@@ -1626,7 +1626,12 @@ export async function getTenantAccess(tenantId: string, at: Date): Promise<Tenan
   );
   // A replacement checkout must not revoke a previously paid period.
   const current = subscriptions.find((row) => row.status !== "CANCELED") ?? subscriptions[0];
-  return resolveTenantLicense(current ? { ...current, paidUntil } : null, at);
+  return current ? { ...current, paidUntil } : null;
+}
+
+/** HU-030. Use verified local facts even when billing credentials are unavailable. */
+export async function getTenantAccess(tenantId: string, at: Date): Promise<TenantLicense> {
+  return resolveTenantLicense(await readTenantLicenseFacts(tenantId), at);
 }
 
 /** HU-026 la consulta para decidir si un consultorio nuevo puede operar. Solo lectura.
