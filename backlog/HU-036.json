@@ -4,11 +4,11 @@
   "slug": "prueba-sin-tarjeta",
   "titulo": "Prueba gratis de 30 días sin tarjeta para cada consultorio",
   "origen": "Issue #124; pedido del usuario: un mes gratis sin tarjeta y cobro al terminar los 30 días.",
-  "estado": "validada",
+  "estado": "arquitectura_lista",
   "intentos_revision": 0,
   "hu": "docs/hu-prueba-sin-tarjeta.md",
-  "sdd": null,
+  "sdd": "Refactorizaciones/prueba-sin-tarjeta.md",
   "rama": "feat/HU-036-prueba-sin-tarjeta",
   "lock": "https://github.com/senkuch4n/nutri-bot/issues/124",
-  "notas": "Depende de que la HU-030 (#73) esté mergeada en develop. Lleva migración: necesita turno de migración antes de implementar. Validada por el usuario el 2026-12-22 (D1–D9, recomendaciones aceptadas). Antes de cerrar la SDD: verificar en el sandbox de Mercado Pago el uso de start_date para fijar la fecha del primer cobro."
+  "notas": "Depende de que la HU-030 (#73) esté mergeada en develop; la SDD se diseñó sobre 730367b y hay que revalidarla después de ese merge (§0). Lleva migración: necesita turno de migración antes de implementar. Validada por el usuario el 2026-12-22 (D1–D9). D4 cerrada: free_trial en días enteros redondeado para arriba, sin start_date ni más sandbox. SDD en 8 cortes; decisiones P1–P4 validadas por el usuario el 2026-12-22 (§10)."
 }

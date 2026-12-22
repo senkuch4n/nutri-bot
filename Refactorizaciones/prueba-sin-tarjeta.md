@@ -1,0 +1,846 @@
+# SDD · HU-036 · Prueba gratis de 30 días sin tarjeta
+
+HU: `docs/hu-prueba-sin-tarjeta.md` (validada 2026-12-22, D1–D9; D4 cerrada el mismo día con redondeo a
+días enteros). Issue [#124](https://github.com/senkuch4n/nutri-bot/issues/124) · responsable
+`senkuch4n` · **lleva migración** · **bloqueada para implementar hasta que la HU-030 (#73) esté en
+`develop`**.
+
+## 0. Base del diseño y qué revalidar
+
+| Ref | Commit | Uso |
+|---|---|---|
+| `origin/feat/hu-030-control-licencia` | `730367b75551ee16505b3dae598abe04b3c9bd96` | Archivos de licencia, avisos, gate, bot y `subscriptions.ts`. **Todas las citas `path:línea` de esta SDD son de este commit.** |
+| `origin/develop` | `5935a97b963693dae42e103a5793850f102eb9ae` | El resto. Lo que tiene de más sobre la base de la HU-030 (`ce4adb1`) no toca archivos de esta HU. |
+
+Antes de empezar C1, con la HU-030 mergeada:
+
+1. `git diff 730367b origin/develop -- packages/core/src/tenant-license.ts packages/core/src/tenant-license-notices.ts packages/db/domain/subscriptions.ts packages/db/domain/tenant-license-notices.ts packages/db/prisma apps/bot/src/workers.ts apps/web/src/lib/onboarding-subscription-gate.ts apps/web/src/lib/tenant-context.ts apps/web/src/components/shell/license-notice-banner.tsx`.
+2. Confirmar: forma de `resolveTenantLicense` y `readTenantLicenseFacts`; unicidad
+   `TenantLicenseNoticeDelivery_dedupe_key`; última migración (la nueva va después); quién llama a
+   `getTenantAccess` (§5).
+3. Ver qué quedó de las correcciones A y B (§0.1) y ajustar C2 y C3.
+
+### 0.1 Correcciones pedidas a `imleticio` dentro de la HU-030
+
+| | Pedido | Dónde | Si la rechaza |
+|---|---|---|---|
+| **A** | Cancelar durante una prueba de MP conserva el acceso hasta el fin de esa prueba. | `packages/core/src/tenant-license.ts:23`, `tenant-license-notices.ts:13` | **La prueba de Numa no depende de esto**: el acceso sale de `TenantTrial`, no de la suscripción cancelada. Solo quedan afuera las pruebas de MP por promoción (`allowTrial`), y contradicen el texto actual "La prueba termina el…" (`subscription-billing.ts:664`). Si acepta el criterio pero no el trabajo, C2 saca la condición en esas dos líneas. |
+| **B** | Una suscripción que nunca se autorizó (`PENDING` abierta o `CANCELED` abandonada) no cuenta como incorporación: no suspende a un exento. | `packages/db/domain/subscriptions.ts:1618-1629` | La HU-036 **la necesita sí o sí** (checkout abandonado, exento que mira). C3 ya reescribe esa función: agrega `authorizedAt: { not: null }` al `where` y sus tests. Suma unas 30 líneas a C3; el resto del diseño no cambia. |
+
+### 0.2 Lo que cambia la HU-036 (no se le pide a la HU-030)
+
+Prueba propia y su registro, exención, límite de 72 h (D3), margen de 24 h y su aviso (D5), avisos sin
+suscripción, primer cobro alineado (D4), días gratis solo por promoción (D6), puerta del panel, textos y
+extensión (D7). **D5 cambia dos tests de la HU-030**, a propósito: el borde de `TRIALING` en
+`tenant-license.test.ts` y en `tenant-license-notices.test.ts` (hoy esperan suspensión exacta al fin de la
+prueba).
+
+---
+
+## 1. Resumen funcional
+
+Al completar el registro, la misma transacción crea una prueba de 30 × 24 h para el consultorio
+(`TenantTrial`), sin tarjeta y sin tocar Mercado Pago. Mientras dura, se usa todo; al vencer, con el cobro
+prendido, el consultorio pasa a la solo lectura de la HU-030. Los consultorios que ya existían quedan
+marcados como exentos. Si la titular carga la tarjeta antes, el checkout pide a MP un `free_trial` en
+**días enteros redondeado para arriba**: el primer cobro nunca es anterior al fin de la prueba y, a lo
+sumo, se corre un día, con acceso. Cuando el cobro global se prende, nadie se corta antes de 72 horas.
+
+### 1.1 Decisiones de diseño
+
+| # | Decisión | Motivo |
+|---|---|---|
+| N1 | Tabla `TenantTrial` (una fila por consultorio, `usedByUserId` único), no columnas sueltas en `Tenant`. | La base garantiza D9: una por consultorio (PK) y una por cuenta de Google (único). |
+| N2 | Quien ya usó su prueba también recibe fila, con `endsAt = startedAt` y `usedByUserId = null`. | "Mismo estado que una prueba vencida" sin un caso aparte; D3 y D7 funcionan igual. |
+| N3 | Exento = `Tenant.billingExemptAt` no nulo. Un consultorio sin fila ni marca (alta a medias, fixtures) se comporta **como hoy en la HU-030**. | La exención no se deduce de "no tiene suscripción". |
+| N4 | La habilitación del cobro es un dato de la base (`SubscriptionBillingSwitch`). **La escribe solo el bot**; la política de licencia lee solo la base, nunca la variable. | Un único escritor y un único lector: web y bot no pueden discrepar (§4.4). |
+| N5 | El checkout alineado se guarda como una prueba de MP común (`trialGranted`, `trialLength = N`, `DAYS`) más `numaTrialEndsAt`. | `trial_mismatch`, `resolveTrialEnd`, estado `TRIALING` y período pagado siguen sin cambios. |
+| N6 | Un checkout alineado no se recrea mientras la prueba siga: MP cuenta desde la **creación** (S9), así que la fecha no se mueve. | "Retomar un checkout viejo". Reemplaza a la regla de 1 hora de DP1 solo para estos. |
+| N7 | Los días de prueba de un plan se dan **solo** con una oferta `allowTrial` sin usar. | D6 vale aunque el plan de 7 días siga activo; no depende del orden del deploy. |
+| N8 | Sin cambios en los puntos de corte de la HU-030: panel, portal, bot, outbox y crons ya consultan `getTenantAccess`. | Alcanza con cambiar lo que devuelve. |
+
+---
+
+## 2. Workspaces afectados
+
+| Workspace | ¿Cambia? | Qué |
+|---|---|---|
+| `packages/core` | **Sí** | `numa-trial.ts` (nuevo), política de licencia, avisos, elegibilidad de promociones, textos. |
+| `packages/db` | **Sí** | Migración, `tenantTrial.ts` (nuevo), registro, `subscriptions.ts`, avisos, `trial-extend`, probes. |
+| `apps/web` | **Sí** | Puerta del panel, `/inicio`, franja, pantalla Suscripción, mensaje de solo lectura. |
+| `apps/bot` | **Sí, mínimo** | Registrar la habilitación del cobro al arrancar y cada 2 minutos. La conversación no cambia. |
+
+Variables nuevas: ninguna.
+
+---
+
+## 3. Esquema
+
+Una sola migración: `numa_trials` (después de `20261206002029_tenant_license_notices`).
+
+### 3.1 Prisma
+
+```prisma
+model Tenant {
+  // … existente
+  /// HU-036: consultorio con el registro completo antes de publicar la prueba. No vence.
+  billingExemptAt        DateTime?
+  trial                  TenantTrial?
+  licenseNoticeDeliveries TenantLicenseNoticeDelivery[]
+}
+
+model User {
+  // … existente
+  numaTrial        TenantTrial?
+  trialExtensions  TenantTrialExtension[]
+}
+
+/// HU-036: prueba propia de Numa (30 × 24 h desde que se completa el registro). Nunca se crea en MP.
+model TenantTrial {
+  tenantId     String   @id
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// Titular que gastó su única prueba acá (D9). null = ya la había usado: endsAt = startedAt.
+  usedByUserId String?  @unique
+  usedBy       User?    @relation(fields: [usedByUserId], references: [id], onDelete: Restrict)
+  startedAt    DateTime
+  /// Solo lo cambia una extensión (D7). Suscribirse, cancelar o prender el cobro no lo tocan.
+  endsAt       DateTime
+  extensions   TenantTrialExtension[]
+}
+
+/// HU-036 (D7): auditoría de extensiones. Solo se inserta.
+model TenantTrialExtension {
+  id             String      @id @default(cuid())
+  tenantId       String
+  trial          TenantTrial @relation(fields: [tenantId], references: [tenantId], onDelete: Restrict)
+  previousEndsAt DateTime
+  newEndsAt      DateTime
+  /// Operador de Arzium (PlatformOperator activo al extender).
+  actorUserId    String
+  actor          User        @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  reason         String      @db.VarChar(200)
+  createdAt      DateTime    @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([actorUserId])
+}
+
+/// HU-036 (D3): última habilitación del cobro por modo. La escribe solo el bot.
+model SubscriptionBillingSwitch {
+  mode      BillingMode @id
+  /// null = cobro apagado.
+  enabledAt DateTime?
+}
+
+model TenantSubscription {
+  // … existente
+  /// HU-036 (D4): fin de la prueba de Numa al que se alineó este checkout. null = no se alineó.
+  numaTrialEndsAt DateTime?
+}
+
+model TenantLicenseNoticeDelivery {
+  // … existente, salvo:
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// HU-036: null = aviso de la prueba de Numa, sin suscripción.
+  subscriptionId String?
+  subscription   TenantSubscription? @relation(fields: [subscriptionId, tenantId], references: [id, tenantId], onDelete: Cascade)
+}
+```
+
+`onDelete: Restrict` en `usedBy` es intencional: `forget-pending` no puede borrar a quien ya usó la prueba.
+
+### 3.2 SQL (generar con `--create-only`, comparar y agregar CHECK y backfill)
+
+Comparado con la salida de `prisma migrate diff` entre los dos schemas (sin base): coincide, salvo los CHECK y
+el backfill, que van a mano.
+
+```sql
+ALTER TABLE "Tenant" ADD COLUMN "billingExemptAt" TIMESTAMP(3);
+ALTER TABLE "TenantSubscription" ADD COLUMN "numaTrialEndsAt" TIMESTAMP(3);
+ALTER TABLE "TenantLicenseNoticeDelivery" ALTER COLUMN "subscriptionId" DROP NOT NULL;
+
+CREATE TABLE "TenantTrial" (
+    "tenantId" TEXT NOT NULL,
+    "usedByUserId" TEXT,
+    "startedAt" TIMESTAMP(3) NOT NULL,
+    "endsAt" TIMESTAMP(3) NOT NULL,
+    CONSTRAINT "TenantTrial_pkey" PRIMARY KEY ("tenantId")
+);
+CREATE TABLE "TenantTrialExtension" (
+    "id" TEXT NOT NULL,
+    "tenantId" TEXT NOT NULL,
+    "previousEndsAt" TIMESTAMP(3) NOT NULL,
+    "newEndsAt" TIMESTAMP(3) NOT NULL,
+    "actorUserId" TEXT NOT NULL,
+    "reason" VARCHAR(200) NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "TenantTrialExtension_pkey" PRIMARY KEY ("id")
+);
+CREATE TABLE "SubscriptionBillingSwitch" (
+    "mode" "BillingMode" NOT NULL,
+    "enabledAt" TIMESTAMP(3),
+    CONSTRAINT "SubscriptionBillingSwitch_pkey" PRIMARY KEY ("mode")
+);
+
+CREATE UNIQUE INDEX "TenantTrial_usedByUserId_key" ON "TenantTrial"("usedByUserId");
+CREATE INDEX "TenantTrialExtension_tenantId_createdAt_idx" ON "TenantTrialExtension"("tenantId", "createdAt");
+CREATE INDEX "TenantTrialExtension_actorUserId_idx" ON "TenantTrialExtension"("actorUserId");
+
+ALTER TABLE "TenantTrial" ADD CONSTRAINT "TenantTrial_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "TenantTrial" ADD CONSTRAINT "TenantTrial_usedByUserId_fkey" FOREIGN KEY ("usedByUserId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "TenantTrialExtension" ADD CONSTRAINT "TenantTrialExtension_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "TenantTrial"("tenantId") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "TenantTrialExtension" ADD CONSTRAINT "TenantTrialExtension_actorUserId_fkey" FOREIGN KEY ("actorUserId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "TenantLicenseNoticeDelivery" ADD CONSTRAINT "TenantLicenseNoticeDelivery_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- A mano: Prisma no modela CHECK.
+ALTER TABLE "TenantTrial" ADD CONSTRAINT "TenantTrial_window" CHECK ("endsAt" >= "startedAt");
+ALTER TABLE "TenantTrialExtension"
+  ADD CONSTRAINT "TenantTrialExtension_forward" CHECK ("newEndsAt" > "previousEndsAt"),
+  ADD CONSTRAINT "TenantTrialExtension_reason" CHECK (char_length(btrim("reason")) >= 3);
+ALTER TABLE "TenantSubscription" ADD CONSTRAINT "TenantSubscription_numa_trial_days" CHECK (
+  "numaTrialEndsAt" IS NULL OR ("trialGranted" AND "trialUnit" = 'DAYS' AND "trialLength" IS NOT NULL));
+
+-- Backfill: registro completo = tiene agenda principal (misma regla que loadOnboardedClinic).
+UPDATE "Tenant" t SET "billingExemptAt" = CURRENT_TIMESTAMP
+ WHERE t."id" = 'legacy-tenant'
+    OR EXISTS (SELECT 1 FROM "Agenda" a WHERE a."tenantId" = t."id" AND a."isPrimary");
+```
+
+- Los registros a medias no tienen agenda principal: no quedan exentos y empiezan la prueba al terminar.
+- Ninguna columna `NOT NULL` nueva en tablas con filas. `SubscriptionBillingSwitch` nace vacía = apagado.
+- La migración **no toca planes** (§4.6).
+
+### 3.3 Binario viejo entre `migrate` y `up -d`, y rollback
+
+- Todo es aditivo o relaja un `NOT NULL`; el cliente Prisma viejo no lee las columnas nuevas.
+- **Único hueco:** si en esa ventana el binario viejo completa un registro, el consultorio queda sin fila y
+  sin marca. No se bloquea nada (N3), pero no tiene contador. Se detecta con la consulta 1 de §9 (tiene que
+  dar 0 filas). Por eso se publica con el alta pública y el cobro apagados.
+- **Rollback solo de código:** primero apagar el cobro (con él prendido, la HU-030 cierra el panel a los
+  consultorios en prueba). Tablas y columnas quedan sin uso. Las suscripciones alineadas siguen siendo
+  pruebas de MP válidas. El binario de la HU-030 no pide avisos de consultorios sin suscripción, así que no
+  lee las filas con `subscriptionId` nulo.
+- **Rollback de la base:** con el `pg_dump` del deploy, junto con el código. No hay `DROP` a mano: borraría
+  quién usó la prueba.
+
+---
+
+## 4. Contrato compartido
+
+### 4.1 `packages/core/src/numa-trial.ts` (nuevo, puro)
+
+```ts
+export const NUMA_TRIAL_MS = 30 * 24 * 3_600_000;        // D2
+export const BILLING_ENABLED_GRACE_MS = 72 * 3_600_000;  // D3
+export const FIRST_CHARGE_MARGIN_MS = 24 * 3_600_000;    // D5
+export const NUMA_TRIAL_MAX_REMAINING_DAYS = 90;         // tope de una extensión (= tope de un plan)
+
+export type OwnAccessFacts = {
+  /** Marca de exento Y todavía sin cobertura verificada de una suscripción. */
+  exempt: boolean;
+  trial: null | {
+    startedAt: Date;
+    endsAt: Date;
+    /** Última habilitación del cobro. null = apagado. */
+    billingEnabledAt: Date | null;
+  };
+};
+export const NO_OWN_ACCESS: OwnAccessFacts; // { exempt: false, trial: null }
+
+/** max(endsAt, billingEnabledAt + 72 h). null = cobro apagado: sin límite. */
+export function numaAccessDeadline(trial: NonNullable<OwnAccessFacts["trial"]>): Date | null;
+
+/** ceil((endsAt - now) / 24 h), mínimo 1; null si now >= endsAt. 12,5 días → 13. */
+export function numaTrialCheckoutDays(endsAt: Date, now: Date): number | null;
+
+/** now + numaTrialCheckoutDays × 24 h: primer cobro si se carga la tarjeta ahora. null si ya terminó. */
+export function numaFirstChargeAt(endsAt: Date, now: Date): Date | null;
+
+export type NumaTrialStage =
+  | { kind: "none" }
+  | { kind: "running"; endsAt: Date; daysLeft: number; urgent: boolean }
+  | { kind: "card_ready"; endsAt: Date; firstChargeAt: Date }
+  | { kind: "confirming_charge" }
+  | { kind: "deadline"; trialEndsAt: Date; trialOver: boolean; endsAt: Date }
+  | { kind: "ended"; endsAt: Date; alreadyUsed: boolean };
+
+/** Una sola lectura para franja, pantalla y emails. */
+export function resolveNumaTrialStage(facts: TenantLicenseFacts | null, own: OwnAccessFacts, at: Date): NumaTrialStage;
+
+export const NUMA_TRIAL_TEXT; // textos exactos de la HU §4, sin variantes
+```
+
+`resolveNumaTrialStage`, en este orden:
+
+1. Exento, sin `trial` o con `facts.paidUntil` no nulo (ya pagó: rige la HU-030) → `none`.
+2. `TRIALING` con `F = facts.trialEndsAt`: `at < F` → `card_ready` (`endsAt` = fin de la prueba; si ya pasó,
+   `F`); `at < F + 24 h` → `confirming_charge`.
+3. Cobro apagado: `at < endsAt` → `running` con `urgent: false`; si no → `none`.
+4. Límite de D3 posterior al fin de la prueba y `at < límite` → `deadline`.
+5. `at < endsAt` → `running`, `urgent` si faltan 72 h o menos.
+6. `ended` (`alreadyUsed` = `endsAt` igual a `startedAt`).
+
+### 4.2 Política de licencia (`packages/core/src/tenant-license.ts:17`)
+
+```ts
+export type TenantLicense =
+  | { mode: "full"; reason: "not_enrolled" | "exempt" | "billing_off" }
+  | { mode: "full"; reason: "trial" | "paid" | "grace" | "numa_trial" | "billing_deadline" | "charge_pending"; endsAt: Date }
+  | { mode: "read_only"; reason: "suspended" | "trial_ended" };
+
+export function resolveTenantLicense(
+  facts: TenantLicenseFacts | null, at: Date, own: OwnAccessFacts = NO_OWN_ACCESS,
+): TenantLicense;
+```
+
+`TenantLicenseFacts` no cambia. Con `own` por defecto rige la HU-030, salvo D5. `endsAt` sigue existiendo en
+todo acceso con fin: el outbox lo usa para cortar a mitad de envío (`apps/bot/src/workers.ts:112`).
+
+**Tabla de verdad.** `P` = `paidUntil`; `F` = `trialEndsAt` de la suscripción de MP; `T` = fin de la prueba
+de Numa; `E` = habilitación del cobro; `L` = max(`T`, `E` + 72 h). Gana la **primera** fila que se cumple;
+todos los finales son excluidos (`at < fin`).
+
+| # | Condición | Resultado | `endsAt` |
+|---|---|---|---|
+| 1 | `at < P`, con cualquier estado (también cancelada o con otro checkout) | `full` · `paid` | `P` |
+| 2 | Exento (y nunca tuvo cobertura verificada) | `full` · `exempt` | — |
+| 3 | `at < F` (`TRIALING`, `PAST_DUE` o promoción cancelada: corrección A) | `full` · `trial` | `F` |
+| 4 | `at < T` | `full` · `numa_trial` | `T` |
+| 5 | Hay prueba de Numa y el cobro está apagado | `full` · `billing_off` | — |
+| 6 | `at < L` | `full` · `billing_deadline` | `L` |
+| 7 | `TRIALING` y `at < F + 24 h` | `full` · `charge_pending` | `F` + 24 h |
+| 8 | Renovación rechazada hace menos de 48 h y no cancelada | `full` · `grace` | rechazo + 48 h |
+| 9 | Sin hechos de suscripción y sin prueba de Numa | `full` · `not_enrolled` | — |
+| 10 | Prueba de Numa y nunca pagó | `read_only` · `trial_ended` | — |
+| 11 | El resto | `read_only` · `suspended` | — |
+
+Casos que salen de la tabla (todos con test):
+
+| Caso | Filas | Resultado |
+|---|---|---|
+| Checkout abierto o abandonado durante la prueba | 4 | No es un hecho (corrección B): sigue en prueba. |
+| Alineada y cancelada antes de `F` | 4, 6, 10 | Acceso hasta `T` (o `L`); el día de redondeo no se conserva. |
+| Primer cobro rechazado después de `F` | 6 u 11/10 | Pasa a `PAST_DUE`: el margen (7) no aplica; si sigue `L`, conserva acceso. |
+| Autorizada sin prueba, cobro sin verificar | 6 o 10 | Solo lectura, salvo que siga vigente `L`. |
+| Exento con autorización y cobro pendiente o rechazado | 2 | Sigue exento hasta la primera cobertura verificada (P2). |
+| Exento con su único pago devuelto por completo | 2 | Vuelve a exento: la HU-030 recalcula `paidUntil` a nulo. |
+| Cobro apagado y prendido de nuevo | 5 → 6 | `E` cambia; otras 72 h. |
+
+### 4.3 `packages/db/domain/tenantTrial.ts` (nuevo) y registro
+
+```ts
+type Db = Pick<Prisma.TransactionClient, "tenantTrial" | "tenantSubscription">;
+
+/** Prueba usada por el consultorio o la persona: TenantTrial, o MP con trialGranted y authorizedAt.
+ *  Sin `mode` mira los dos. Reemplaza a priorTrialUsed (subscriptions.ts:329). */
+export async function hasUsedTrial(db: Db, who: { userId: string; tenantId?: string; mode?: BillingMode }): Promise<boolean>;
+
+/** Dentro de la transacción del registro. Idempotente por PK. */
+export async function startTenantTrial(tx: Prisma.TransactionClient, input: { tenantId: string; userId: string; now: Date }): Promise<void>;
+
+/** Para la puerta del panel: exento o con fila de prueba (vigente o vencida). */
+export async function hasOwnPanelAccess(tenantId: string): Promise<boolean>;
+```
+
+`provisionOnboardedClinic(input, now = new Date())` (`tenantOnboardingProvisioning.ts:9`): después de crear la
+agenda (`:55-58`), en la misma transacción, llama a `startTenantTrial`. No hace falta otro lock: la función ya
+toma `FOR UPDATE` sobre `User` (`:16-19`), que serializa dos registros de la misma persona, y sobre el
+consultorio (`:24-28`). El reintento sale por `existing` (`:40`) sin tocar la prueba. Si falla la prueba,
+se revierte el registro entero.
+
+`tenantTrial.ts` no importa `subscriptions.ts` (evita el ciclo).
+
+### 4.4 Hechos de licencia y habilitación del cobro (`packages/db/domain/subscriptions.ts`)
+
+```ts
+export type TenantLicenseRecord = {
+  subscription: (TenantLicenseFacts & { id: string }) | null;
+  own: OwnAccessFacts;
+};
+export async function readTenantLicenseFacts(tenantId: string, mode?: BillingMode): Promise<TenantLicenseRecord>; // :1617
+export async function getTenantAccess(tenantId: string, at: Date): Promise<TenantLicense>;                        // :1633, misma firma
+
+/** Solo el bot. Escribe si el estado cambió; `enabledAt` no se mueve en un reinicio. */
+export async function syncSubscriptionBillingSwitch(deps?: SubscriptionDeps): Promise<"enabled" | "disabled" | "unchanged">;
+```
+
+`readTenantLicenseFacts`: `tenantSubscription.findMany` con `authorizedAt: { not: null }` (corrección B),
+`tenant.findUnique` (`billingExemptAt`, `trial`) y `subscriptionBillingSwitch.findUnique({ mode })`.
+Después:
+
+- `exempt` = marca no nula **y** ninguna suscripción con `paidUntil` o `trialEndsAt`.
+- `CANCELED` con `numaTrialEndsAt` no nulo → `trialEndsAt: null` (no conserva el día de redondeo).
+- Una falla de lectura se propaga: no se interpreta como exento ni como vencido.
+
+**Por qué no hay carrera entre web y bot.** La variable la leen los dos procesos, pero solo el bot la
+traduce a la base y la licencia consulta solo la base:
+
+- Prender: `createMany({ skipDuplicates: true })` y `updateMany({ where: { mode, enabledAt: null } })`. Un
+  reinicio o dos corridas simultáneas no mueven la hora.
+- Apagar, o quedar mal configurado: `updateMany({ where: { mode, enabledAt: { not: null } }, data: { enabledAt: null } })`.
+- Hasta que el bot lo registra, el cobro cuenta como apagado: nadie se corta antes de tiempo.
+- El instante de D3 es el del registro (arranque del bot, con reintento cada 2 minutos).
+- **Límite aceptado:** apagar y prender sin que el bot arranque en el medio no cuenta como un ciclo. La
+  variable se cambia siempre con `docker compose up -d` de web y bot (§9).
+
+`getTenantSubscriptionGate` (`:1640`) y la pantalla siguen usando la variable: deciden si se puede **pagar**,
+no si se puede **usar**.
+
+### 4.5 Checkout y sincronización (`packages/db/domain/subscriptions.ts`)
+
+`free_trial` verificado en sandbox (`docs/mp-suscripciones-sandbox.md`):
+
+| Valor | Qué se vio |
+|---|---|
+| `7 days` | Creación, lectura y autorización; `next_payment_date` = creación + 7 días (S1, S9, S15). |
+| `1 months` | Solo creación y lectura, `first_invoice_offset: 30` (S1, S16). |
+| Otros (1, 13, 30 días…) | **No hay resultado registrado.** El paso 8 preveía `1 days`, pero el informe no trae evidencia. |
+
+Tampoco se vio nunca un primer cobro **después** de una prueba. El usuario decidió no correr más sandbox:
+se aceptan los enteros por la misma forma (`frequency` entero + `days`), con las defensas de abajo y la
+revisión del primer caso real (§9).
+
+**Alta** (`startWithContext`, `:464`; `createOrAdoptCheckout`, `:566`):
+
+1. `startTenantSubscription` recibe además `expectsTrial?: boolean` (el botón decía "Cargar tarjeta"). Si es
+   `true` y la prueba ya terminó → error nuevo `trial_ended`, sin tocar MP. Solo puede rechazar: las fechas
+   salen de la base. Evita un cobro inmediato a quien dejó la pantalla abierta.
+2. Paso 4 (`:488`): se abandona la `PENDING` con `restart` **o** si está alineada y su `numaTrialEndsAt` ya
+   pasó. Misma `abandonPending`.
+3. Paso 5 (`:521-526`): la prueba del plan se decide solo por la oferta (N7).
+4. **Inmediatamente antes del `POST`** (entre `:583` y `:586`, con el lease tomado y sin nada vivo en MP),
+   `alignToNumaTrial(ctx, row)` relee `TenantTrial`:
+   - vigente → guarda `trialGranted: true`, `trialLength: numaTrialCheckoutDays(...)`, `trialUnit: "DAYS"`,
+     `numaTrialEndsAt: endsAt`;
+   - vencida y la fila venía alineada → la deja sin prueba;
+   - otro caso → no cambia nada.
+
+   Va ahí, y no al crear la fila, porque una `PENDING` sin `checkoutUrl` puede reintentarse días después. La
+   fila guarda lo que se pidió: `trial_mismatch` (`subscription-billing.ts:330-341`) sigue exacto y también
+   valida lo que se adopta por búsqueda.
+5. Una promoción no se suma a la prueba de Numa (P1). `offerUsed` (`:342`) ignora las filas alineadas para no
+   gastarla.
+
+**Retomar** (`resumePendingCheckout`, `:852`), si la fila está alineada (se decide antes de `isCheckoutStale`):
+
+- `now < numaTrialEndsAt` → la URL guardada, sin llamar a MP (N6).
+- `now >= numaTrialEndsAt` → `not_found`. La pantalla se refresca y ofrece suscribirse con cobro al
+  autorizar. No se recrea en silencio un checkout que cobra en el acto.
+
+`isCheckoutStale` no cambia: queda para las promociones.
+
+**Primera autorización** (`applySnapshot`, `:1030-1044`), si la fila está alineada:
+
+- **Nunca antes:** si `nextPaymentDate < numaTrialEndsAt` (tolerancia de 60 s por relojes), se cancela en MP
+  después del commit y queda `REJECTED` / `first_charge_before_trial_end`. El mismo control va en
+  `finalizeCheckout` (`:686`), antes de dar la URL. No aplica si la autorización ya es posterior al fin.
+- **Autorizada después del fin** (pestaña de MP que quedó abierta): `trialEndsAt: null`. El acceso vuelve con
+  el cobro verificado, como toda suscripción con la prueba vencida. "Cuándo autorizó" = el menor entre
+  `lastModified` y ahora, para que un webhook demorado no castigue a quien llegó a tiempo.
+- En los demás casos `resolveTrialEnd` ya devuelve `F` = `next_payment_date`. `assignChargePeriod` empieza el
+  primer mes pago en `F`.
+
+| Cuándo autoriza | Se pide a MP | Primer cobro | Acceso |
+|---|---|---|---|
+| Quedan 12,5 días | 13 días | `T` + 12 h | sin corte |
+| Quedan 2 h | 1 día | 24 h después de crear el checkout | sin corte hasta `F`, más el margen de D5 |
+| Terminó, dentro de las 72 h de D3 | sin prueba | al autorizar | hasta `L` |
+| Terminó | sin prueba | al autorizar | con el cobro verificado |
+
+**Vista** (`getTenantSubscriptionView`, `:357`): agrega `numaTrial: NumaTrialStage`, `firstChargeAt: Date | null`
+(si carga la tarjeta ahora) y `accessUntil: Date | null` (para confirmar la cancelación: el límite de D3 o, con
+el cobro apagado, el fin de la prueba; `null` si ya pasó, y entonces se usa `cancelConfirmPlain`). Con
+la prueba vigente, `trialEligible` es `false` en todos los planes. `trialUsed` pasa a usar `hasUsedTrial`.
+
+Se extrae de `abandonClaimed` (`:824-843`) la escritura final, sin cambiar su efecto:
+
+```ts
+export async function markCheckoutAbandoned(
+  tx: Prisma.TransactionClient, row: Pick<TenantSubscription, "id" | "tenantId" | "mercadoPagoPreapprovalId">,
+  input: { now: Date; topic: "panel_restart" | "trial_extension"; reason: string },
+): Promise<void>;
+```
+
+### 4.6 Promociones y plan público (D6)
+
+`isTrialEligible({ planHasTrial, offer })` (`subscription-billing.ts:215`): pierde `priorTrialUsed`; `true`
+solo con prueba en el plan y `offer.allowTrial && !offer.used`. Ningún exento recibe días sin oferta.
+
+El plan se reemplaza por script, sin código nuevo: `list`, `create … --default` sin `--trial` y con otro
+`code`, y `deactivate --code mensual`. Las suscripciones existentes tienen copia de sus términos y no cambian.
+
+### 4.7 Avisos
+
+`pickTenantLicenseNotices(facts: TenantLicenseFacts | null, at, own = NO_OWN_ACCESS)`
+(`tenant-license-notices.ts:11`):
+
+- Exento, o prueba de Numa con el cobro apagado, o sin hechos ni prueba → `[]`.
+- `coverageEnd` suma `L`.
+- Con `TRIALING`: los avisos previos se miden contra `F` ("tu suscripción empieza") y `SUSPENDED` sale recién
+  en max(`coverageEnd`, `F` + 24 h). Durante el margen no sale ninguno.
+- Los `kind` y la forma del aviso no cambian: la deduplicación `(tenant, mode, kind, effectiveAt, recipient)`
+  sigue igual. Extender o prender el cobro cambia `effectiveAt`, así que los avisos se recalculan solos.
+
+`describeTenantLicenseNotice(notice, trial?: { stage: NumaTrialStage; priceText: string | null; timeZone: string })`:
+sin `trial`, o con `stage` `none`, los textos de la HU-030; si no, los de la HU §4.4. Sin plan por defecto,
+`priceText` es `null` y se omite "de {precio}".
+
+`packages/db/domain/tenant-license-notices.ts`:
+
+```ts
+/** Franja, pantalla y emails. priceText: suscripción abierta o plan público por defecto. */
+export async function getTenantTrialStatus(tenantId: string, at: Date): Promise<{
+  stage: NumaTrialStage; readOnly: boolean; priceText: string | null; timeZone: string;
+}>;
+```
+
+El barrido de titulares (`:54`) pasa a `tenant: { OR: [{ subscriptions: { some: { mode } } }, { trial: { isNot: null } }] }`
+y guarda `subscriptionId: record.subscription?.id ?? null` (`:77`). La relectura antes de enviar (`:102-108`)
+usa los hechos nuevos: si cargó la tarjeta o se extendió la prueba, el aviso viejo queda `STOPPED`.
+
+### 4.8 Extender una prueba (D7): subcomando de `packages/db/scripts/tenant-access.ts`
+
+```
+trial-extend --email <operador> --tenant <id> --days <1-90> --reason "<texto>" [--apply]
+```
+
+Mismo patrón que `support-grant`: dry-run por defecto, `DATABASE_URL` explícita, `requireActiveOperator`,
+`validateSupportReason` y salida en una línea (`previousEndsAt`, `newEndsAt`, `pending_checkout`). En una
+transacción:
+
+1. Lock consultivo `tenant-subscription:<id>` y `FOR UPDATE` de `TenantTrial` y de la suscripción abierta (un
+   webhook puede estar autorizándola). Sin fila → `Tenant has no Numa trial.`
+2. Suscripción abierta y autorizada → `Tenant has an authorized subscription.`; nada cambia.
+3. `PENDING` con lease vigente → `Checkout in progress; retry in a minute.`
+4. Nuevo fin = max(`endsAt`, ahora) + días × 24 h. Si faltan más de 90 días → rechazo.
+5. Con `--apply`: `PENDING` sin autorizar → `markCheckoutAbandoned` (`trial_extension`); actualiza `endsAt` e
+   inserta `TenantTrialExtension`.
+
+El checkout viejo no se cancela en MP (el contenedor `migrate` no tiene el token). Si igual se autoriza, la
+regla actual `authorized_after_abandon` (`subscriptions.ts:993-997`) lo cancela. Queda un caso extremo: un
+checkout **sin** prueba, abierto antes de la extensión y autorizado después, cobra al autorizar; ese pago se
+registra y da su mes.
+
+El operador no puede tener membresía (regla de la HU-025): no sirve la cuenta de Google de una titular.
+
+---
+
+## 5. Llamadores afectados
+
+Citas en `730367b`. "Sin cambios" = hereda el resultado nuevo de `getTenantAccess`.
+
+**`apps/web`**
+
+| Dónde | Efecto |
+|---|---|
+| `src/lib/onboarding-subscription-gate.ts:14-16` | **Cambia:** `pending` + `hasOwnPanelAccess` → `verified`. |
+| `src/middleware.ts:44`, `src/lib/tenant-context.ts:59` | Sin cambios: usan esa puerta. En prueba, vencida o exento → `operational`, también `STAFF` y soporte. |
+| `src/lib/onboarding-access-adapter.ts:44,54` | Sin cambios. |
+| `src/lib/tenant-context.ts:134-137` (y sus guardas `:149`, `:163`, `:176`) | Mismo corte. **Cambia** el mensaje si `reason` es `trial_ended` (§6.4). |
+| `src/app/inicio/actions.ts:6,61,82-83,98-99` | **Cambia:** usa `getPanelSubscriptionGate`; si queda en solo lectura, va a `/ajustes/suscripcion`. |
+| `src/lib/onboarding-server.ts:46` | Sin cambios: llama a `provisionOnboardedClinic(input)`. |
+| `src/components/access-gate-screen.tsx:26-37`, `onboarding-signup-form.tsx:20-27` | **Cambia:** texto de los 30 días. |
+| `src/components/shell/license-notice-banner.tsx:8-37` | **Cambia** (§6.2). |
+| `src/app/(panel)/layout.tsx:11`, `src/app/(suscripcion)/layout.tsx:22` | Sin cambios: ya muestran la franja. |
+| `src/app/(suscripcion)/ajustes/suscripcion/{page.tsx:19,actions.ts:42,subscription-model.ts,subscription-screen.tsx}` | **Cambia** (§6.3). |
+| `src/app/(panel)/ajustes/page.tsx:89-94,113` | Sin cambios de lógica; compila con la vista ampliada. |
+| `src/app/(portal)/portal/diario/actions.ts:19` | Sin cambios: el diario se bloquea con la solo lectura. |
+
+**`apps/bot`**
+
+| Dónde | Efecto |
+|---|---|
+| `src/workers.ts:185-201` y `:300-302` | **Cambia:** `runSubscriptionBillingSwitch` al arrancar (antes que el resto) y cada 2 minutos. |
+| `src/workers.ts:111-113` (outbox), `:354` (recordatorios) | Sin cambios. |
+| `src/conversation.ts:218,886` | Sin cambios: solo responde al pedido del enlace al portal. |
+| `src/license-notice-worker.ts:35` | Sin cambios: el dominio arma los textos. |
+
+**`packages/db`**
+
+| Dónde | Efecto |
+|---|---|
+| `domain/tenant-license-notices.ts:37-38,54,69-79,102-108` | **Cambia** (§4.7). |
+| `domain/subscriptions.ts:329-348,377,394-398,464-526,566-586,686-705,824-843,852-871,1030-1044,1617-1634` | **Cambia** (§4.4, §4.5). |
+| `domain/tenantOnboardingProvisioning.ts:9,55-59` | **Cambia** (§4.3). |
+| `scripts/{tenant-license,tenant-onboarding,tenant-subscriptions,tenant-access}.integration.ts` | Sumar casos (§8.2). |
+
+---
+
+## 6. Pantallas
+
+Los textos exactos están en la HU (§4.1 a §4.6): van a `NUMA_TRIAL_TEXT` sin reescribirlos. Fechas con
+`formatDate` y `formatTime` en la zona del consultorio.
+
+### 6.1 Registro (`/inicio`)
+
+`AccessGateScreen` consulta `hasUsedTrial(prisma, { userId })` con el usuario de la sesión y pasa
+`trialAvailable` al formulario. Si la lectura falla, no se muestra el texto: no se promete lo que no se sabe.
+
+### 6.2 Franja
+
+`getLicenseNoticeBanner(ctx)`, siempre una sola franja:
+
+| Quién / `stage` | Qué muestra |
+|---|---|
+| `OWNER`, `running` | Contador; con `urgent`, el texto del último tramo y tono de aviso. |
+| `OWNER`, `card_ready` | Fecha e importe del primer cobro. |
+| `OWNER`, `deadline` | Texto de D3, según `trialOver`. |
+| `OWNER`, `ended` | "Tu prueba gratis terminó…". |
+| `OWNER`, `confirming_charge` | Nada. |
+| `OWNER`, `none` | Los avisos de la HU-030, sin cambios. |
+| `STAFF` | Solo con `readOnly`: el aviso sin importes (D8). |
+| Soporte | Nada (igual que hoy). |
+
+Ícono y texto en todos los casos; tono neutro cuando no es urgente.
+
+### 6.3 Ajustes → Suscripción
+
+`buildScreenModel` recibe la vista ampliada. No hay componentes nuevos: se suman textos a los estados actuales.
+
+| Suscripción | `stage` | Estado de pantalla |
+|---|---|---|
+| Ninguna, abandonada o cancelada | `running` / `deadline` sin vencer | `offer` · **Cargar tarjeta** · `expectsTrial: true` |
+| Ninguna, abandonada o cancelada | `deadline` vencida / `ended` | `offer` · **Suscribirme** |
+| `PENDING` sin autorizar | `running` / `deadline` sin vencer | `pending_checkout` con "Tu prueba sigue hasta…" |
+| `PENDING` alineada | prueba terminada | `offer` · **Suscribirme** (el alta abandona la vieja) |
+| `PENDING` sin prueba | prueba terminada | `pending_checkout` actual |
+| `TRIALING` | `card_ready` | `trialing`; cancelar informa `accessUntil` |
+| `TRIALING` | `confirming_charge` | "Tu prueba terminó y estamos confirmando…", sin botón |
+| `TRIALING` | otro (venció el margen) | `awaiting_first_charge` actual |
+| Cualquiera | `none` | Como hoy |
+
+Debajo del botón, durante la prueba, el texto de la validación de $ 0. Error nuevo en
+`SUBSCRIPTION_TEXT.errors`: `trial_ended` → "Tu prueba gratis ya terminó. Revisá cuándo es el primer cobro y
+volvé a tocar el botón."
+
+### 6.4 Cambio rechazado por solo lectura
+
+`TenantAccessError` acepta un mensaje opcional para la persona. `requireWritableLicense` lo completa si
+`reason` es `trial_ended` (titular: texto de §4.6 de la HU; `STAFF`: el de D8). `withReauth`
+(`src/lib/reauth.ts:13`) lo usa como `error` y, en ese caso, no manda a `/inicio`. Alcance: P3 (§10).
+
+### 6.5 Mensajes del bot
+
+Ninguno nuevo.
+
+---
+
+## 7. Checklist por cortes
+
+Ocho cortes de hasta unas 400 líneas cambiadas, en este orden, un commit o PR por corte. Con el cobro
+apagado, `develop` queda publicable después de cada uno. **Prerrequisito:** §0 revalidado y turno de
+migración tomado.
+
+### C1 · Esquema y comienzo de la prueba (~350)
+
+- [ ] `packages/db/prisma/schema.prisma`: §3.1.
+- [ ] `packages/db/prisma/migrations/<ts>_numa_trials/migration.sql`: §3.2, SQL revisado; `pg_dump` antes de aplicar en dev.
+- [ ] `packages/core/src/numa-trial.ts` + `.test.ts`: constantes; export en `index.ts`.
+- [ ] `packages/db/domain/tenantTrial.ts` + `.test.ts`: `hasUsedTrial`, `startTenantTrial`, `hasOwnPanelAccess`; export en `domain/index.ts` y en `package.json` (`./domain/tenantTrial`).
+- [ ] `packages/db/domain/tenantOnboardingProvisioning.ts`: iniciar la prueba.
+- [ ] `packages/db/scripts/tenant-onboarding.integration.ts`: prueba única, reintento, concurrencia, reversión, segunda clínica y backfill.
+
+### C2 · Política pura (~380)
+
+- [ ] `numa-trial.ts`: límite, días de checkout, primer cobro y `resolveNumaTrialStage`.
+- [ ] `packages/core/src/tenant-license.ts`: tabla de §4.2 (y corrección A si quedó de este lado).
+- [ ] Tests: una prueba por fila de la tabla, bordes de ±1 ms y casos derivados. Actualizar el borde de `TRIALING` (D5).
+
+### C3 · Hechos, habilitación del cobro y puerta (~400)
+
+- [ ] `packages/db/domain/subscriptions.ts`: `readTenantLicenseFacts` (con la corrección B si falta), `getTenantAccess`, `syncSubscriptionBillingSwitch`; tests.
+- [ ] `packages/db/domain/tenant-license-notices.ts`: solo adaptar al tipo nuevo (sin avisos nuevos).
+- [ ] `apps/bot/src/workers.ts` + `.test.ts`: `runSubscriptionBillingSwitch` (no se solapa, no loguea errores crudos). El resumen fuera de horario sigue siendo el último cron.
+- [ ] `apps/web/src/lib/onboarding-subscription-gate.ts`, `src/app/inicio/actions.ts` y sus tests (`onboarding-guard-enforcement`, `tenant-context`, `middleware`, `inicio/actions`).
+- [ ] `packages/db/scripts/tenant-license.integration.ts`: prueba, 72 h, ciclo apagado/prendido y otro consultorio intacto.
+
+### C4 · Checkout alineado y D6 (~400)
+
+- [ ] `packages/core/src/subscription-billing.ts`: `isTrialEligible`, error `trial_ended`; tests.
+- [ ] `packages/db/domain/subscriptions.ts`: `alignToNumaTrial`, abandono al vencer, `resumePendingCheckout`, controles de la primera autorización, `offerUsed`, `expectsTrial`; `subscriptions.test.ts`.
+- [ ] `packages/db/scripts/tenant-subscriptions.integration.ts`: alta, autorización y primer cobro alineados.
+
+### C5 · Avisos (~380)
+
+- [ ] `packages/core/src/tenant-license-notices.ts` y textos de email en `NUMA_TRIAL_TEXT`; tests.
+- [ ] `packages/db/domain/tenant-license-notices.ts`: `getTenantTrialStatus`, barrido y `subscriptionId` nulo; tests.
+- [ ] `tenant-license.integration.ts`: aviso sin suscripción guardado y deduplicado.
+
+### C6 · Registro, franja y mensaje de solo lectura (~350)
+
+- [ ] `access-gate-screen.tsx`, `onboarding-signup-form.tsx` y tests (`access-screens`, `onboarding-signup-form`).
+- [ ] `license-notice-banner.tsx` y test.
+- [ ] `tenant-context.ts` (`TenantAccessError`, `requireWritableLicense`), `reauth.ts` y tests.
+
+### C7 · Pantalla Suscripción (~350)
+
+- [ ] `subscriptions.ts`: campos nuevos de la vista.
+- [ ] `subscription-model.ts`, `subscription-screen.tsx`, `actions.ts` (`expectsTrial`) y tests (`page.test.tsx`, `actions.test.ts`).
+- [ ] `SUBSCRIPTION_TEXT`: borrar lo que deje de usarse; las promociones conservan `offerTrial`.
+
+### C8 · Extensión, documentación y recorrido (~350)
+
+- [ ] `packages/db/scripts/tenant-access.ts` (uso y ayuda), `tenant-access.test.ts`, `tenant-access.integration.ts`; `markCheckoutAbandoned`.
+- [ ] `deploy/README.md`: §9 y cómo extender una prueba.
+- [ ] Verificación de §8.3 y §8.4 completa, con `progress/recorrido_HU-036.md`.
+
+---
+
+## 8. Tests y verificación
+
+### 8.1 Matriz: cada escenario de la HU
+
+Reloj simulado siempre (`now` o `at` por parámetro; `vi.setSystemTime` en web). Gateway de MP falso, sin red.
+Archivos: `trial` = `numa-trial.test.ts`; `lic` = `tenant-license.test.ts`; `pick` =
+`core/tenant-license-notices.test.ts`; `mail` = `domain/tenant-license-notices.test.ts`; `subs` =
+`domain/subscriptions.test.ts`; `p-onb`, `p-lic`, `p-subs`, `p-acc` = probes en Postgres descartable.
+
+| # | Escenario | Test | Corte |
+|---|---|---|---|
+| 1 | La prueba arranca al completar el registro | `p-onb`: fila con 30 × 24 h exactas. `inicio/actions`: va a `/`. `banner`: "te quedan 30 días" | C1, C3, C6 |
+| 2 | Registro a medias | `p-onb`: sin fila antes; 3 días después cuenta desde ahí | C1 |
+| 3 | Reintentar no reinicia | `p-onb`: 5 llamadas simultáneas y una posterior, mismas fechas | C1 |
+| 4 | Con el cobro prendido también entra | `onboarding-guard-enforcement`: `pending` + prueba → página y API operan | C3 |
+| 5 | Una sola prueba por titular | `p-onb`: segundo consultorio con fin = inicio. `tenantTrial`: cuenta una prueba autorizada de MP. `inicio/actions`: va a Suscripción | C1, C3 |
+| 6 | Avisos previos | `pick`: 72, 48 y 24 h, ±1 ms. `mail`: solo a la titular, `subscriptionId` nulo | C5 |
+| 7 | Vence sin suscripción | `lic` filas 4 y 10. `p-lic`: B sigue igual y no se borra nada. Puerta abierta | C2, C3 |
+| 8 | Justo en el límite | `lic`: 15:39:59,999 y 15:40 | C2 |
+| 9 | Vence con el cobro apagado | `lic` fila 5; `pick`: `[]`. `p-lic`: prende el 1/3 10:00 → límite 4/3 10:00 | C2, C3, C5 |
+| 10 | Quedan 5 horas al habilitar | `lic` y `trial`: límite `E` + 72 h; `endsAt` intacto | C2 |
+| 11 | Límite de 72 horas (3 ejemplos) | `trial`: `it.each` con los tres | C2 |
+| 12 | Suscribirse entre la habilitación y el día 30 | `subs`: pide 1 día, cobro ≥ fin. `trial`: `card_ready`, no `deadline` | C2, C4 |
+| 13 | Suscribirse en las horas extra | `subs`: sin `free_trial`. `lic` fila 6 con `PENDING` autorizada | C2, C4 |
+| 14 | Cancelación o rechazo dentro de las 72 h | `lic`: `CANCELED` y `PAST_DUE` conservan `L` | C2 |
+| 15 | Autoriza antes del día 30 | `subs`: 12 → 12 y 12,5 → 13 días. `page`: fecha e importe antes y después. `p-subs`: el primer mes empieza en `F` | C4, C7 |
+| 16 | Abrir y abandonar el checkout | `subs`: `PENDING` sin autorizar no es un hecho. `p-lic`: mismo fin | C3 |
+| 17 | Retomar un checkout viejo | `subs`: 7 días después, misma URL y fecha, sin llamar a MP; con la prueba terminada, `not_found` | C4 |
+| 18 | Cancelar antes del primer cobro | `subs`: sin cobros. `lic`: acceso hasta `T`, no hasta `F` | C2, C4 |
+| 19 | Volver a suscribirse | `subs`: con 5 días pide 5, no 30 | C4 |
+| 20 | Se suscribe en las últimas horas | `subs`: con 2 h pide 1 día. `lic` fila 3 entre `T` y `F` | C2, C4 |
+| 21 | El primer cobro tarda | `lic` fila 7 (23:59:59,999 y 24:00). `pick`: sin `SUSPENDED` en el margen | C2, C5 |
+| 22 | El primer cobro es rechazado | `subs`: `PAST_DUE`. `lic`: fila 10. `pick`: `SUSPENDED` | C2, C4, C5 |
+| 23 | Regularizar | `page`: "se hace al autorizar", sin días. `p-lic`: autorizada = solo lectura; cobro aprobado = completo | C3, C7 |
+| 24 | Existente sigue exento | Migración sobre base con consultorio completo, a medias y `legacy-tenant`. `lic` fila 2; `pick`: `[]` | C1, C2 |
+| 25 | Un exento mira la suscripción | `subs`: `PENDING` y abandonada → `exempt` | C3 |
+| 26 | No se acumulan pruebas | `subs`: plan de 7 días y prueba usada → sin `free_trial` | C4 |
+| 27 | Un exento se suscribe | `subs`: sin oferta → sin `free_trial`; con `allowTrial` → sí, una vez | C4 |
+| 28 | No se extiende con autorizada | `p-acc`: error y ninguna fila cambia | C8 |
+| 29 | Arzium extiende una prueba | `p-acc`: dry-run no escribe; `--apply` deja auditoría, abandona la `PENDING` y no toca a otros. `pick`: fechas nuevas | C5, C8 |
+| 30 | Integrante que no es titular | `banner`: `STAFF` sin contador; en solo lectura, aviso sin importes. `actions`: no puede iniciar ni cancelar | C6, C7 |
+| 31 | El navegador no decide | `actions`: ignora fechas y días extra; `expectsTrial` solo puede rechazar | C4, C7 |
+| 32 | El primer cobro se redondea a días enteros (3 ejemplos) | `trial` y `subs`: `it.each` con 12, 12,5 días y 2 h; `F` entre `T` y `T` + 24 h | C2, C4 |
+
+Además (no son escenarios de la HU):
+
+- `subs`: MP informa un primer cobro anterior al fin → se cancela y queda `first_charge_before_trial_end`.
+- `subs`: autorizada con la prueba vencida desde una pestaña vieja → sin acceso hasta el cobro.
+- `subs`: `POST` ambiguo y reintento otro día → días recalculados.
+- `subs`: `syncSubscriptionBillingSwitch` dos veces no mueve la hora; mal configurado = apagado.
+- Falla de lectura de la prueba → error; nunca exento ni vencido.
+- **Preservar:** los tests de la HU-030 y la HU-029 pasan sin cambios, salvo los de D5 y N7 y los mocks que
+  ahora necesitan `tenant` y `subscriptionBillingSwitch`.
+
+### 8.2 Probes en Postgres descartable
+
+Requieren Docker local y `postgres:16-alpine`; nunca usan la base de desarrollo.
+
+```bash
+bash packages/db/scripts/test-tenant-onboarding.sh
+bash packages/db/scripts/test-tenant-license-integration.sh
+npm run test:subscriptions --workspace packages/db
+bash packages/db/scripts/test-tenant-access.sh
+```
+
+### 8.3 Comandos por corte (desde la raíz)
+
+```bash
+npm run db:generate          # C1
+npm run typecheck
+npm run test
+bash ops/harness/verify.sh
+git diff --check
+```
+
+C1 y todo corte que toque `packages/` exige `typecheck` limpio en `apps/web` **y** `apps/bot`.
+
+### 8.4 Recorrido manual (base local, sin MP ni emails reales)
+
+1. Registrar un consultorio de prueba: sin pedir tarjeta, "te quedan 30 días".
+2. Registrar otro con la misma cuenta (después de quitarle la membresía): sin prueba.
+3. Mover `endsAt` **solo en el consultorio creado para esto** y ver las franjas: más de 3 días, último tramo,
+   vencida con el cobro apagado y con el cobro prendido.
+4. Entrar como `STAFF` antes y después del vencimiento.
+5. `trial-extend` sin y con `--apply`.
+6. Celular (375 px), teclado y tema oscuro en la franja y en Suscripción.
+7. Borrar por id lo creado.
+
+---
+
+## 9. Notas de deploy
+
+1. HU-030 publicada. Alta pública (`NUTRIBOT_PUBLIC_ONBOARDING_ENABLED`) y cobro
+   (`ARZIUM_SUBSCRIPTIONS_ENABLED`) **apagados** durante el deploy de esta HU.
+2. Deploy habitual (respaldo, `migrate`, `up -d`). Después, solo lectura:
+
+   ```sql
+   -- 1. Completos sin exención ni prueba: 0 filas.
+   SELECT t.id FROM "Tenant" t
+    WHERE t."billingExemptAt" IS NULL
+      AND EXISTS (SELECT 1 FROM "Agenda" a WHERE a."tenantId" = t.id AND a."isPrimary")
+      AND NOT EXISTS (SELECT 1 FROM "TenantTrial" x WHERE x."tenantId" = t.id);
+   -- 2. Exentos: los consultorios que ya operaban, con legacy-tenant.
+   SELECT id, "billingExemptAt" FROM "Tenant" WHERE "billingExemptAt" IS NOT NULL;
+   -- 3. Cobro apagado: 0 filas o enabledAt nulo.
+   SELECT * FROM "SubscriptionBillingSwitch";
+   ```
+
+   Si la 1 trae filas, parar y decidir con el usuario caso por caso.
+3. Planes: `list --mode live`; crear el mensual sin prueba **con el precio vigente** y `--default`; después
+   `deactivate --mode live --code mensual`.
+4. Habilitar el alta y `docker compose up -d`. Registrar a Daiana (D1) y comprobar su `TenantTrial`.
+5. Emails de la HU-030: `ARZIUM_RESEND_API_KEY` y `ARZIUM_LICENSE_NOTICE_FROM`. **Antes** del paso 6: si no,
+   los avisos de 72 h no salen.
+6. **Al menos 72 horas antes** del fin de la primera prueba (`SELECT min("endsAt") FROM "TenantTrial";`),
+   HU-031 habilita el cobro: primero las variables de MP, `ARZIUM_SUBSCRIPTIONS_ENABLED=true` al final, y
+   `docker compose up -d` recrea web **y** bot juntos. Comprobar la consulta 3. Si se hace más tarde, no se
+   corta a nadie: rige D3 y el primer cobro se demora.
+7. **Primer checkout real:** en la base, `trialLength` = días redondeados y `nextPaymentDate >= numaTrialEndsAt`.
+   Buscar `trial_mismatch` y `first_charge_before_trial_end` en `SubscriptionEvent`. El día del cobro,
+   confirmar que llega `APPROVED` antes de las 24 h.
+8. **Emergencia:** `ARZIUM_SUBSCRIPTIONS_ENABLED=false` y `up -d` de los dos. Las pruebas vencidas vuelven a
+   operar; al prender, otras 72 h.
+
+---
+
+## 10. Decisiones validadas (2026-12-22)
+
+El usuario aceptó las cuatro recomendaciones. El diseño ya las sigue.
+
+| # | Tema | Decisión |
+|---|---|---|
+| **P1** | Si una titular con una promoción (`allowTrial`) carga la tarjeta **durante** la prueba de Numa, ¿se suman los días? D6 dice "siempre después de la prueba". | **No.** Paga al terminar la prueba; la promoción queda sin usar para un alta posterior. Afecta C4. |
+| **P2** | ¿Cuándo deja de ser exento un consultorio existente que se suscribe? | **Con la primera cobertura verificada** (cobro aprobado o prueba de promoción), no al autorizar: si la tarjeta falla, no pierde el acceso que tenía. Si después cancela, rige la HU-030. |
+| **P3** | El texto "Tu prueba gratis terminó. Suscribite…" al rechazar un cambio: ¿en todas las acciones? Hoy hay unas 96 guardas de escritura y solo 10 usan el mensaje común (`withReauth`). | **En esas 10, más la franja fija en todo el panel.** El resto conserva su error genérico. Cubrir todas es otra HU. |
+| **P4** | Cobro apagado con un consultorio que ya pagó y se quedó sin cobertura: ¿opera? | **Sí, si tuvo prueba de Numa** (lectura literal de D3: tampoco puede pagar). Un exento que se suscribió y se dio de baja sigue con la regla de la HU-030. |
+
+---
+
+## 11. Riesgos
+
+- **Primer cobro después de una prueba, y valores de `free_trial` distintos de 7 días:** nunca se vieron en
+  sandbox (§4.5). Lo cubren el rechazo por `trial_mismatch`, el control de primer cobro anticipado, el margen
+  de D5 y el paso 7 de §9.
+- **Autorizar días después de crear el checkout:** S9 se midió con 5 minutos de diferencia. Si MP contara
+  distinto y adelantara el cobro, se cancela al detectarlo.
+- **Falla de la base al leer la puerta:** hoy el gate falla cerrado y muestra "Suscripción pendiente" hasta el
+  próximo pedido (`onboarding-subscription-access.ts:19-21`, HU-026). No se cambia: sin base tampoco cargan los
+  permisos. Las escrituras, en cambio, devuelven el error habitual.
+- **HU-030 en movimiento:** reescribe los mismos archivos que C2, C3 y C5. No empezar antes del merge.
+- **Bot caído al prender el cobro:** nadie se corta y no corren los avisos hasta que arranque.
+- **Una consulta más por escritura del panel y por mensaje enviado** (consultorio e interruptor, por clave
+  primaria). Sin caché a propósito: un pago o una extensión valen en el acto.
+
+## 12. Fuera de alcance
+
+Lo de la HU §5. Tampoco: `auto_recurring.start_date`, pantalla de extensiones, historial de encendidos del
+cobro, ni cambios en los planes por migración.

@@ -14,8 +14,8 @@ Origen: [issue #124](https://github.com/senkuch4n/nutri-bot/issues/124). Depende
 `senkuch4n`. **Lleva migración.**
 
 Estado: **validada por el usuario (`senkuch4n`) el 2026-12-22.** Las decisiones D1–D9 están en la
-sección 8. Queda abierto un chequeo técnico para la SDD: `start_date` en el sandbox de Mercado Pago
-(6.2).
+sección 8. D4 quedó cerrada ese mismo día con días enteros redondeados para arriba; no quedan chequeos
+técnicos abiertos. SDD: `Refactorizaciones/prueba-sin-tarjeta.md`.
 
 ---
 
@@ -174,8 +174,20 @@ Feature: Suscribirse durante la prueba
     When la titular autoriza la suscripción en Mercado Pago
     Then no se le cobra nada antes del fin de los 30 días
     And ve la fecha y el importe del primer cobro antes y después de autorizar
-    And conserva los días que le quedaban, sin sumar otros
-    And el primer mes pago empieza cuando termina la prueba
+    And conserva los días que le quedaban, sin sumar otros más que lo que falte para completar un día
+    And el primer mes pago empieza en la fecha del primer cobro
+
+  Scenario Outline: El primer cobro se redondea a días enteros (D4)
+    Given al consultorio A le quedan <restante> de prueba
+    When la titular abre el checkout y autoriza la suscripción
+    Then se le piden a Mercado Pago <dias> días gratis
+    And el primer cobro nunca es anterior al fin de los 30 días ni se corre más de un día
+
+    Examples:
+      | restante  | dias |
+      | 12 días   | 12   |
+      | 12,5 días | 13   |
+      | 2 horas   | 1    |
 
   Scenario: Abrir el checkout y no terminarlo
     Given el consultorio A está en prueba
@@ -186,7 +198,8 @@ Feature: Suscribirse durante la prueba
   Scenario: Retomar un checkout viejo
     Given la titular abrió un checkout cuando le quedaban 12 días
     When lo retoma cuando le quedan 5
-    Then la fecha del primer cobro sigue siendo el fin original de la prueba
+    Then la fecha del primer cobro sigue siendo la que vio al abrirlo
+    And no es anterior al fin original de la prueba ni se corre más de un día
 
   Scenario: Cancelar antes del primer cobro
     Given la titular de A autorizó la suscripción durante la prueba
@@ -197,13 +210,13 @@ Feature: Suscribirse durante la prueba
   Scenario: Volver a suscribirse dentro de la misma prueba
     Given la titular canceló y a la prueba le quedan 5 días
     When vuelve a autorizar la suscripción
-    Then el primer cobro es al fin original de la prueba, no 30 días después
+    Then el primer cobro es al fin original de la prueba, con el redondeo de D4, y no 30 días después
 
   Scenario: Se suscribe en las últimas horas (D4)
     Given a la prueba de A le quedan 2 horas
     When la titular autoriza la suscripción
     Then el primer cobro nunca es anterior al fin de los 30 días
-    And si Mercado Pago solo admite días enteros, el primer cobro se corre hasta 24 horas
+    And el primer cobro es 24 horas después de abrir el checkout, porque Mercado Pago cuenta días enteros
     And A opera completo hasta la fecha de ese primer cobro
 
   Scenario: El primer cobro tarda en confirmarse (D5)
@@ -289,7 +302,7 @@ Nombres orientativos; el modelo exacto lo define el architect.
 | Consultorio | sí | Una prueba por consultorio. |
 | Titular que la usó | sí | Una prueba por titular. |
 | Inicio de la prueba | sí | Momento en que se completó el registro. |
-| Fin de la prueba | sí | Los 30 días: corte, avisos, contador y fecha del primer cobro. No cambia al suscribirse, cancelar, reintentar ni habilitar el cobro. |
+| Fin de la prueba | sí | Los 30 días: corte, avisos, contador y base de la fecha del primer cobro (D4). No cambia al suscribirse, cancelar, reintentar ni habilitar el cobro. |
 | Fecha límite (se calcula, no hace falta guardarla) | sí (D3) | La más tardía entre el fin de la prueba y la última habilitación del cobro + 72 horas. Si es posterior al fin de la prueba, la reemplaza en el corte, la franja y los avisos, **no** en la fecha del primer cobro. |
 | Condición de exento | sí para los existentes | Los distingue de un consultorio nuevo sin prueba. No se deduce de "no tiene suscripción". |
 | Extensión: fecha anterior, nueva, quién, cuándo y motivo | si se extiende (D7) | Auditoría. |
@@ -319,7 +332,8 @@ texto de "prueba ya usada" (4.3).
 
 Visible en todo el panel para la titular, con el enlace **Ver suscripción**. Nunca tapa contenido.
 
-`{fecha}` es el fin de los 30 días; `{fecha_límite}` y `{hora_límite}` se usan solo cuando D3 da más
+`{fecha}` es el fin de los 30 días. `{fecha_cobro}` es la fecha del primer cobro con el redondeo de D4: la
+misma o hasta un día después. `{fecha_límite}` y `{hora_límite}` se usan solo cuando D3 da más
 tiempo que la prueba. En ese caso, las filas "con las 72 horas de D3" reemplazan a las comunes en la
 franja, la pantalla y los emails.
 
@@ -363,9 +377,9 @@ cobro." (Se observó en sandbox, S9.)
 
 | Aviso | Asunto | Texto |
 |---|---|---|
-| 72, 48 y 24 h, sin tarjeta | "Tu prueba gratis de Numa termina en {72/48/24} horas" | "Termina el {fecha} a las {hora}. Cargá tu tarjeta para seguir sin interrupciones: el primer cobro de {precio} es al terminar la prueba." |
+| 72, 48 y 24 h, sin tarjeta | "Tu prueba gratis de Numa termina en {72/48/24} horas" | "Termina el {fecha} a las {hora}. Cargá tu tarjeta para seguir sin interrupciones: el primer cobro de {precio} no es antes de esa fecha." |
 | 72, 48 y 24 h, con tarjeta | "Tu suscripción a Numa empieza en {72/48/24} horas" | "El primer cobro de {precio} es el {fecha_cobro}. Si no querés seguir, podés cancelar antes desde el panel." |
-| Con las 72 horas de D3, sin tarjeta: 72, 48 y 24 h antes de la fecha límite | "Tenés {72/48/24} horas para suscribirte a Numa" | "Suscribite antes del {fecha_límite} a las {hora_límite} para seguir sin interrupciones. El primer cobro de {precio} es al terminar tu prueba gratis o, si ya terminó, al autorizar." |
+| Con las 72 horas de D3, sin tarjeta: 72, 48 y 24 h antes de la fecha límite | "Tenés {72/48/24} horas para suscribirte a Numa" | "Suscribite antes del {fecha_límite} a las {hora_límite} para seguir sin interrupciones. El primer cobro de {precio} no es antes de que termine tu prueba gratis; si ya terminó, es al autorizar." |
 | Vencida | "Tu prueba gratis de Numa terminó" | "Tu consultorio quedó en solo lectura. Tus datos siguen guardados. Suscribite desde el panel para volver a usar Numa." |
 
 ### 4.5 WhatsApp y pacientes
@@ -423,16 +437,16 @@ con `imleticio`.
 
 ### 6.2 Mercado Pago
 
-- Confirmado en sandbox: `free_trial` se expresa en días o meses enteros y MP cuenta desde que se
-  **crea** el checkout, no desde que se autoriza.
-- **Chequeo técnico abierto para la SDD.** El SDK describe `auto_recurring.start_date` como la fecha del primer cobro. Permitiría fijar el fin
-  exacto de la prueba, pero **no se probó** al crear una `preapproval` pendiente. Hay que verificarlo
-  en sandbox, con usuarios de prueba, antes de cerrar la SDD: respeto de la hora, plazo mínimo, qué
-  pasa si se autoriza después de esa fecha y qué muestra el checkout. El resultado elige entre las dos
-  variantes de D4 (hora exacta o redondeo para arriba); no reabre la decisión.
+- **Resuelto (2026-12-22): se usa `free_trial` en días enteros, redondeado para arriba** (12,5 días → 13).
+  No se usa `auto_recurring.start_date` y no se hacen más pruebas en sandbox.
+- Qué se verificó (`docs/mp-suscripciones-sandbox.md`): `7 days`, creado, leído y autorizado, con
+  `next_payment_date` = creación + 7 días (S1, S9, S15); y `1 months`, solo creado y leído, contado como 30
+  días (S1, S16). Mercado Pago cuenta desde que se **crea** el checkout, no desde que se autoriza.
+- Qué no se vio: otros valores en días (1, 13, 30…) ni el primer cobro después de una prueba. Se acepta porque
+  la forma del pedido es la misma; la SDD agrega controles para no cobrar antes y revisar el primer caso real.
 - La validación actual exige que la prueba informada por MP coincida con la del plan
   (`trial_mismatch`), y un checkout "viejo" se detecta comparando con la duración completa. Las dos
-  reglas tienen que pasar a usar la fecha fija de fin.
+  reglas tienen que tener en cuenta los días redondeados y la fecha fija de fin.
 
 ### 6.3 Otras
 
@@ -482,9 +496,10 @@ paga al terminar la prueba (D4); quien lo hace después, al autorizar. **Consecu
 apaga por una emergencia, las vencidas vuelven a operar, y al prenderlo de nuevo las 72 horas se cuentan
 otra vez. Para cobrarle a Daiana al día 30, tiene que estar prendido al menos 72 horas antes.
 
-**D4. Días que no son enteros para Mercado Pago.** Se usan la fecha y hora exactas si el sandbox
-confirma `start_date` (6.2); si no, se redondea para arriba. **Consecuencia:** nunca se cobra antes; en
-el peor caso, hay hasta 24 horas más de prueba, con acceso.
+**D4. Días que no son enteros para Mercado Pago.** Los días que quedan se redondean para arriba al próximo
+día entero (12,5 días → 13), con el `free_trial` que ya se usaba. No se usa `start_date`. (Resuelta por el
+usuario el 2026-12-22: "dale".) **Consecuencia:** nunca se cobra antes del fin de los 30 días; en el peor
+caso hay hasta un día más gratis, con acceso.
 
 **D5. Primer cobro sin confirmar.** Quien autorizó antes del vencimiento sigue operando hasta 24 horas
 mientras se verifica el cobro, sin aviso de suspensión. Si el cobro se rechaza, el margen termina ahí,
