@@ -13,6 +13,7 @@ globalThis.fetch = async () => { throw new Error("Network fetch disabled in lice
 const { prisma } = await import("../index");
 const { getTenantAccess, syncAuthorizedPayment, syncSubscriptionPayment } = await import("../domain/subscriptions");
 const { listCurrentOwnerLicenseNotices, runTenantLicenseNoticeEmails } = await import("../domain/tenant-license-notices");
+const { checkReminderRetirement } = await import("./tenant-license-reminders.integration");
 type Gateway = import("../domain/subscriptionsGateway").ArziumMercadoPagoGateway;
 type Notice = Awaited<ReturnType<typeof listCurrentOwnerLicenseNotices>>[number];
 type Email = import("../domain/tenant-license-notices").TenantLicenseNoticeEmail;
@@ -235,6 +236,7 @@ async function restart() {
   await checkPanel(recoveredAt, []);
   assert.deepEqual(await runTenantLicenseNoticeEmails(recoveredAt, replay.send), counts());
   assert.deepEqual(replay.messages, []);
+  await checkReminderRetirement(tenant, other, recoveredAt);
   const gateway: Gateway = {
     createPreapproval: unexpected, getPreapproval: unexpected, cancelPreapproval: unexpected,
     searchPreapprovalsByReference: unexpected, searchAuthorizedPayments: unexpected, getAuthorizedPayment: unexpected,
