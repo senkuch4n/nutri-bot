@@ -1,0 +1,508 @@
+# HU-036 · Prueba gratis de 30 días sin tarjeta para cada consultorio
+
+**Como** Arzium,
+**quiero** que cada consultorio nuevo tenga 30 días gratis sin cargar tarjeta y que, al terminar, el
+sistema le pida suscribirse,
+**para que** prueben Numa sin fricción y sin que nadie tenga que contar los días a mano.
+
+**Como** titular (`OWNER`) de un consultorio nuevo,
+**quiero** usar todo desde el primer día y saber cuánto me queda de prueba,
+**para que** decida con tiempo si sigo y no me cobren antes de lo prometido.
+
+Origen: [issue #124](https://github.com/senkuch4n/nutri-bot/issues/124). Depende de la HU-030
+([#73](https://github.com/senkuch4n/nutri-bot/issues/73), de `imleticio`, sin mergear). Responsable:
+`senkuch4n`. **Lleva migración.**
+
+Estado: **validada por el usuario (`senkuch4n`) el 2026-12-22.** Las decisiones D1–D9 están en la
+sección 8. Queda abierto un chequeo técnico para la SDD: `start_date` en el sandbox de Mercado Pago
+(6.2).
+
+---
+
+## 1. Contexto
+
+### 1.1 Qué existe hoy
+
+- **Prueba de 7 días de Mercado Pago (HU-029).** El plan público "Plan mensual" ($60.000 ARS) trae 7
+  días gratis. Los da Mercado Pago, así que para empezar hay que autorizar una tarjeta. Se usa una
+  sola vez por consultorio y por titular (HU-029, D7b).
+- **Registro (HU-026).** La titular entra con Google y carga el nombre del consultorio, su nombre
+  profesional y la zona horaria. El registro queda completo cuando se crean su perfil profesional y su
+  agenda principal. El alta pública está apagada por defecto.
+- **Interruptor global del cobro** (`ARZIUM_SUBSCRIPTIONS_ENABLED`), apagado por defecto. Apagado: un
+  consultorio sin suscripción opera sin límite de tiempo. Prendido: un consultorio nuevo sin
+  suscripción autorizada no puede entrar al panel.
+- **Control de licencia (HU-030, sin mergear).** Define el modo de solo lectura, los avisos por email
+  y panel a las 72, 48 y 24 horas, y la reactivación con el cobro verificado. Hoy trata a un
+  consultorio sin suscripción como "no incorporado": acceso completo, para siempre.
+- **Consultorio original (`legacy-tenant`).** No pasa por el alta nueva y opera sin suscripción.
+
+### 1.2 Qué es lo nuevo
+
+1. Una prueba **propia de Numa**, que no depende de Mercado Pago ni de una tarjeta, con inicio y fin
+   guardados por consultorio.
+2. Un consultorio sin suscripción deja de ser un solo caso. Pasan a ser tres: **en prueba**, **prueba
+   vencida** y **exento** (los que ya existían).
+3. La suscripción temprana, con el primer cobro al terminar los 30 días.
+4. El contador de días y los textos en el panel y en la pantalla Suscripción.
+
+### 1.3 Lo que pidió el usuario
+
+- "a daiana le quiero ofrecer una prueba gratuita de 1 mes, despues ya le cobraria".
+- "Me gustaria que al finalizar los 30 dias se le pida la tarjeta, asi ya tenemos el cobro prendido".
+- "sisi quiero esto: Si después querés ofrecerles a todas un mes sin tarjeta, ahí sí conviene que el
+  sistema cuente los días y corte solo."
+- Daiana se da de alta con "Registro normal, como cualquier clienta".
+- Si carga la tarjeta antes, se le cobra "Al terminar los 30 días".
+
+Del issue: la prueba arranca al completar el registro y **reemplaza** a la de 7 días (no se suman);
+durante la prueba se usa todo; al vencer sin suscripción aplica la suspensión de la HU-030; corren sus
+avisos de 72, 48 y 24 horas; hay una sola prueba por consultorio y por titular; el acceso después del
+vencimiento vuelve con el **cobro verificado**; los consultorios existentes sin suscripción siguen
+exentos.
+
+---
+
+## 2. Criterios de aceptación
+
+Los escenarios marcados con (D…) aplican la decisión de ese número (sección 8).
+
+```gherkin
+Feature: Empezar la prueba sin tarjeta
+
+  Scenario: La prueba arranca al completar el registro
+    Given una titular que nunca tuvo una prueba de Numa
+    When completa el registro de su consultorio
+    Then empieza una prueba de 30 días para ese consultorio
+    And entra al panel sin elegir plan ni cargar una tarjeta
+    And puede usar todas las funciones
+    And ve cuántos días le quedan
+
+  Scenario: Registro a medias
+    Given una titular que cargó el consultorio pero no terminó el registro
+    When pasan 3 días y lo completa
+    Then los 30 días cuentan desde que lo completó
+
+  Scenario: Reintentar el registro no reinicia la prueba
+    Given un consultorio con la prueba iniciada
+    When la titular reenvía el formulario, recarga o vuelve a iniciar sesión
+    Then las fechas de inicio y fin de la prueba no cambian
+
+  Scenario: Con el cobro global prendido, la prueba también deja entrar
+    Given el cobro de suscripciones está habilitado
+    And el consultorio A está en prueba y no tiene suscripción
+    When la titular de A abre el panel
+    Then opera completo y no ve la pantalla de suscripción pendiente
+
+  Scenario: Una sola prueba por titular
+    Given una titular que ya usó su prueba con el consultorio A
+    When completa el registro de otro consultorio con la misma cuenta de Google
+    Then el consultorio nuevo no recibe otra prueba
+    And queda en el mismo estado que una prueba vencida
+
+Feature: Vencimiento
+
+  Scenario: Avisos previos
+    Given el cobro de suscripciones está habilitado
+    And el consultorio A está en prueba y no tiene suscripción
+    When faltan 72, 48 y 24 horas para el fin de la prueba
+    Then la titular recibe en cada momento el aviso de la HU-030 por email y en el panel
+    And los pacientes no reciben ningún aviso
+
+  Scenario: Vence sin suscripción
+    Given el cobro de suscripciones está habilitado
+    And los consultorios A y B están en prueba
+    When se cumplen los 30 días de A sin una suscripción autorizada
+    Then A pasa a solo lectura sin intervención manual, con las reglas de la HU-030
+    And la titular de A puede entrar al panel, ver sus datos y abrir la pantalla Suscripción
+    And no se borra ningún dato de A
+    And B sigue operando igual
+
+  Scenario: Justo en el límite
+    Given la prueba de A termina el 21 de enero a las 15:40
+    Then a las 15:39 A opera completo
+    And a las 15:40 A está en solo lectura
+
+  Scenario: Vence con el cobro global apagado (D3)
+    Given el cobro de suscripciones está apagado
+    When se cumplen los 30 días de A
+    Then A sigue operando, porque todavía no tiene cómo pagar
+    And no recibe avisos de vencimiento ni de suspensión
+    When Arzium habilita el cobro el 1 de marzo a las 10:00
+    Then la fecha límite de A es el 4 de marzo a las 10:00
+    And la franja, la pantalla Suscripción y los avisos muestran esa fecha límite
+    And A opera completo hasta esa hora y, si no se suscribió, pasa a solo lectura
+
+  Scenario: Quedan 5 horas al habilitar el cobro (D3)
+    Given a la prueba de A le quedan 5 horas y no tiene suscripción
+    When Arzium habilita el cobro
+    Then la fecha límite de A es 72 horas después de la habilitación, no 5
+    And el fin de los 30 días no cambia
+
+  Scenario Outline: Límite de las 72 horas al habilitar el cobro (D3)
+    Given a la prueba de A le quedan <restante> y no tiene suscripción
+    When Arzium habilita el cobro
+    Then A opera completo hasta <fecha_limite>
+
+    Examples:
+      | restante            | fecha_limite                     |
+      | 71 horas 59 minutos | 72 horas desde la habilitación   |
+      | 72 horas            | el fin de los 30 días (coincide) |
+      | 72 horas 1 minuto   | el fin de los 30 días            |
+
+  Scenario: Suscribirse entre la habilitación y el día 30 (D3 y D4)
+    Given a la prueba de A le quedaban 5 horas cuando se habilitó el cobro
+    When la titular autoriza la suscripción 2 horas después
+    Then el primer cobro no es anterior al fin de los 30 días
+    And la pantalla muestra la fecha de ese cobro, no la fecha límite
+
+  Scenario: Suscribirse en las horas extra, después del día 30 (D3)
+    Given los 30 días de A ya terminaron y todavía no llegó su fecha límite
+    When la titular autoriza la suscripción
+    Then el primer cobro se hace al autorizar, como se le informó antes
+    And A sigue operando hasta la fecha límite mientras se verifica el cobro
+
+  Scenario: Cancelación o rechazo dentro de las 72 horas (D3)
+    Given todavía no llegó la fecha límite de A
+    When la titular cancela o se rechaza el primer cobro
+    Then A conserva el acceso hasta la fecha límite
+
+Feature: Suscribirse durante la prueba
+
+  Scenario: Autoriza la tarjeta antes del día 30
+    Given al consultorio A le quedan 12 días de prueba
+    When la titular autoriza la suscripción en Mercado Pago
+    Then no se le cobra nada antes del fin de los 30 días
+    And ve la fecha y el importe del primer cobro antes y después de autorizar
+    And conserva los días que le quedaban, sin sumar otros
+    And el primer mes pago empieza cuando termina la prueba
+
+  Scenario: Abrir el checkout y no terminarlo
+    Given el consultorio A está en prueba
+    When la titular abre el checkout de Mercado Pago y lo abandona
+    Then A sigue en prueba hasta la misma fecha
+    And no pasa a solo lectura antes de tiempo
+
+  Scenario: Retomar un checkout viejo
+    Given la titular abrió un checkout cuando le quedaban 12 días
+    When lo retoma cuando le quedan 5
+    Then la fecha del primer cobro sigue siendo el fin original de la prueba
+
+  Scenario: Cancelar antes del primer cobro
+    Given la titular de A autorizó la suscripción durante la prueba
+    When la cancela antes del fin de los 30 días
+    Then no se le cobra nada
+    And A sigue operando hasta el fin original de la prueba
+
+  Scenario: Volver a suscribirse dentro de la misma prueba
+    Given la titular canceló y a la prueba le quedan 5 días
+    When vuelve a autorizar la suscripción
+    Then el primer cobro es al fin original de la prueba, no 30 días después
+
+  Scenario: Se suscribe en las últimas horas (D4)
+    Given a la prueba de A le quedan 2 horas
+    When la titular autoriza la suscripción
+    Then el primer cobro nunca es anterior al fin de los 30 días
+    And si Mercado Pago solo admite días enteros, el primer cobro se corre hasta 24 horas
+    And A opera completo hasta la fecha de ese primer cobro
+
+  Scenario: El primer cobro tarda en confirmarse (D5)
+    Given la titular autorizó la suscripción durante la prueba
+    When llega la fecha del primer cobro y Mercado Pago todavía no informó el resultado
+    Then A sigue operando hasta 24 horas mientras se verifica
+    And la titular no recibe el aviso de licencia suspendida
+
+  Scenario: El primer cobro es rechazado
+    Given la titular autorizó la suscripción durante la prueba y la prueba terminó
+    When se verifica que el primer cobro fue rechazado
+    Then se aplica la regla de la HU-030 para una prueba vencida sin cobro: solo lectura
+    And la titular recibe el aviso y puede regularizar
+
+Feature: Suscribirse con la prueba vencida
+
+  Scenario: Regularizar
+    Given la prueba de A venció y A está en solo lectura
+    When la titular elige un plan
+    Then la pantalla le informa que el primer cobro se hace al autorizar
+    And no se le ofrecen días gratis
+    When autoriza la tarjeta pero el cobro todavía no está verificado
+    Then A sigue en solo lectura
+    When se verifica el cobro
+    Then A vuelve a operar completo sin intervención manual
+
+Feature: Consultorios existentes y promociones
+
+  Scenario: Un consultorio existente sigue exento
+    Given un consultorio con el registro completo antes de publicar esta HU y sin suscripción
+    When se publica esta HU, con el cobro global prendido o apagado
+    Then opera completo, sin contador ni avisos de vencimiento
+
+  Scenario: Un exento mira la suscripción
+    Given un consultorio exento
+    When su titular abre el checkout y lo abandona
+    Then sigue exento
+
+  Scenario: No se acumulan pruebas (D6)
+    Given el consultorio A tuvo la prueba de 30 días de Numa
+    When su titular elige el plan mensual público
+    Then no recibe además los 7 días de Mercado Pago
+
+  Scenario: Un exento se suscribe (D6)
+    Given un consultorio exento sin una promoción de Arzium
+    When su titular elige el plan mensual público
+    Then no se le ofrecen días gratis y el primer cobro se hace al autorizar
+
+  Scenario: No se extiende con la suscripción autorizada (D7)
+    Given la titular de A ya autorizó la suscripción durante la prueba
+    When Arzium intenta extender la prueba de A
+    Then la extensión se rechaza y las fechas no cambian
+
+  Scenario: Arzium extiende una prueba (D7)
+    Given la prueba de A termina en 2 días y A no tiene suscripción
+    When Arzium la extiende 15 días
+    Then A opera hasta la nueva fecha y los avisos se recalculan
+    And queda registrado quién la extendió, cuándo y por qué
+    And las pruebas de los demás consultorios no cambian
+
+Feature: Quién ve y quién gestiona
+
+  Scenario: Integrante que no es titular (D8)
+    Given una integrante STAFF de un consultorio en prueba
+    When usa el panel
+    Then opera normalmente, no ve el contador y no puede suscribir ni cancelar
+    When la prueba vence y el consultorio queda en solo lectura
+    Then ve un aviso de solo lectura, sin importes
+
+  Scenario: El navegador no decide
+    When alguien altera en el navegador la fecha o los días de la prueba
+    Then el servidor usa solo las fechas guardadas en la base
+```
+
+---
+
+## 3. Datos que se registran
+
+Nombres orientativos; el modelo exacto lo define el architect.
+
+| Dato | Obligatorio | Uso |
+|---|---|---|
+| Consultorio | sí | Una prueba por consultorio. |
+| Titular que la usó | sí | Una prueba por titular. |
+| Inicio de la prueba | sí | Momento en que se completó el registro. |
+| Fin de la prueba | sí | Los 30 días: corte, avisos, contador y fecha del primer cobro. No cambia al suscribirse, cancelar, reintentar ni habilitar el cobro. |
+| Fecha límite (se calcula, no hace falta guardarla) | sí (D3) | La más tardía entre el fin de la prueba y la última habilitación del cobro + 72 horas. Si es posterior al fin de la prueba, la reemplaza en el corte, la franja y los avisos, **no** en la fecha del primer cobro. |
+| Condición de exento | sí para los existentes | Los distingue de un consultorio nuevo sin prueba. No se deduce de "no tiene suscripción". |
+| Extensión: fecha anterior, nueva, quién, cuándo y motivo | si se extiende (D7) | Auditoría. |
+| Momento de la última habilitación del cobro global | sí (D3) | Calcular la fecha límite. |
+| Avisos enviados | sí | Los de la HU-030, también para consultorios que todavía no tienen suscripción. |
+
+No se guarda ningún dato de tarjeta. La prueba no crea una suscripción ni nada en Mercado Pago.
+
+---
+
+## 4. Diseño UX
+
+La marca de estos textos es **Numa**, como en la pantalla actual. `{precio}` y las fechas salen del
+servidor, en la zona horaria del consultorio.
+
+### 4.1 Registro (`/inicio`)
+
+Hoy no menciona días gratis. Se agrega debajo del título del formulario:
+
+> Tenés 30 días gratis para probar Numa. No te pedimos tarjeta. La prueba empieza cuando completás el
+> registro.
+
+Si la titular ya usó su prueba, ese texto no aparece y, al terminar, ve la pantalla Suscripción con el
+texto de "prueba ya usada" (4.3).
+
+### 4.2 Franja del panel
+
+Visible en todo el panel para la titular, con el enlace **Ver suscripción**. Nunca tapa contenido.
+
+`{fecha}` es el fin de los 30 días; `{fecha_límite}` y `{hora_límite}` se usan solo cuando D3 da más
+tiempo que la prueba. En ese caso, las filas "con las 72 horas de D3" reemplazan a las comunes en la
+franja, la pantalla y los emails.
+
+| Situación | Texto |
+|---|---|
+| Más de 3 días | "Prueba gratis: te quedan {n} días. Termina el {fecha}." |
+| Último tramo (72 h o menos) | "**Tu prueba gratis termina el {fecha} a las {hora}.** Cargá tu tarjeta para seguir usando Numa. No se te cobra antes de esa fecha." |
+| En prueba y con tarjeta cargada | "Prueba gratis hasta el {fecha}. Tu suscripción ya está lista: el primer cobro de {precio} es el {fecha_cobro}." |
+| Vencida | "**Tu prueba gratis terminó.** Podés ver tus datos, pero no hacer cambios ni dar turnos, y tus pacientes no reciben recordatorios. Suscribite para volver a usar Numa." |
+| Vencida, `STAFF` (D8) | "El consultorio está en solo lectura. La titular puede reactivarlo desde Suscripción." |
+| Cobro global apagado (D3), prueba vigente | "Prueba gratis: te quedan {n} días. Termina el {fecha}.", también en el último tramo: no se pide la tarjeta. |
+| Cobro global apagado (D3), prueba vencida | Sin franja. |
+| Con las 72 horas de D3, antes del día 30 | "**Tenés hasta el {fecha_límite} a las {hora_límite} para suscribirte.** Tu prueba gratis termina el {fecha} a las {hora}; no se te cobra antes." |
+| Con las 72 horas de D3, después del día 30 | "**Tu prueba gratis terminó.** Tenés hasta el {fecha_límite} a las {hora_límite} para suscribirte y seguir usando Numa sin interrupciones." |
+
+Los días se redondean para arriba ("te quedan 30 días" recién registrada). La franja usa texto e ícono,
+no solo color. En los últimos 3 días tiene el tono de aviso de la HU-030 y **la reemplaza**: no se
+muestran dos franjas por lo mismo.
+
+### 4.3 Ajustes → Suscripción
+
+| Estado | Texto | Acción |
+|---|---|---|
+| En prueba, sin tarjeta | "Estás en tu prueba gratis hasta el {fecha}. Si cargás la tarjeta ahora, el primer cobro de {precio} es el {fecha_cobro}. Si cancelás antes, no se te cobra nada." | **Cargar tarjeta** |
+| En prueba, checkout a medias | "Empezaste la suscripción pero no terminaste de autorizarla en Mercado Pago. Tu prueba sigue hasta el {fecha}." | **Continuar en Mercado Pago** · **Empezar de nuevo** |
+| En prueba, con tarjeta | "Tu suscripción está lista. Prueba gratis hasta el {fecha}; el primer cobro de {precio} es el {fecha_cobro}." | **Cancelar suscripción** |
+| Confirmando el primer cobro | "Tu prueba terminó y estamos confirmando el primer cobro con Mercado Pago. Podés seguir usando Numa." | — |
+| Vencida | "Tu prueba gratis terminó el {fecha}. Suscribite por {precio}. El primer cobro se hace al autorizar y el acceso vuelve cuando Mercado Pago lo confirma." | **Suscribirme** |
+| Prueba ya usada (otro consultorio) | "Ya usaste tu prueba gratis de Numa. Suscribite por {precio} para empezar. El primer cobro se hace al autorizar." | **Suscribirme** |
+| Con las 72 horas de D3, antes del día 30 | "Tenés hasta el {fecha_límite} a las {hora_límite} para suscribirte sin perder el acceso. Si cargás la tarjeta antes del {fecha} a las {hora}, el primer cobro de {precio} es el {fecha_cobro}. Después, se hace al autorizar." | **Cargar tarjeta** |
+| Con las 72 horas de D3, después del día 30 | "Tu prueba gratis terminó. Tenés hasta el {fecha_límite} a las {hora_límite} para suscribirte por {precio} sin perder el acceso. El primer cobro se hace al autorizar." | **Suscribirme** |
+| Exento | Sin contador ni días gratis; el texto actual sin prueba. | **Suscribirme** |
+
+Confirmación al cancelar durante la prueba: "No se te va a cobrar. Podés seguir usando Numa hasta el
+{fecha}." (Con las 72 horas de D3, `{fecha_límite}`.)
+
+Debajo del botón, durante la prueba: "Mercado Pago puede mostrar una validación de $ 0. No es un
+cobro." (Se observó en sandbox, S9.)
+
+### 4.4 Emails al titular (canal y horarios de la HU-030)
+
+| Aviso | Asunto | Texto |
+|---|---|---|
+| 72, 48 y 24 h, sin tarjeta | "Tu prueba gratis de Numa termina en {72/48/24} horas" | "Termina el {fecha} a las {hora}. Cargá tu tarjeta para seguir sin interrupciones: el primer cobro de {precio} es al terminar la prueba." |
+| 72, 48 y 24 h, con tarjeta | "Tu suscripción a Numa empieza en {72/48/24} horas" | "El primer cobro de {precio} es el {fecha_cobro}. Si no querés seguir, podés cancelar antes desde el panel." |
+| Con las 72 horas de D3, sin tarjeta: 72, 48 y 24 h antes de la fecha límite | "Tenés {72/48/24} horas para suscribirte a Numa" | "Suscribite antes del {fecha_límite} a las {hora_límite} para seguir sin interrupciones. El primer cobro de {precio} es al terminar tu prueba gratis o, si ya terminó, al autorizar." |
+| Vencida | "Tu prueba gratis de Numa terminó" | "Tu consultorio quedó en solo lectura. Tus datos siguen guardados. Suscribite desde el panel para volver a usar Numa." |
+
+### 4.5 WhatsApp y pacientes
+
+No hay mensajes nuevos. Al vencer rige la HU-030: los pacientes no reciben ningún aviso, el bot solo
+responde al pedido del enlace al portal y se frenan los recordatorios y las reservas.
+
+### 4.6 Errores
+
+- Si falla la lectura de la prueba, no se trata al consultorio como exento ni como vencido: se muestra
+  el error habitual y se reintenta.
+- Si Mercado Pago no responde: "No pudimos conectar con Mercado Pago. Probá de nuevo en unos minutos."
+  (texto actual). La prueba no cambia.
+- Un cambio rechazado por solo lectura: "Tu prueba gratis terminó. Suscribite para volver a hacer
+  cambios."
+
+### 4.7 Menciones a los 7 días
+
+Ni el registro, ni `/acerca`, ni el login mencionan los 7 días. Solo aparecen en la pantalla
+Suscripción, armados con los datos del plan ("Probá Numa gratis 7 días…"). Esos textos se reemplazan
+por los de 4.3.
+
+---
+
+## 5. Fuera de alcance
+
+- Las reglas de solo lectura, la gracia por renovación rechazada y el envío de emails: son de la
+  HU-030; acá se aplican también a la prueba propia.
+- Habilitar el cobro real y el alta pública en producción (HU-031 y decisión de Arzium).
+- Pruebas con funciones o cupos recortados: durante la prueba se usa todo.
+- Impedir que una persona use otra cuenta de Google para otra prueba (D9).
+- Trasladar datos del consultorio original al nuevo de Daiana (D1).
+- Pantalla de Arzium para ver o extender pruebas: se extiende por script (D7).
+- Planes nuevos, descuentos y precios.
+- Baja definitiva, exportación y borrado de datos.
+- Aviso a pacientes sobre la prueba o la suspensión.
+
+---
+
+## 6. Notas de implementación
+
+### 6.1 Choques con el código de la HU-030
+
+Leído en `origin/feat/hu-030-control-licencia` (`730367b`). Hay que resolverlos en esta HU o acordarlos
+con `imleticio`.
+
+| Dónde | Qué pasa hoy | Qué rompe |
+|---|---|---|
+| `packages/core/src/tenant-license.ts:18` | Sin suscripción = acceso completo para siempre. | El corte a los 30 días. |
+| `packages/db/domain/subscriptions.ts:1628` y `tenant-license.ts:30` | Un checkout abierto (`PENDING`) ya cuenta como suscripción sin cobertura: solo lectura en el acto. | Abrir el checkout durante la prueba, o desde un consultorio exento, suspende de inmediato. |
+| `tenant-license.ts:23` | Una suscripción cancelada pierde la prueba vigente. | "Cancelar antes del primer cobro" (HU-029, D11, y el texto actual "La prueba termina el…"). |
+| `packages/core/src/tenant-license-notices.ts:30` | Al llegar el fin de la prueba se emite `SUSPENDED`, aunque haya tarjeta y el cobro esté por confirmarse. | Quien pagó a tiempo recibe "Tu licencia está suspendida" (D5). |
+| `packages/db/domain/tenant-license-notices.ts:54` y `TenantLicenseNoticeDelivery.subscriptionId` obligatorio | Solo se avisa a consultorios con suscripción. | Los avisos de 72, 48 y 24 horas de la prueba sin tarjeta. Requiere migración. |
+| `packages/db/domain/subscriptions.ts:1640` y `:1608` | Con el cobro prendido, sin autorización previa no se abre el panel. | Operar durante la prueba, ver los datos al vencer y la exención de los existentes que no son `legacy-tenant`. |
+
+### 6.2 Mercado Pago
+
+- Confirmado en sandbox: `free_trial` se expresa en días o meses enteros y MP cuenta desde que se
+  **crea** el checkout, no desde que se autoriza.
+- **Chequeo técnico abierto para la SDD.** El SDK describe `auto_recurring.start_date` como la fecha del primer cobro. Permitiría fijar el fin
+  exacto de la prueba, pero **no se probó** al crear una `preapproval` pendiente. Hay que verificarlo
+  en sandbox, con usuarios de prueba, antes de cerrar la SDD: respeto de la hora, plazo mínimo, qué
+  pasa si se autoriza después de esa fecha y qué muestra el checkout. El resultado elige entre las dos
+  variantes de D4 (hora exacta o redondeo para arriba); no reabre la decisión.
+- La validación actual exige que la prueba informada por MP coincida con la del plan
+  (`trial_mismatch`), y un checkout "viejo" se detecta comparando con la duración completa. Las dos
+  reglas tienen que pasar a usar la fecha fija de fin.
+
+### 6.3 Otras
+
+- Inicio de la prueba: en la misma transacción que completa el registro (`provisionOnboardedClinic`),
+  que ya es idempotente.
+- La prueba usada tiene que contar junto con las de MP (`trialGranted`) al decidir si corresponde otra.
+- La migración marca como exentos a los consultorios con el registro completo. Los que lo dejaron a
+  medias cuentan como nuevos cuando lo terminen.
+- Los planes son inmutables en lo económico: sacar los 7 días implica crear un plan sin prueba y
+  retirar el actual, sin tocar suscripciones existentes.
+- Impacta web y bot. Tests con reloj simulado; sin mensajes ni cobros reales.
+
+---
+
+## 7. Orden de publicación
+
+1. Mergear la HU-030.
+2. Tomar el turno de migración y publicar esta HU.
+3. Recién entonces, registrar a Daiana (D1). Requiere habilitar el alta de consultorios.
+4. Configurar los emails de la HU-030 y prender el cobro real (HU-031) al menos 72 horas antes
+   de que venza la primera prueba. Si no, rige D3.
+
+Al habilitar el alta, cualquier persona con una cuenta de Google puede usar 30 días sin tarjeta,
+incluida la IA, dentro de los topes por consultorio que ya existen.
+
+---
+
+## 8. Decisiones validadas por el usuario (2026-12-22)
+
+Validadas por `senkuch4n`: se aceptaron todas las recomendaciones.
+
+**D1. Alta de Daiana.** Se registra **después** de publicar esta HU, en un consultorio nuevo y vacío,
+como cualquier clienta. No recibe acceso al original (`legacy-tenant`, hoy con Joel como titular), que
+queda como demostración, sin su WhatsApp. **Consecuencia:** carga de nuevo perfil, matrícula, servicios
+y horarios, y conecta su WhatsApp, Mercado Pago y Calendar. Si se registrara antes, quedaría exenta y
+sin contador.
+
+**D2. Inicio y fin.** 30 × 24 horas exactas desde que se completa el registro. **Consecuencia:** termina
+a la misma hora en que empezó, y por eso los avisos muestran la hora.
+
+**D3. Vencimiento con el cobro global apagado.** No se corta. La prueba arranca igual y los días corren.
+Cuando se prende el cobro, todo consultorio con la prueba vencida **o que termina dentro de las 72 horas
+siguientes** tiene 72 horas desde ese momento para suscribirse, con avisos, antes de pasar a solo
+lectura. Si le quedan más de 72 horas, conserva su propia fecha. (Ampliada y validada por el usuario:
+"dale".) Las 72 horas extienden el acceso, no los 30 días gratis: quien se suscribe antes del día 30
+paga al terminar la prueba (D4); quien lo hace después, al autorizar. **Consecuencia:** si el cobro se
+apaga por una emergencia, las vencidas vuelven a operar, y al prenderlo de nuevo las 72 horas se cuentan
+otra vez. Para cobrarle a Daiana al día 30, tiene que estar prendido al menos 72 horas antes.
+
+**D4. Días que no son enteros para Mercado Pago.** Se usan la fecha y hora exactas si el sandbox
+confirma `start_date` (6.2); si no, se redondea para arriba. **Consecuencia:** nunca se cobra antes; en
+el peor caso, hay hasta 24 horas más de prueba, con acceso.
+
+**D5. Primer cobro sin confirmar.** Quien autorizó antes del vencimiento sigue operando hasta 24 horas
+mientras se verifica el cobro, sin aviso de suspensión. Si el cobro se rechaza, el margen termina ahí,
+salvo que siga vigente la fecha límite de D3.
+**Consecuencia:** cambia lo que hace hoy la HU-030 y se coordina con `imleticio`. No aplica a quien se
+suscribe con la prueba vencida: ahí el acceso vuelve con el cobro verificado.
+
+**D6. Los 7 días y las promociones.** El plan público queda sin días gratis para todos, incluidos los
+exentos que decidan suscribirse. `allowTrial` se conserva como excepción que Arzium asigna a mano, con
+tarjeta y siempre después de la prueba de Numa. **Consecuencia:** un exento que se suscribe paga al
+autorizar, salvo promoción. Las suscripciones ya autorizadas con 7 días no cambian.
+
+**D7. Extender una prueba.** Arzium puede hacerlo por script, con motivo y registro, también si ya
+venció, y solo si no hay una suscripción autorizada. **Consecuencia:** lo hace alguien con acceso al
+servidor.
+
+**D8. Quién ve el contador.** Solo la titular, desde el primer día. `STAFF` ve un aviso recién cuando el
+consultorio queda en solo lectura, sin importes.
+
+**D9. Límite de una prueba.** Alcanza con limitar por consultorio y por cuenta de Google de la titular.
+**Consecuencia aceptada:** alguien puede repetir la prueba con otra cuenta de Google.
