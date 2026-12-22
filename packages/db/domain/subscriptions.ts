@@ -1620,15 +1620,15 @@ export async function readTenantLicenseFacts(tenantId: string, mode = tenantLice
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, status: true, authorizedAt: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true },
   });
-  const paidUntil = subscriptions.reduce<Date | null>(
-    (latest, { paidUntil }) => paidUntil && (!latest || paidUntil > latest) ? paidUntil : latest,
-    null,
-  );
-  // A replacement checkout must not revoke a previously paid period.
+  const latest = (dates: (Date | null)[]) =>
+    dates.reduce<Date | null>((max, date) => (date && (!max || date > max) ? date : max), null);
+  // A replacement checkout must not revoke a previously paid period or a verified trial.
+  const paidUntil = latest(subscriptions.map((row) => row.paidUntil));
+  const trialEndsAt = latest(subscriptions.map((row) => row.trialEndsAt));
   const current = subscriptions.find((row) => row.status !== "CANCELED") ?? subscriptions[0];
   // Rows exist before the owner authorizes anything, and enrollment outlives cancellation.
   const enrolled = subscriptions.some((row) => row.authorizedAt !== null);
-  return current ? { ...current, paidUntil, enrolled } : null;
+  return current ? { ...current, paidUntil, trialEndsAt, enrolled } : null;
 }
 
 /** HU-030. Use verified local facts even when billing credentials are unavailable. */

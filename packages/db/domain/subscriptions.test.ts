@@ -1148,6 +1148,22 @@ describe("getTenantSubscriptionGate / hasVerifiedSubscriptionAuthorization (anex
     expect(await getTenantAccess("tenant-a", clock)).toEqual(notEnrolled);
   });
 
+  it("cancelar durante la prueba conserva el acceso hasta su fin, también con un checkout nuevo", async () => {
+    await startA();
+    const preapprovalId = subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId;
+    mp.authorize(preapprovalId);
+    await syncSubscriptionByPreapprovalId(preapprovalId, "WEBHOOK", {}, deps());
+    const endsAt = subsOf("tenant-a")[0]!.trialEndsAt as Date;
+    const trial = { mode: "full", reason: "trial", endsAt };
+    expect(await cancelTenantSubscription(A, OWNER_A, deps())).toEqual({ ok: true });
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(trial);
+    advance(DAY);
+    expect(await startA()).toMatchObject({ ok: true });
+    expect(subsOf("tenant-a").map((s) => s.status).sort()).toEqual(["CANCELED", "PENDING"]);
+    expect(await getTenantAccess("tenant-a", new Date(+endsAt - 1))).toEqual(trial);
+    expect(await getTenantAccess("tenant-a", endsAt)).toEqual({ mode: "read_only", reason: "suspended" });
+  });
+
   it("un checkout nuevo no levanta la suspensión de un consultorio ya incorporado", async () => {
     await startA();
     const preapprovalId = subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId;

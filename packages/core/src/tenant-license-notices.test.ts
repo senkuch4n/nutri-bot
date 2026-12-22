@@ -25,7 +25,7 @@ describe("pickTenantLicenseNotices", () => {
   it("suspends on persisted paid or trial expiry, but not with no evidence of a deadline", () => {
     expect(pickTenantLicenseNotices(pending, end)).toEqual([]);
     expect(pickTenantLicenseNotices({ ...paid, paidUntil: null }, end)).toEqual([]);
-    for (const facts of [paid, { ...pending, status: "TRIALING", trialEndsAt: end }, { ...paid, status: "CANCELED", renewalRejectedAt: before(24) }] satisfies TenantLicenseFacts[]) {
+    for (const facts of [paid, { ...pending, status: "TRIALING", trialEndsAt: end }, { ...pending, status: "CANCELED", trialEndsAt: end }, { ...paid, status: "CANCELED", renewalRejectedAt: before(24) }] satisfies TenantLicenseFacts[]) {
       expect(pickTenantLicenseNotices(facts, before(24))).toEqual([{ kind: "EXPIRES_24H", effectiveAt: before(24) }]);
       expect(pickTenantLicenseNotices(facts, end)).toEqual([{ kind: "SUSPENDED", effectiveAt: end }]);
       expect(pickTenantLicenseNotices(facts, new Date(end.getTime() + hour))).toEqual([{ kind: "SUSPENDED", effectiveAt: end }]);

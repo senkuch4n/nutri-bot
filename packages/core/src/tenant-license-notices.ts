@@ -10,8 +10,7 @@ const HOUR_MS = 3_600_000;
 
 export function pickTenantLicenseNotices(facts: TenantLicenseFacts, at: Date): TenantLicenseNotice[] {
   const notices: TenantLicenseNotice[] = [];
-  const trialEndsAt = facts.status === "CANCELED" ? null : facts.trialEndsAt;
-  const coverageEnd = Math.max(facts.paidUntil?.getTime() ?? -Infinity, trialEndsAt?.getTime() ?? -Infinity);
+  const coverageEnd = Math.max(facts.paidUntil?.getTime() ?? -Infinity, facts.trialEndsAt?.getTime() ?? -Infinity);
   const rejectedAt = facts.status !== "CANCELED" && facts.renewalRejectedAt && facts.renewalRejectedAt <= at
     ? facts.renewalRejectedAt
     : null;

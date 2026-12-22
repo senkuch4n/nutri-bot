@@ -53,6 +53,12 @@ describe("resolveTenantLicense", () => {
     expect(resolveTenantLicense(rejected, new Date("2026-12-03T11:59:59.999Z"))).toEqual(readOnly);
   });
 
+  it("keeps the verified trial until its end after cancellation", () => {
+    const canceled = { ...facts, status: "CANCELED" as const, trialEndsAt: endsAt };
+    expect(resolveTenantLicense(canceled, beforeEnd)).toEqual({ mode: "full", reason: "trial", endsAt });
+    expect(resolveTenantLicense(canceled, at)).toEqual(readOnly);
+  });
+
   it("preserves paid access after cancellation but never grants cancellation grace", () => {
     const canceled = {
       ...facts,

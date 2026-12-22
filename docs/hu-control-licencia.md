@@ -13,7 +13,7 @@ El impago restringe la operación del consultorio sin quitar acceso de lectura a
 | Prueba vigente o período pagado vigente | Puede operar hasta el vencimiento que corresponda. |
 | Primer rechazo verificado de una renovación | Inicia 48 horas de gracia. Los reintentos, los duplicados, los fallos de red y los reinicios no reinician el reloj. |
 | Prueba vencida sin cobro o gracia vencida sin regularización | Panel y portal quedan en solo lectura. Se bloquean cambios, publicaciones, nuevas reservas, IA, recordatorios (también los ya encolados) y operación del bot. WhatsApp solo puede responder al pedido del enlace al portal. |
-| Cancelación voluntaria | Conserva lo ya pagado hasta el fin del período, sin gracia extra. |
+| Cancelación voluntaria | Conserva lo ya pagado hasta el fin del período, o la prueba hasta su vencimiento, sin gracia extra. |
 | Pago posterior verificado con cobertura vigente | Reactiva el consultorio correspondiente sin intervención manual. |
 
 El titular conserva acceso al estado de la suscripción y a la regularización. El impago no implica baja definitiva, borrado de datos ni aviso a pacientes. La baja definitiva y los detalles de exportación y retención quedan fuera de este corte.

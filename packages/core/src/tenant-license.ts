@@ -22,7 +22,7 @@ export function resolveTenantLicense(facts: TenantLicenseFacts | null, at: Date)
   if (facts.paidUntil && at < facts.paidUntil) {
     return { mode: "full", reason: "paid", endsAt: facts.paidUntil };
   }
-  if (facts.status !== "CANCELED" && facts.trialEndsAt && at < facts.trialEndsAt) {
+  if (facts.trialEndsAt && at < facts.trialEndsAt) {
     return { mode: "full", reason: "trial", endsAt: facts.trialEndsAt };
   }
   if (facts.status !== "CANCELED" && facts.renewalRejectedAt && at >= facts.renewalRejectedAt) {
