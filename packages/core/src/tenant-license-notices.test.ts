@@ -6,7 +6,7 @@ const end = new Date("2026-12-05T09:00:00-03:00");
 const hour = 3_600_000;
 const before = (hours: number) => new Date(end.getTime() - hours * hour);
 const pending: TenantLicenseFacts = {
-  status: "PENDING", trialEndsAt: null, paidUntil: null, renewalRejectedAt: null,
+  enrolled: true, status: "PENDING", trialEndsAt: null, paidUntil: null, renewalRejectedAt: null,
 };
 const paid: TenantLicenseFacts = { ...pending, status: "ACTIVE", paidUntil: end };
 

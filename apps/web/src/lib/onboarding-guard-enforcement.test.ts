@@ -121,7 +121,7 @@ describe("HU-026 real guard enforcement (panel action + API route)", () => {
     const now = new Date(paidUntil.getTime() - (paid ? 1 : 0));
     mocks.hasVerifiedTenantEnrollment.mockResolvedValue(true);
     mocks.license.mockImplementation((_tenantId, at) => resolveTenantLicense({
-      status: "CANCELED", paidUntil, trialEndsAt: null, renewalRejectedAt: null,
+      enrolled: true, status: "CANCELED", paidUntil, trialEndsAt: null, renewalRejectedAt: null,
     }, at));
     vi.useFakeTimers({ now, toFake: ["Date"] });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

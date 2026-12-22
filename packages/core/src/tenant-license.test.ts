@@ -5,6 +5,7 @@ const at = new Date("2026-12-05T12:00:00Z");
 const endsAt = new Date("2026-12-05T09:00:00-03:00");
 const beforeEnd = new Date(at.getTime() - 1);
 const facts: TenantLicenseFacts = {
+  enrolled: true,
   status: "PENDING",
   trialEndsAt: null,
   paidUntil: null,
@@ -14,8 +15,14 @@ const facts: TenantLicenseFacts = {
 const readOnly = { mode: "read_only", reason: "suspended" };
 
 describe("resolveTenantLicense", () => {
-  it("distinguishes a clinic not enrolled in billing from a pending checkout", () => {
-    expect(resolveTenantLicense(null, at)).toEqual({ mode: "full", reason: "not_enrolled" });
+  it("keeps a clinic operating until a checkout is authorized, even if it was abandoned", () => {
+    const notEnrolled = { mode: "full", reason: "not_enrolled" };
+    expect(resolveTenantLicense(null, at)).toEqual(notEnrolled);
+    expect(resolveTenantLicense({ ...facts, enrolled: false }, at)).toEqual(notEnrolled);
+    expect(resolveTenantLicense({ ...facts, enrolled: false, status: "CANCELED" }, at)).toEqual(notEnrolled);
+  });
+
+  it("does not lift the suspension of an enrolled clinic that opens a new checkout", () => {
     expect(resolveTenantLicense(facts, at)).toEqual(readOnly);
   });
 

@@ -46,7 +46,7 @@ describe("HU-030: permiso de escritura del diario", () => {
       const activeTenant = { patient: { id: "pat2" }, tenantId: "tenant-b" };
       mocks.getTenantAccess.mockImplementation(async (tenantId: string, at: Date) =>
         resolveTenantLicense({
-          status: "ACTIVE", trialEndsAt: null, renewalRejectedAt: null,
+          enrolled: true, status: "ACTIVE", trialEndsAt: null, renewalRejectedAt: null,
           paidUntil: new Date(expires.getTime() + (tenantId === "tenant-b" ? 1000 : 0)),
         }, at),
       );

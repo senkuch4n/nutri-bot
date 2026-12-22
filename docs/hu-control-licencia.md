@@ -9,6 +9,7 @@ El impago restringe la operación del consultorio sin quitar acceso de lectura a
 | Situación | Resultado |
 | --- | --- |
 | Consultorio existente aún no incorporado a facturación | Sigue operando. La ausencia de suscripción no se trata como mora. |
+| Checkout abierto o abandonado sin autorizar | No incorpora al consultorio: sigue operando. Si ya había autorizado una suscripción antes, un checkout nuevo no levanta la suspensión. |
 | Prueba vigente o período pagado vigente | Puede operar hasta el vencimiento que corresponda. |
 | Primer rechazo verificado de una renovación | Inicia 48 horas de gracia. Los reintentos, los duplicados, los fallos de red y los reinicios no reinician el reloj. |
 | Prueba vencida sin cobro o gracia vencida sin regularización | Panel y portal quedan en solo lectura. Se bloquean cambios, publicaciones, nuevas reservas, IA, recordatorios (también los ya encolados) y operación del bot. WhatsApp solo puede responder al pedido del enlace al portal. |

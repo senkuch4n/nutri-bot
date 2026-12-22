@@ -1618,7 +1618,7 @@ export async function readTenantLicenseFacts(tenantId: string, mode = tenantLice
   const subscriptions = await prisma.tenantSubscription.findMany({
     where: { tenantId, mode },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { id: true, status: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true },
+    select: { id: true, status: true, authorizedAt: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true },
   });
   const paidUntil = subscriptions.reduce<Date | null>(
     (latest, { paidUntil }) => paidUntil && (!latest || paidUntil > latest) ? paidUntil : latest,
@@ -1626,7 +1626,9 @@ export async function readTenantLicenseFacts(tenantId: string, mode = tenantLice
   );
   // A replacement checkout must not revoke a previously paid period.
   const current = subscriptions.find((row) => row.status !== "CANCELED") ?? subscriptions[0];
-  return current ? { ...current, paidUntil } : null;
+  // Rows exist before the owner authorizes anything, and enrollment outlives cancellation.
+  const enrolled = subscriptions.some((row) => row.authorizedAt !== null);
+  return current ? { ...current, paidUntil, enrolled } : null;
 }
 
 /** HU-030. Use verified local facts even when billing credentials are unavailable. */

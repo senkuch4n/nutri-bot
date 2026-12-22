@@ -1135,6 +1135,33 @@ describe("getTenantSubscriptionGate / hasVerifiedSubscriptionAuthorization (anex
     expect(await getTenantSubscriptionGate("tenant-a", deps())).toBe("pending");
   });
 
+  it("un checkout sin autorizar, abierto o abandonado, no suspende al consultorio exento", async () => {
+    const notEnrolled = { mode: "full", reason: "not_enrolled" };
+    await startA();
+    expect(subsOf("tenant-a")).toMatchObject([{ status: "PENDING", authorizedAt: null }]);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(notEnrolled);
+    // The provider cancels the abandoned checkout but no replacement is created.
+    mp.getPreapproval.mockClear();
+    await mp.cancelPreapproval(subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId);
+    await syncSubscriptionByPreapprovalId(subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    expect(subsOf("tenant-a")).toMatchObject([{ status: "CANCELED", authorizedAt: null }]);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(notEnrolled);
+  });
+
+  it("un checkout nuevo no levanta la suspensión de un consultorio ya incorporado", async () => {
+    await startA();
+    const preapprovalId = subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId;
+    mp.authorize(preapprovalId);
+    await syncSubscriptionByPreapprovalId(preapprovalId, "WEBHOOK", {}, deps());
+    advance(8 * DAY);
+    const suspended = { mode: "read_only", reason: "suspended" };
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(suspended);
+    await cancelTenantSubscription(A, OWNER_A, deps());
+    expect(await startA()).toMatchObject({ ok: true });
+    expect(subsOf("tenant-a").map((s) => s.status).sort()).toEqual(["CANCELED", "PENDING"]);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(suspended);
+  });
+
   it("conserva el alta verificada tras cancelar, sin contar un checkout ni otro consultorio", async () => {
     await startA();
     const preapprovalId = subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId;

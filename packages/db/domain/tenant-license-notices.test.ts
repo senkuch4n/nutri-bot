@@ -13,8 +13,8 @@ const at = new Date("2026-12-05T23:00:00-03:00");
 const hour = 3_600_000;
 const end = new Date(+at + 24 * hour);
 const owner = { tenantId: "tenant-a", userId: "owner-a", user: { email: "owner@example.test" } };
-const current = { id: "replacement", status: "PENDING", trialEndsAt: null, paidUntil: null, renewalRejectedAt: null };
-const history = { ...current, id: "old", status: "CANCELED", paidUntil: end };
+const current = { id: "replacement", status: "PENDING", authorizedAt: null, trialEndsAt: null, paidUntil: null, renewalRejectedAt: null };
+const history = { ...current, id: "old", status: "CANCELED", authorizedAt: new Date(+at - 48 * hour), paidUntil: end };
 const abandoned = { ...current, status: "CANCELED" };
 
 type Attempt = { id: string; state: string; attempt: number; firstAttemptAt: Date | null; leaseUntil: Date | null };

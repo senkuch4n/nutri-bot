@@ -6,6 +6,7 @@
 
 | Hecho verificado | Cómo se usa |
 | --- | --- |
+| `authorizedAt` | Alguna suscripción autorizada, aunque esté cancelada, incorpora al consultorio a facturación (`enrolled`). Una fila sin autorizar no lo incorpora ni lo suspende. |
 | `paidUntil` | Mantiene acceso hasta ese instante (excluido), aun con cancelación o con un nuevo checkout. Una devolución total puede reducir esa cobertura; una parcial no. |
 | `trialEndsAt` | Mantiene acceso durante la prueba hasta ese instante (excluido), salvo cancelación. |
 | `firstVerifiedRejectedAt` | Guarda la primera observación del rechazo en el cobro, bajo el lock de la suscripción. No se deduce de la fecha de débito y no se sobrescribe. |

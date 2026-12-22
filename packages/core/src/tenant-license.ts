@@ -3,6 +3,8 @@ import type { SubscriptionStatusValue } from "./subscription-billing";
 const RENEWAL_GRACE_MS = 48 * 60 * 60 * 1000;
 
 export type TenantLicenseFacts = {
+  /** Some checkout of the clinic was ever authorized. An open or abandoned checkout alone does not enroll it. */
+  enrolled: boolean;
   status: SubscriptionStatusValue;
   trialEndsAt: Date | null;
   paidUntil: Date | null;
@@ -15,7 +17,7 @@ export type TenantLicense =
   | { mode: "read_only"; reason: "suspended" };
 
 export function resolveTenantLicense(facts: TenantLicenseFacts | null, at: Date): TenantLicense {
-  if (!facts) return { mode: "full", reason: "not_enrolled" };
+  if (!facts?.enrolled) return { mode: "full", reason: "not_enrolled" };
 
   if (facts.paidUntil && at < facts.paidUntil) {
     return { mode: "full", reason: "paid", endsAt: facts.paidUntil };
