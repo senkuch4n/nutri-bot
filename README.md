@@ -83,6 +83,10 @@ conversación abierta) se ignora sin responder.
 Además, en **Ajustes → Bot de WhatsApp** hay un interruptor para **apagar el bot por
 completo** (no responde nada, ni siquiera a las palabras clave).
 
+El bot reconoce a cada persona por su número, también cuando WhatsApp entrega el chat con un id
+interno (`@lid`), y le escribe al último chat que usó. Si WhatsApp oculta el número, queda como un
+contacto aparte del cargado en el panel.
+
 ### Google Calendar
 
 Cada consultorio conecta **su** calendario (HU-028b). La responsable (OWNER) entra a **Ajustes →
