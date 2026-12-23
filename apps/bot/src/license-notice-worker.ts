@@ -34,6 +34,7 @@ export function createLicenseNoticeWorker(
       // One bounded DB page per tick; resume at the next owner even if earlier owners need retries.
       const result = await sweep(new Date(), send, { regularizationLink: link, ...(after ? { after } : {}) });
       after = result.nextCursor;
+      if (result.misconfigured) logError("Resend rechazó la clave o el remitente de los avisos de licencia");
     } catch {
       logError("Error enviando avisos de licencia");
     } finally {

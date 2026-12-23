@@ -4,7 +4,7 @@ import { prisma } from "../index";
 import { readTenantLicenseFacts, tenantLicenseMode } from "./subscriptions";
 
 export type TenantLicenseNoticeEmail = { to: string; subject: string; text: string; idempotencyKey: string };
-export type TenantLicenseNoticeEmailResult = { status: "accepted" | "retryable" | "permanently_rejected" };
+export type TenantLicenseNoticeEmailResult = { status: "accepted" | "retryable" | "permanently_rejected" | "misconfigured" };
 export type SendTenantLicenseNoticeEmail = (email: TenantLicenseNoticeEmail) => Promise<TenantLicenseNoticeEmailResult>;
 type OwnerKey = { tenantId: string; userId: string };
 export type TenantLicenseNoticeEmailSettings = {
@@ -18,6 +18,8 @@ export type TenantLicenseNoticeEmailSettings = {
 };
 export type TenantLicenseNoticeEmailCounts = {
   scanned: number; accepted: number; retryable: number; stopped: number; nextCursor: OwnerKey | null;
+  /** The provider refused our credentials or sender: the sweep stopped and its notices stay pending. */
+  misconfigured?: true;
 };
 
 const PROVIDER_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -115,6 +117,13 @@ export async function runTenantLicenseNoticeEmails(
         status = result.status;
       } catch {
         // Do not log provider exceptions or retry an unclassified outcome.
+      }
+      if (status === "misconfigured") {
+        // The provider did not process the request, so its key window starts again with the next attempt.
+        await deliveries.updateMany({
+          where: { id: row.id, state: "SENDING", attempt }, data: { state: "READY", firstAttemptAt: null, leaseUntil: null },
+        });
+        return { ...counts, nextCursor: after ?? null, misconfigured: true };
       }
       if (status === "accepted") counts.accepted += await finish("ACCEPTED");
       else if (status === "retryable" && Math.max(+now(), +leaseUntil) < safeUntil) counts.retryable += await finish("RETRYABLE");

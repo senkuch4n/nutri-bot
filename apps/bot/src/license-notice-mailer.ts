@@ -1,5 +1,5 @@
 type LicenseNotice = { to: string; subject: string; text: string; idempotencyKey: string };
-type LicenseNoticeResult = { status: "accepted" | "retryable" | "permanently_rejected" };
+type LicenseNoticeResult = { status: "accepted" | "retryable" | "permanently_rejected" | "misconfigured" };
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -48,6 +48,8 @@ export function createLicenseNoticeMailer(
     // No response content is needed for any other status.
     void response.body?.cancel().catch(() => {});
     if (response.ok) return { status: "accepted" };
+    // Bad key or unverified domain: it affects every notice and none was processed.
+    if (response.status === 401 || response.status === 403) return { status: "misconfigured" };
     if (response.status === 429 || (response.status >= 500 && response.status <= 599)) {
       return { status: "retryable" };
     }

@@ -5,6 +5,7 @@ import { getTenantAccess } from "./subscriptions";
 const db = vi.hoisted(() => ({
   tenantMembership: { findFirst: vi.fn(), findMany: vi.fn() },
   tenantSubscription: { findMany: vi.fn() },
+  subscriptionCharge: { findMany: vi.fn() },
   tenantLicenseNoticeDelivery: { createMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
 }));
 vi.mock("../index", () => ({ prisma: db }));
@@ -13,8 +14,8 @@ const at = new Date("2026-12-05T23:00:00-03:00");
 const hour = 3_600_000;
 const end = new Date(+at + 24 * hour);
 const owner = { tenantId: "tenant-a", userId: "owner-a", user: { email: "owner@example.test" } };
-const current = { id: "replacement", status: "PENDING", authorizedAt: null, trialEndsAt: null, paidUntil: null, renewalRejectedAt: null };
-const history = { ...current, id: "old", status: "CANCELED", authorizedAt: new Date(+at - 48 * hour), paidUntil: end };
+const current = { id: "replacement", status: "PENDING", authorizedAt: null, canceledAt: null, trialEndsAt: null, paidUntil: null, renewalRejectedAt: null };
+const history = { ...current, id: "old", status: "CANCELED", authorizedAt: new Date(+at - 48 * hour), canceledAt: new Date(+at - hour), paidUntil: end };
 const abandoned = { ...current, status: "CANCELED" };
 
 type Attempt = { id: string; state: string; attempt: number; firstAttemptAt: Date | null; leaseUntil: Date | null };
@@ -29,6 +30,7 @@ beforeEach(() => {
   db.tenantMembership.findFirst.mockResolvedValue(owner);
   db.tenantMembership.findMany.mockResolvedValue([owner]);
   db.tenantSubscription.findMany.mockResolvedValue([current, history]);
+  db.subscriptionCharge.findMany.mockResolvedValue([]);
   db.tenantLicenseNoticeDelivery.createMany.mockImplementation(async ({ data }) => {
     const key = uniqueKey(data);
     if (deliveries.has(key)) return { count: 0 };
@@ -115,6 +117,33 @@ describe("license notices", () => {
     const next = accepted();
     expect((await runTenantLicenseNoticeEmails(new Date(+at + 2_000), next, { regularizationLink: "https://example.test/new" })).accepted).toBe(1);
     expect(next.mock.calls).toEqual(send.mock.calls);
+  });
+
+  it("keeps notices pending and stops the sweep when the provider refuses our configuration", async () => {
+    const second = { ...owner, userId: "owner-b" };
+    db.tenantMembership.findMany.mockResolvedValue([owner, second]);
+    const after = { tenantId: "tenant-0", userId: "owner-0" };
+    const send = vi.fn(async () => ({ status: "misconfigured" as const }));
+    expect(await runTenantLicenseNoticeEmails(at, send, { after })).toEqual({
+      scanned: 2, accepted: 0, retryable: 0, stopped: 0, nextCursor: after, misconfigured: true,
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect([...deliveries.values()]).toMatchObject([{ state: "READY", firstAttemptAt: null, leaseUntil: null }]);
+    // Fixed later, still within the same notice: both owners get it.
+    const fixed = accepted();
+    expect((await runTenantLicenseNoticeEmails(new Date(+at + hour), fixed)).accepted).toBe(2);
+    expect(fixed).toHaveBeenCalledTimes(2);
+  });
+
+  it("notifies once a suspension caused by a full refund of the only payment", async () => {
+    const refundedAt = new Date(+at - hour);
+    db.tenantSubscription.findMany.mockResolvedValue([{ ...history, status: "ACTIVE", canceledAt: null, paidUntil: null }]);
+    db.subscriptionCharge.findMany.mockResolvedValue([{ refundedAt, periodEnd: end }]);
+    expect(await listCurrentOwnerLicenseNotices("tenant-a", "owner-a", at)).toEqual([{ kind: "SUSPENDED", effectiveAt: refundedAt }]);
+    const send = accepted();
+    await runTenantLicenseNoticeEmails(at, send);
+    await runTenantLicenseNoticeEmails(new Date(+at + 25 * hour), send);
+    expect(send.mock.calls).toEqual([[expect.objectContaining({ subject: "Tu licencia está suspendida" })]]);
   });
 
   it("rechecks membership and verified facts after claiming, before sending", async () => {

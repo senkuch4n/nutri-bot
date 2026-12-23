@@ -69,6 +69,15 @@ describe("license notice worker", () => {
     expect(sweep.mock.calls[2]?.[2]?.after).toEqual(cursor);
   });
 
+  it("logs a refused provider configuration without private data and keeps the cursor", async () => {
+    const { tick, sweep, logError } = setup();
+    sweep.mockResolvedValueOnce({ ...counts, nextCursor: cursor, misconfigured: true });
+    await tick();
+    expect(logError.mock.calls).toEqual([["Resend rechazó la clave o el remitente de los avisos de licencia"]]);
+    await tick();
+    expect(sweep.mock.calls[1]?.[2]?.after).toEqual(cursor);
+  });
+
   it.each([[202, "accepted"], [429, "retryable"], [422, "permanently_rejected"]])(
     "passes the Resend outcome through to DB (%i → %s)", async (status, result) => {
       const { tick, sweep, request, logError } = setup();
