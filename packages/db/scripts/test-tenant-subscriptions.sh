@@ -86,7 +86,7 @@ fingerprint() {
 SELECT md5(coalesce((SELECT jsonb_agg(t ORDER BY id)::text FROM "MercadoPagoAccount" t), '')) || ':' ||
        md5(coalesce((SELECT jsonb_agg(t ORDER BY id)::text FROM "Tenant" t), '')) || ':' ||
        md5(coalesce((SELECT jsonb_agg(t ORDER BY "tenantId", "userId")::text FROM "TenantMembership" t), '')) || ':' ||
-       md5(coalesce((SELECT jsonb_agg(to_jsonb(t) - 'paidUntil' ORDER BY id)::text FROM "TenantSubscription" t), ''));
+       md5(coalesce((SELECT jsonb_agg(jsonb_strip_nulls(to_jsonb(t)) ORDER BY id)::text FROM "TenantSubscription" t), ''));
 SQL
 }
 before=$(fingerprint subs_migration)
