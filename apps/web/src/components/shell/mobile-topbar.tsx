@@ -2,8 +2,6 @@
 
 import { useState, type ReactNode } from "react";
 import { Menu } from "lucide-react";
-import { LayoutGroup } from "motion/react";
-import { Wordmark } from "@/components/brand";
 import { Button } from "@/components/primitives/button";
 import {
   Sheet,
@@ -15,6 +13,7 @@ import {
 import type { BotShellStatus } from "@/lib/shell";
 import type { NavBadges } from "./nav-config";
 import { ScrollEdgeHeader } from "./scroll-edge-header";
+import { ShellBrand } from "./shell-brand";
 import { SidebarContent } from "./sidebar-content";
 
 /**
@@ -50,11 +49,11 @@ export function MobileTopbar({
           <SheetContent side="left" className="flex flex-col bg-[#f6f5f8] p-0">
             <SheetTitle className="sr-only">Menú</SheetTitle>
             <SheetDescription className="sr-only">Navegación principal del panel</SheetDescription>
-            <div className="flex h-14 shrink-0 items-center border-b border-black/[0.05] px-4">
-              <Wordmark subtitle={professionalName} className="min-w-0 flex-1 pr-10" />
+            <div className="flex h-14 shrink-0 items-center px-4">
+              <ShellBrand />
             </div>
-            <LayoutGroup id="sidebar-mobile">
               <SidebarContent
+                professionalName={professionalName}
                 email={email}
                 botStatus={botStatus}
                 account={account}
@@ -62,10 +61,9 @@ export function MobileTopbar({
                 density="touch"
                 onNavigate={() => setOpen(false)}
               />
-            </LayoutGroup>
           </SheetContent>
         </Sheet>
-        <Wordmark subtitle={professionalName} />
+        <ShellBrand />
       </ScrollEdgeHeader>
     </div>
   );

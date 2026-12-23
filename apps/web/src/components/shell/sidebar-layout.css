@@ -1,5 +1,5 @@
 /* Shell del panel (HU-017a §10.1). Todo en rem salvo hairlines. El ancho del slot lo anima Motion
-   (app-sidebar.tsx, SIDEBAR_WIDTH); la sidebar mantiene el ancho expandido y el slot la recorta. */
+   (app-sidebar.tsx, SIDEBAR_WIDTH); la sidebar lo sigue y los textos, de ancho fijo, se funden. */
 .panel-sidebar-slot {
   display: none;
 }
@@ -36,69 +36,63 @@
   }
 
   .panel-sidebar {
-    width: var(--panel-sidebar-expanded);
+    width: 100%;
     height: 100%;
   }
 
   .panel-sidebar-header {
-    padding: 0 0.25rem;
+    padding: 0 0.25rem 0 0.75rem; /* el glifo queda centrado con los íconos de los ítems */
   }
 
   .panel-sidebar-toggle {
     right: 0.25rem;
   }
 
-  .panel-sidebar-toggle-logo,
-  .panel-sidebar-toggle-icon {
-    transition:
-      opacity var(--duration-hover) var(--ease-out),
-      transform var(--duration-hover) var(--ease-out);
+  .panel-sidebar-mark {
+    transition: opacity var(--duration-hover) var(--ease-out);
   }
 
-  .panel-sidebar-toggle-logo {
-    opacity: 0;
-    transform: scale(0.96);
+  /* Al abrir, el ícono espera a que haya lugar a la derecha del logo. */
+  .panel-sidebar[data-collapsed="false"] .panel-sidebar-toggle-icon {
+    animation: panel-sidebar-fade-in 120ms var(--ease-out) 150ms backwards;
   }
 
+  /* El punto de pendientes entra cuando ya se fue el contador. */
+  .panel-sidebar-rail-dot {
+    animation: panel-sidebar-fade-in 120ms var(--ease-out) 90ms backwards;
+  }
+
+  /* En el rail el botón va encima del logo, alineado con los ítems (nav px-2), y sin verse. */
   .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle {
     right: auto;
-    left: 0.5rem; /* alineado con los ítems del rail (nav px-2) */
+    left: 0.5rem;
     background: transparent;
-  }
-
-  .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle-logo {
-    opacity: 1;
-    transform: scale(1);
   }
 
   .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle-icon {
     opacity: 0;
-    transform: scale(0.96);
+    transition: none;
   }
 
-  /* En el rail el logo se cambia por el ícono de abrir: con el mouse encima o con foco de teclado. */
-  .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle:focus-visible .panel-sidebar-toggle-logo {
+  /* El logo se cambia por el ícono de abrir: con el mouse encima o con foco de teclado. */
+  .panel-sidebar[data-collapsed="true"] .panel-sidebar-header:has(.panel-sidebar-toggle:focus-visible) .panel-sidebar-mark {
     opacity: 0;
-    transform: scale(0.96);
   }
   .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle:focus-visible .panel-sidebar-toggle-icon {
     opacity: 1;
-    transform: scale(1);
   }
   @media (hover: hover) and (pointer: fine) {
-    .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle:hover .panel-sidebar-toggle-logo {
+    .panel-sidebar[data-collapsed="true"] .panel-sidebar-header:has(.panel-sidebar-toggle:hover) .panel-sidebar-mark {
       opacity: 0;
-      transform: scale(0.96);
     }
     .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle:hover .panel-sidebar-toggle-icon {
       opacity: 1;
-      transform: scale(1);
+      transition: opacity var(--duration-hover) var(--ease-out);
     }
   }
 
   .panel-sidebar nav a,
-  .panel-sidebar > div:last-child > a,
-  .panel-sidebar button[type="submit"] {
+  .panel-sidebar .panel-sidebar-footer > a {
     position: relative;
     /* Ícono de 18 px centrado en el ítem de 40 px del rail: (40 − 18) / 2. */
     padding-left: 0.6875rem;
@@ -131,27 +125,25 @@
       visibility 0s linear 90ms;
   }
 
-  .panel-sidebar[data-collapsed="true"] nav a,
-  .panel-sidebar[data-collapsed="true"] > div:last-child > a,
-  .panel-sidebar[data-collapsed="true"] button[type="submit"] {
-    width: 2.5rem;
-  }
-
+  /* Tarjeta de la cuenta: 4 + 32 + 4 px de avatar = los 40 px del rail. El texto no se achica con ella. */
   .panel-sidebar .panel-sidebar-account {
-    position: relative;
-    min-height: 2.25rem;
-    padding-top: 2.25rem;
+    transition: background-color var(--duration-hover) var(--ease-out), box-shadow var(--duration-hover) var(--ease-out);
   }
 
-  .panel-sidebar .panel-sidebar-signout {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
+  .panel-sidebar .panel-sidebar-account-text {
+    flex: none;
+    width: calc(var(--panel-sidebar-expanded) - 4.875rem);
   }
 
-  .panel-sidebar .panel-sidebar-email {
-    width: 100%;
+  .panel-sidebar[data-collapsed="true"] .panel-sidebar-account {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+@keyframes panel-sidebar-fade-in {
+  from {
+    opacity: 0;
   }
 }
 
@@ -159,15 +151,6 @@
 @media (min-width: 1024px) and (prefers-contrast: more) {
   .panel-sidebar-workspace {
     box-shadow: 0 0 0 1px hsl(var(--input));
-  }
-}
-
-/* Movimiento reducido (política §7.7): el ancho ya es instantáneo (Motion); el ícono del toggle
-   cambia por fundido, sin escala. */
-@media (prefers-reduced-motion: reduce) {
-  .panel-sidebar-toggle-logo,
-  .panel-sidebar-toggle-icon {
-    transform: none !important;
   }
 }
 
