@@ -16,8 +16,8 @@ Origen: [issue #124](https://github.com/senkuch4n/nutri-bot/issues/124). Depende
 
 Estado: **validada por el usuario (`senkuch4n`) el 2026-12-22 y ampliada el 2026-12-23**: cambiaron D1
 (orden de publicación), D3 (con el cobro apagado no se corta a nadie) y D5 (48 horas si se rechaza el primer
-cobro), y se agregó D10 (avisos previos). Las decisiones D1–D10 están en la sección 8; no queda nada por
-confirmar. SDD: `Refactorizaciones/prueba-sin-tarjeta.md`.
+cobro), y se agregaron D10 (avisos previos) y D11 (volver a suscribirse con días pagos). Las decisiones D1–D11
+están en la sección 8; no queda nada por confirmar. SDD: `Refactorizaciones/prueba-sin-tarjeta.md`.
 
 ---
 
@@ -39,6 +39,8 @@ confirmar. SDD: `Refactorizaciones/prueba-sin-tarjeta.md`.
   rechaza (D5) y la reactivación con el cobro verificado. Hoy trata a un consultorio sin suscripción como
   "no incorporado": acceso completo, para siempre.
 - **Consultorio original (`legacy-tenant`).** No pasa por el alta nueva y opera sin suscripción.
+- **Volver a suscribirse (HU-029).** Quien canceló y todavía tiene días pagos paga en el acto y los pierde: el
+  período nuevo no mira el de la suscripción anterior.
 
 ### 1.2 Qué es lo nuevo
 
@@ -48,6 +50,8 @@ confirmar. SDD: `Refactorizaciones/prueba-sin-tarjeta.md`.
    vencida** y **exento** (los que ya existían).
 3. La suscripción temprana, con el primer cobro al terminar los 30 días.
 4. El contador de días y los textos en el panel y en la pantalla Suscripción.
+5. Quien canceló con días pagos y vuelve a suscribirse paga recién cuando terminan (D11). Usa el mismo mecanismo
+   que el punto 3 y vale también para quien nunca tuvo la prueba de Numa.
 
 ### 1.3 Lo que pidió el usuario
 
@@ -57,6 +61,8 @@ confirmar. SDD: `Refactorizaciones/prueba-sin-tarjeta.md`.
   sistema cuente los días y corte solo."
 - Daiana se da de alta con "Registro normal, como cualquier clienta".
 - Si carga la tarjeta antes, se le cobra "Al terminar los 30 días".
+- Si cancela y se arrepiente con días pagos: "Cuando terminan los días que ya pagó. No paga dos veces los mismos
+  días."
 
 Del issue: la prueba arranca al completar el registro y **reemplaza** a la de 7 días (no se suman);
 durante la prueba se usa todo; al vencer sin suscripción aplica la suspensión de la HU-030; corren sus
@@ -282,6 +288,61 @@ Feature: Suscribirse con la prueba vencida
     When se verifica el cobro
     Then A vuelve a operar completo sin intervención manual
 
+Feature: Volver a suscribirse con días pagos
+
+  Scenario: Canceló, se arrepiente y todavía tiene días pagos (D11)
+    Given la titular de A canceló y tiene pagado hasta el 20 de marzo a las 10:00
+    When vuelve a suscribirse el 8 de marzo a las 10:00
+    Then antes de autorizar ve que el primer cobro es el 20 de marzo, y de cuánto es
+    And no se le cobra nada antes de esa fecha
+    And opera sin cortes y el mes nuevo empieza con ese cobro
+
+  Scenario Outline: Se usa lo que termine más tarde (D11)
+    Given a A le quedan <prueba> de prueba y <pagado> pagos, en cualquiera de sus suscripciones
+    When su titular se suscribe
+    Then el primer cobro es cuando terminan <fin>, con el redondeo de D4
+
+    Examples:
+      | prueba | pagado  | fin                |
+      | 5 días | 0 días  | los días de prueba |
+      | 0 días | 12 días | los días pagos     |
+      | 5 días | 12 días | los días pagos     |
+
+  Scenario: Cancelar y volver muchas veces no da días gratis (D11)
+    Given A tiene pagado hasta el 20 de marzo a las 10:00
+    When su titular se suscribe y cancela varias veces antes de esa fecha
+    Then el primer cobro nunca queda a más de un día de esa fecha
+    And cada vez que cancela conserva el acceso hasta esa fecha
+    And no cuenta como prueba usada ni gasta una promoción de Arzium
+
+  Scenario: Se ve como una suscripción activa, no como una prueba (D11)
+    Given la titular volvió a suscribirse con días pagos
+    When usa el panel antes del primer cobro
+    Then la pantalla Suscripción dice que está activa y cuándo es el próximo cobro
+    And no ve textos de la prueba ni recibe los avisos de 72, 48 y 24 horas
+
+  Scenario: Un pago devuelto no da días (D11)
+    Given el pago que cubría los días de A se devolvió por completo
+    When su titular se suscribe
+    Then el primer cobro se hace al autorizar, como se le informa antes
+    And un checkout que había abierto antes de la devolución ya no sirve
+
+  Scenario Outline: Casos límite, como en la prueba (D4 y D11)
+    Given la titular de A canceló con días pagos
+    When <caso>
+    Then <resultado>
+
+    Examples:
+      | caso                                                        | resultado                                                |
+      | se suscribe cuando le quedan 2 horas pagas                  | el primer cobro es 24 horas después de abrir el checkout |
+      | retoma con 5 días pagos un checkout que abrió con 12        | la fecha del primer cobro no cambia                      |
+      | autoriza un checkout viejo con los días pagos ya terminados | el acceso vuelve con el cobro verificado                 |
+
+  Scenario: Se rechaza el primer cobro después de los días pagos (D5 y D11)
+    Given la titular volvió a suscribirse con días pagos y esos días terminaron
+    When se verifica por primera vez que el primer cobro fue rechazado
+    Then A sigue operando 48 horas, con el aviso de rechazo, igual que en una renovación
+
 Feature: Consultorios existentes y promociones
 
   Scenario: Un consultorio existente sigue exento
@@ -343,6 +404,7 @@ Nombres orientativos; el modelo exacto lo define el architect.
 | Inicio de la prueba | sí | Momento en que se completó el registro. |
 | Fin de la prueba | sí | Los 30 días: corte, avisos, contador y base de la fecha del primer cobro (D4). No cambia al suscribirse, cancelar, reintentar ni habilitar el cobro. |
 | Fecha límite (se calcula, no hace falta guardarla) | sí (D3) | La más tardía entre el fin de la prueba y la última habilitación del cobro + 72 horas. Si es posterior al fin de la prueba, la reemplaza en el corte, la franja y los avisos, **no** en la fecha del primer cobro. |
+| Desde cuándo se puede cobrar | si se suscribe con prueba o días pagos | Fin de lo que ya tenía al abrir el checkout (D4 y D11). El primer cobro no puede ser anterior. |
 | Condición de exento | sí para los existentes | Los distingue de un consultorio nuevo sin prueba. No se deduce de "no tiene suscripción". |
 | Extensión: fecha anterior, nueva, quién, cuándo y motivo | si se extiende (D7) | Auditoría. |
 | Momento de la última habilitación del cobro global | sí (D3) | Calcular la fecha límite. |
@@ -382,6 +444,7 @@ comunes en la franja, la pantalla y los emails, salvo que ya haya cargado la tar
 | Más de 3 días | "Prueba gratis: te quedan {n} días. Termina el {fecha}." |
 | Último tramo (72 h o menos) | "**Tu prueba gratis termina el {fecha} a las {hora}.** Cargá tu tarjeta para seguir usando Numa. No se te cobra antes de esa fecha." |
 | En prueba y con tarjeta cargada | "Prueba gratis hasta el {fecha}. Tu suscripción ya está lista: el primer cobro de {precio} es el {fecha_cobro}." |
+| Volvió a suscribirse con días pagos (D11) | Sin franja: es una suscripción activa y al día. |
 | Primer cobro rechazado (D5), dentro de las 48 horas | "**No pudimos cobrar tu suscripción.** Revisá tu medio de pago en Mercado Pago. Podés seguir usando Numa hasta el {fecha_gracia} a las {hora_gracia}." |
 | Primer cobro rechazado, pasadas las 48 horas | La franja de suspensión de la HU-030. |
 | Vencida | "**Tu prueba gratis terminó.** Podés ver tus datos, pero no editarlos ni dar turnos, y tus pacientes no reciben recordatorios. Suscribite para volver a usar Numa." |
@@ -412,15 +475,20 @@ Pago, y pausar el bot (HU-030). Agregar, conectar y editar quedan bloqueados.
 | Con las 72 horas de D3, antes del día 30 | "Tenés hasta el {fecha_límite} a las {hora_límite} para suscribirte sin perder el acceso. Si cargás la tarjeta antes del {fecha} a las {hora}, el primer cobro de {precio} es el {fecha_cobro}. Después, se hace al autorizar." | **Cargar tarjeta** |
 | Con las 72 horas de D3, después del día 30 | "Tu prueba gratis terminó. Tenés hasta el {fecha_límite} a las {hora_límite} para suscribirte por {precio} sin perder el acceso. El primer cobro se hace al autorizar." | **Suscribirme** |
 | Exento | Sin contador ni días gratis; el texto actual sin prueba. | **Suscribirme** |
+| Canceló y le quedan días pagos (D11) | "Cancelaste la suscripción el {fecha_baja}. Pagado hasta el {fecha_pago}. Si volvés a suscribirte ahora, el primer cobro de {precio} es el {fecha_cobro}: los días que ya pagaste no se cobran de nuevo. Si cancelás antes de esa fecha, no se te cobra nada." | **Volver a suscribirme** |
+| Con días pagos, checkout a medias (D11) | "Empezaste la suscripción pero no terminaste de autorizarla en Mercado Pago. Tenés pagado hasta el {fecha_pago}; el primer cobro de {precio} es el {fecha_cobro}." | **Continuar en Mercado Pago** · **Empezar de nuevo** |
+| Volvió a suscribirse con días pagos (D11) | El texto actual de una suscripción activa: "Suscripción activa. Próximo cobro: {precio} el {fecha_cobro}." | **Cancelar suscripción** |
 
-`{motivo}` es el texto que ya se muestra ante un cobro rechazado (HU-029c).
+`{motivo}` es el texto que ya se muestra ante un cobro rechazado (HU-029c). `{fecha_pago}` es el fin de lo que el
+consultorio ya pagó, en cualquiera de sus suscripciones, y `{fecha_baja}`, el día en que canceló. Al cancelar con
+días pagos se usa el texto actual: "No se te va a cobrar más. Tenés acceso pago hasta el {fecha_pago}."
 
 Confirmación al cancelar durante la prueba: "No se te va a cobrar. Podés seguir usando Numa hasta el
 {fecha}." (Con las 72 horas de D3, `{fecha_límite}`.) Si la prueba y esas 72 horas ya terminaron, también con el
 primer cobro rechazado: "Si cancelás ahora, tu consultorio queda en solo lectura hasta que te suscribas de
 nuevo y se confirme el pago."
 
-Debajo del botón, durante la prueba: "Mercado Pago puede mostrar una validación de $ 0. No es un
+Debajo del botón, durante la prueba o con días pagos: "Mercado Pago puede mostrar una validación de $ 0. No es un
 cobro." (Se observó en sandbox, S9.)
 
 ### 4.4 Emails al titular (canal y horarios de la HU-030)
@@ -434,7 +502,8 @@ cobro." (Se observó en sandbox, S9.)
 | Primer cobro rechazado (D5) | "No pudimos cobrar tu suscripción a Numa" | "Mercado Pago rechazó el primer cobro de {precio}. Revisá tu medio de pago en tu cuenta de Mercado Pago. Podés seguir usando Numa hasta el {fecha_gracia} a las {hora_gracia}; después, tu consultorio queda en solo lectura." |
 | Primer cobro rechazado, pasadas las 48 horas | El aviso de suspensión de la HU-030. | |
 
-Los de 72, 48 y 24 horas no van a quien tiene la suscripción activa y al día (D10).
+Los de 72, 48 y 24 horas no van a quien tiene la suscripción activa y al día (D10), ni a quien volvió a
+suscribirse con días pagos (D11).
 
 ### 4.5 WhatsApp y pacientes
 
@@ -450,6 +519,8 @@ responde al pedido del enlace al portal y se frenan los recordatorios y las rese
 - Un cambio rechazado por solo lectura: "Tu prueba gratis terminó. Suscribite para volver a hacer
   cambios." Si está en solo lectura por otro motivo (cobro rechazado o período vencido): "Tu consultorio está
   en solo lectura. Regularizá tu suscripción para volver a hacer cambios."
+- Si la prueba o los días pagos terminaron con la pantalla abierta, no se manda a Mercado Pago: "Cambió la fecha
+  del primer cobro. Revisala y volvé a tocar el botón."
 
 ### 4.7 Menciones a los 7 días
 
@@ -510,7 +581,8 @@ Leído en `origin/feat/hu-030-control-licencia` (`730367b`, ya desactualizado: l
 
 - Inicio de la prueba: en la misma transacción que completa el registro (`provisionOnboardedClinic`),
   que ya es idempotente.
-- La prueba usada tiene que contar junto con las de MP (`trialGranted`) al decidir si corresponde otra.
+- La prueba usada tiene que contar junto con las de MP (`trialGranted`) al decidir si corresponde otra. No cuentan
+  las suscripciones en las que solo se corrió el primer cobro (D4 y D11).
 - La migración marca como exentos a los consultorios con el registro completo. Los que lo dejaron a
   medias cuentan como nuevos cuando lo terminen.
 - Los planes son inmutables en lo económico: sacar los 7 días implica crear un plan sin prueba y
@@ -538,8 +610,8 @@ incluida la IA, dentro de los topes por consultorio que ya existen.
 ## 8. Decisiones validadas por el usuario
 
 Validadas por `senkuch4n` el 2026-12-22: se aceptaron todas las recomendaciones. El 2026-12-23 cambió D1, D3 y
-D5, agregó D10 y aprobó los textos nuevos de la sección 4: primer cobro rechazado, cancelar cuando ya no queda
-prueba y cambio rechazado por solo lectura.
+D5, agregó D10 y D11, y aprobó los textos nuevos de la sección 4: primer cobro rechazado, cancelar cuando ya no queda
+prueba, cambio rechazado por solo lectura y los de D11.
 
 **D1. Alta de Daiana.** Se registra **después** de publicar esta HU y la HU-037 (medios de pago por
 consultorio, #128), en ese orden, en un consultorio nuevo y vacío, como cualquier clienta. (Orden cambiado el
@@ -595,3 +667,10 @@ consultorio queda en solo lectura, sin importes.
 suscripción activa y al día. Las 72 horas de D3 cuentan como prueba. Si la titular ya cargó la tarjeta, también
 con una promoción, el aviso dice cuándo y cuánto se le cobra, no que su licencia vence. **Consecuencia:** el
 criterio lo aplica la HU-030 (pedido en la PR #127); esta HU suma la prueba propia y los textos.
+
+**D11. Volver a suscribirse con días pagos** (2026-12-23). "Cuando terminan los días que ya pagó. No paga dos veces
+los mismos días." Quien canceló, todavía tiene días pagos y vuelve a suscribirse paga recién cuando terminan, con
+el redondeo de D4. Se usa lo que termine más tarde: la prueba que le quede o lo pagado en cualquiera de sus
+suscripciones. Vale también para quien nunca tuvo la prueba de Numa. **Consecuencia:** no es otra prueba. No cuenta
+para D9, no gasta una promoción, no suma días por cancelar y volver muchas veces, y se ve como una suscripción
+activa. Un pago devuelto no da días. Si se rechaza el primer cobro, rigen las 48 horas de D5.
