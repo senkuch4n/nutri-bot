@@ -1480,6 +1480,147 @@ describe("cobros (HU-029c)", () => {
     });
   });
 
+  describe("cobro confirmado tarde (X11, 2026-12-23): el mes cuenta desde que se cobra", () => {
+    const at = (iso: string) => new Date(iso);
+    const chargeOf = (row: Row, id: string) => chargesOf(row.id).find((c) => c.mercadoPagoAuthorizedPaymentId === id)!;
+    const periodOf = (row: Row, id: string) => [chargeOf(row, id).periodStart, chargeOf(row, id).periodEnd];
+    const rejected = { status: "rejected", status_detail: "cc_rejected_insufficient_amount" };
+    /** Prueba hasta el 8 abr 12:00 y 1001 aprobado ese día: pagado hasta el 8 may 12:00. */
+    async function paidFirstMonth() {
+      const row = await trialingA();
+      advance(7 * DAY);
+      invoice(row, "1001");
+      await sync("1001");
+      expect(row.paidUntil).toEqual(at("2027-05-08T12:00:00Z"));
+      return row;
+    }
+    /** ... y 1002 (8 may 12:00) rechazado. */
+    async function unpaidMonth() {
+      const row = await paidFirstMonth();
+      advance(30 * DAY);
+      invoice(row, "1002", {}, rejected);
+      await sync("1002");
+      expect(row).toMatchObject({ status: "PAST_DUE", paidUntil: at("2027-05-08T12:00:00Z") });
+      return row;
+    }
+    /** ... y 1003 (débito 8 jun 12:00) confirmado 5 minutos después. */
+    async function paidAfterUnpaidMonth() {
+      const row = await unpaidMonth();
+      advance(31 * DAY);
+      invoice(row, "1003");
+      advance(5 * 60_000);
+      expect(await sync("1003")).toBe("applied");
+      return row;
+    }
+
+    it("reintento aprobado 4 días después: un mes completo desde la aprobación", async () => {
+      const row = await unpaidMonth();
+      advance(4 * DAY);
+      invoice(row, "1002", { debit_date: "2027-05-08T12:00:00.000Z", retry_attempt: 1 });
+      expect(await sync("1002")).toBe("applied");
+      expect(chargeOf(row, "1002")).toMatchObject({ status: "APPROVED", approvedAt: clock });
+      expect(periodOf(row, "1002")).toEqual([at("2027-05-12T12:00:00Z"), at("2027-06-12T12:00:00Z")]);
+      expect(row).toMatchObject({ status: "ACTIVE", paidUntil: at("2027-06-12T12:00:00Z") });
+    });
+
+    it("mes salteado: el cobro siguiente da un mes desde la aprobación y deja paidUntil en el futuro", async () => {
+      const row = await paidAfterUnpaidMonth();
+      expect(periodOf(row, "1003")).toEqual([clock, at("2027-07-08T12:05:00Z")]);
+      expect(row).toMatchObject({ status: "ACTIVE", paidUntil: at("2027-07-08T12:05:00Z") });
+    });
+
+    it("Mercado Pago corre el día de cobro 5 días: solo ese mes arranca más tarde, no queda un hueco todos los meses", async () => {
+      const row = await paidFirstMonth();
+      const confirmed = { "1002": "2027-05-13T12:00:00Z", "1003": "2027-06-13T15:00:00Z", "1004": "2027-07-13T09:00:00Z", "1005": "2027-08-13T14:00:00Z" };
+      for (const [id, iso] of Object.entries(confirmed)) {
+        advance(at(iso).getTime() - clock.getTime());
+        invoice(row, id);
+        expect(await sync(id)).toBe("applied");
+      }
+      expect(Object.keys(confirmed).map((id) => periodOf(row, id))).toEqual([
+        [at("2027-05-13T12:00:00Z"), at("2027-06-13T12:00:00Z")],
+        [at("2027-06-13T12:00:00Z"), at("2027-07-13T12:00:00Z")],
+        [at("2027-07-13T12:00:00Z"), at("2027-08-13T12:00:00Z")],
+        [at("2027-08-13T12:00:00Z"), at("2027-09-13T12:00:00Z")],
+      ]);
+      expect(row.paidUntil).toEqual(at("2027-09-13T12:00:00Z"));
+    });
+
+    it.each([
+      ["la más vieja primero", ["1002", "1003"]],
+      ["la más nueva primero", ["1003", "1002"]],
+    ] as const)("dos cuotas viejas confirmadas juntas (%s): dos meses completos desde la confirmación", async (_, order) => {
+      const row = await paidFirstMonth();
+      invoice(row, "1002", { debit_date: "2027-05-08T12:00:00.000Z" });
+      invoice(row, "1003", { debit_date: "2027-06-08T12:00:00.000Z" });
+      mp.searchAuthorizedPayments.mockImplementation(async () => order.map((id) => structuredClone(mp.invoices.get(id)!)));
+      advance(63 * DAY);
+      expect(await reconcileOpenSubscriptions(undefined, deps())).toEqual({ processed: 1, failed: 0, skipped: 0 });
+      expect(order.map((id) => periodOf(row, id))).toEqual([
+        [at("2027-06-10T12:00:00Z"), at("2027-07-10T12:00:00Z")],
+        [at("2027-07-10T12:00:00Z"), at("2027-08-10T12:00:00Z")],
+      ]);
+      expect(row).toMatchObject({ status: "ACTIVE", paidUntil: at("2027-08-10T12:00:00Z") });
+    });
+
+    it("repetir el mismo cobro no cambia nada", async () => {
+      const row = await paidAfterUnpaidMonth();
+      const before = structuredClone({ row, charges: chargesOf(row.id).map((c) => ({ ...c, lastSyncedAt: null })) });
+      advance(20 * DAY);
+      expect(await sync("1003")).toBe("unchanged");
+      expect(await sync("1003", "RECONCILIATION")).toBe("unchanged");
+      expect({ row, charges: chargesOf(row.id).map((c) => ({ ...c, lastSyncedAt: null })) }).toEqual(before);
+    });
+
+    it("la cuota anterior aprobada después de la posterior no acorta paidUntil: suma su mes al final", async () => {
+      const row = await paidAfterUnpaidMonth();
+      advance(DAY);
+      invoice(row, "1002", { debit_date: "2027-05-08T12:00:00.000Z", retry_attempt: 1 });
+      expect(await sync("1002")).toBe("applied");
+      expect(periodOf(row, "1003")).toEqual([at("2027-06-08T12:05:00Z"), at("2027-07-08T12:05:00Z")]);
+      expect(periodOf(row, "1002")).toEqual([at("2027-07-08T12:05:00Z"), at("2027-08-08T12:05:00Z")]);
+      expect(row).toMatchObject({ status: "ACTIVE", paidUntil: at("2027-08-08T12:05:00Z") });
+    });
+
+    it("devolución total del cobro nuevo: paidUntil vuelve al anterior y el período se conserva", async () => {
+      const row = await paidAfterUnpaidMonth();
+      mp.payments.set(PAY("1003"), { id: Number(PAY("1003")), status: "refunded", transaction_amount: 60000, transaction_amount_refunded: 60000 });
+      expect(await syncSubscriptionPayment(PAY("1003"), "WEBHOOK", {}, deps())).toBe("applied");
+      expect(chargeOf(row, "1003").status).toBe("REFUNDED");
+      expect(periodOf(row, "1003")).toEqual([at("2027-06-08T12:05:00Z"), at("2027-07-08T12:05:00Z")]);
+      expect(row.paidUntil).toEqual(at("2027-05-08T12:00:00Z"));
+    });
+
+    it("un cobro devuelto no sirve de ancla", async () => {
+      const row = await paidFirstMonth();
+      mp.payments.set(PAY("1001"), { id: Number(PAY("1001")), status: "refunded", transaction_amount: 60000, transaction_amount_refunded: 60000 });
+      await syncSubscriptionPayment(PAY("1001"), "WEBHOOK", {}, deps());
+      advance(30 * DAY + 5 * 60_000);
+      invoice(row, "1002");
+      await sync("1002");
+      expect(periodOf(row, "1002")).toEqual([clock, at("2027-06-08T12:05:00Z")]);
+    });
+  });
+
+  it.each([
+    ["el último día de cada mes", 31],
+    ["el 28 después de febrero", 28],
+  ])("ciclo del 31 durante un año, Mercado Pago cobra %s: lo pago nunca vence antes del débito siguiente", async (_, day) => {
+    advance(Date.UTC(2027, 0, 24, 12) - clock.getTime()); // la prueba de 7 días termina el 31 ene 12:00
+    const row = await trialingA();
+    const behind: number[] = [];
+    for (let month = 0; month <= 12; month++) {
+      const lastDay = new Date(Date.UTC(2027, month + 1, 0)).getUTCDate();
+      const debit = Date.UTC(2027, month, month < 2 ? lastDay : Math.min(day, lastDay), 12);
+      advance(debit + 5 * 60_000 - clock.getTime()); // cobro en fecha, confirmado 5 minutos después
+      if (month > 0) behind.push(clock.getTime() - row.paidUntil.getTime());
+      invoice(row, `${4000 + month}`, { debit_date: new Date(debit).toISOString() });
+      expect(await sync(`${4000 + month}`)).toBe("applied");
+    }
+    expect(Math.max(...behind)).toBe(5 * 60_000); // solo la demora de confirmar, muy por debajo de las 24 h
+    expect(row).toMatchObject({ status: "ACTIVE", paidUntil: new Date("2028-02-29T12:00:00Z") });
+  });
+
   describe("webhook y conciliación", () => {
     it("subscription_authorized_payment y payment se rutean al dominio", async () => {
       const row = await trialingA();
