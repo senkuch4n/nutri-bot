@@ -45,6 +45,7 @@ import {
   lateAttendanceAnswer,
   isExitWord,
   isMenuCommand,
+  isPortalCommand,
   isWakeWord,
   isWithinAfterHours,
   menuDigit,
@@ -212,6 +213,16 @@ export async function handleIncoming(
 
   // Interruptor global: la nutricionista puede apagar el bot desde el panel.
   if (pro.botPaused) return;
+  // "portal" es lo que el portal le dice al paciente que escriba: manda el link en cualquier estado, sin tocarlo.
+  // Silencio, sin alta, solo para quien nunca le escribió otra cosa al bot del consultorio ni fue cargado en el panel.
+  if (isPortalCommand(text)) {
+    const known = await prisma.patient.findUnique({
+      where: { tenantId_whatsappJid: { tenantId: tenant.tenantId, whatsappJid: jid } },
+      select: { id: true },
+    });
+    if (known) await sendPortalLink(tenant, jid, send);
+    return;
+  }
 
   // HU-030: gate before conversation state, patient writes or AI. Lookup errors
   // propagate to the transport's existing error handler without replying.

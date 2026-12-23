@@ -55,7 +55,7 @@ Esta HU **no** habilita ni bloquea el uso del panel o el bot (eso es HU-030) y e
 | X8 | Sin plata todavía (029b): una suscripción **autorizada sin prueba** queda `PENDING` con `authorizedAt` hasta que 029c vea el primer cobro aprobado. | `ACTIVE` significa "pagó" para HU-030; nunca se anticipa. |
 | X9 | Webhook propio `/api/webhooks/mercadopago-suscripciones` con `ARZIUM_MERCADOPAGO_WEBHOOK_SECRET` (aplicación de MP de Arzium, D3a). El cuerpo solo dice **qué** consultar; siempre se consulta MP. | Separación de credenciales y webhooks; idempotencia y orden los resuelve la API. |
 | X10 | Fuera de orden: se guarda `mercadoPagoLastModified`; un snapshot más viejo que el guardado no se aplica. Todo cambio se aplica con `SELECT … FOR UPDATE` de la fila de la suscripción. | Webhook y conciliación concurrentes (patrón de `syncMercadoPagoPayment`). |
-| X11 | "Pagado hasta" (029c) = máximo `periodEnd` entre cobros `APPROVED` vigentes. El período de cada cobro se asigna **una sola vez** (al aprobarse) y se encadena al anterior. Devolución/contracargo **total** saca al cobro del cálculo. | Idempotente por construcción; D12 (solo la devolución total descuenta). |
+| X11 | "Pagado hasta" (029c) = máximo `periodEnd` entre cobros `APPROVED` vigentes. El período de cada cobro se asigna **una sola vez** (al aprobarse). **Desde el 2026-12-23**, aprobado antes de que venza lo pago (o la prueba) o hasta 24 h después (`CHARGE_CONFIRMATION_MARGIN_MS`), se encadena a ese vencimiento; aprobado más tarde, empieza en la aprobación (`approvedAt`). Devolución/contracargo **total** saca al cobro del cálculo. | Idempotente por construcción; D12 (solo la devolución total descuenta). Decisión del usuario (2026-12-23): el mes cuenta "desde que se cobra" y cada pago da un mes completo, sin descontar los días suspendidos. Encadenando siempre, el pago posterior a una cuota impaga cubría el mes viejo y el consultorio que acababa de pagar seguía suspendido; y si MP corría el día de cobro, se suspendía todos los meses. Hasta las 24 h no hay corte (margen de la HU-030) y los meses encadenan exactos. Se usa `approvedAt` y no `debit_date` porque no se pudo verificar qué fecha informa MP en un reintento (S11); si lo que se demoró fue nuestra verificación, el consultorio estuvo cortado mientras tanto. |
 | X12 | `CANCELED` es terminal. Re-alta = suscripción nueva (sin prueba salvo oferta). | Baja y alta libres sin perder datos ni historial. |
 | X13 | Mensual por defecto **$60.000 ARS, 7 días** sembrado en la migración para `LIVE` y `SANDBOX`. | D1; no depende de que alguien corra un script. |
 | X14 | `payer_email` obligatorio (G3 refutada → D8(a)): la OWNER escribe el "Email de tu cuenta de Mercado Pago" (precargado con el de la login). Se guarda **solo** mientras la suscripción está `PENDING` sin autorizar (`checkoutPayerEmail`, con CHECK en la base) para poder recrear un checkout viejo; se borra al autorizar, cancelar o abandonar. | MP responde 400 sin el email o con uno que no es de un usuario de MP. Retención mínima del dato personal. |
@@ -574,7 +574,7 @@ export function validatePlanTerms(t: PlanTerms, mode: BillingMode): { ok: true }
 export function toCents(value: string | number): number;
 
 // ---- Fechas ----
-/** MONTHS: date-fns addMonths sobre el instante (clamp a fin de mes); DAYS: + length × 24 h. */
+/** MONTHS: date-fns addMonths; desde fin de mes, al fin del mes destino (31 ene → 28 feb → 31 mar, 2026-12-23: no se sabe si MP vuelve al 31); DAYS: + length × 24 h. */
 export function addBillingPeriod(from: Date, length: number, unit: BillingPeriodUnit): Date;
 /** null si no hay prueba. DAYS: + n × 24 h. MONTHS: + n × 30 días (S16: MP usa first_invoice_offset 30
  *  para 1 mes), no meses de calendario. Se usa para estimar (texto de P1), para isCheckoutStale y como respaldo. */
@@ -1667,7 +1667,8 @@ Commits sugeridos: schema+migración · core · domain · script de planes · pr
 
 Cada cobro de la suscripción (`authorized_payment` de MP) se registra una vez en
 `SubscriptionCharge`, con su pago subyacente. Un cobro aprobado recibe **una sola vez** su período
-(encadenado al anterior) y extiende `paidUntil`; uno rechazado o en reintento pone la suscripción en
+(encadenado al anterior o, aprobado más de 24 h tarde, desde la aprobación: X11, 2026-12-23) y extiende
+`paidUntil`; uno rechazado o en reintento pone la suscripción en
 `PAST_DUE`; un reintento aprobado la vuelve a `ACTIVE`; una devolución **total** o un contracargo
 sacan al cobro del cálculo de `paidUntil`. Webhook (`subscription_authorized_payment`, `payment`) +
 conciliación de cobros + chequeo diario de devoluciones.
@@ -1729,7 +1730,8 @@ model SubscriptionCharge {
   retryAttempt                   Int                      @default(0)
   debitDate                      DateTime?
   approvedAt                     DateTime?
-  /// Período que cubre. Se asigna UNA vez, al pasar a APPROVED; nunca se recalcula (X11).
+  /// Período que cubre. Se asigna UNA vez, al pasar a APPROVED; nunca se recalcula (X11). Encadenado al
+  /// anterior o, aprobado más de 24 h tarde, desde approvedAt (2026-12-23: el mes cuenta desde que se cobra).
   periodStart                    DateTime?
   periodEnd                      DateTime?
   refundedAt                     DateTime?
@@ -1815,7 +1817,12 @@ export function checkAuthorizedPaymentAgainstSubscription(
   expected: { preapprovalId: string; amount: string; currency: string },
 ): { ok: true } | { ok: false; reason: "preapproval_mismatch" | "amount_mismatch" | "currency_mismatch" };
 
-/** X11. periodStart = latestValidPeriodEnd ?? trialEndsAt ?? approvedAt; periodEnd = addBillingPeriod(periodStart, frequency, unit). */
+/** Margen para confirmar un cobro (X11): 24 h, inclusive. La HU-030 reutiliza esta constante para mantener el acceso. */
+export const CHARGE_CONFIRMATION_MARGIN_MS: number;
+
+/** X11 (2026-12-23). Ancla = latestValidPeriodEnd ?? trialEndsAt ?? approvedAt. periodStart = ancla si approvedAt es
+ *  anterior o hasta CHARGE_CONFIRMATION_MARGIN_MS posterior; si no, approvedAt: el mes cuenta desde que se cobra y un
+ *  pago nunca cubre un mes viejo impago. periodEnd = addBillingPeriod(periodStart, frequency, unit). */
 export function assignChargePeriod(input: {
   approvedAt: Date; latestValidPeriodEnd: Date | null; trialEndsAt: Date | null;
   frequency: number; frequencyUnit: BillingPeriodUnit;
@@ -1937,8 +1944,11 @@ export async function runSubscriptionRefundCheck(): Promise<void>; // mismo esqu
 - `isCardValidationPayment`: `{ operation_type: "card_validation", transaction_amount: 0, status:
   "approved" }` → true; un cobro de $60.000 `recurring_payment` → false; forma desconocida → false.
 - `assignChargePeriod`: primer cobro con prueba (empieza en `trialEndsAt`), primer cobro sin prueba
-  (empieza en `approvedAt`), renovación (encadena: +1 mes exacto), reintento aprobado tarde
-  (encadena al anterior, no a la fecha de aprobación), trimestral y anual.
+  (empieza en `approvedAt`), renovación (encadena: +1 mes exacto), reintento aprobado días
+  tarde (empieza en la aprobación, no en el vencimiento), trimestral y anual. Margen de confirmación
+  (X11, 2026-12-23), desde el último período pago y desde el fin de la prueba: antes y hasta 24 h exactas
+  después encadena; 1 ms más y empieza en la aprobación. Mes salteado: empieza en la aprobación, también
+  minutos antes de que termine el mes encadenado.
 - `computePaidUntil`: vacío → null; devuelto el último → baja al anterior; devuelto uno del medio →
   sin cambio.
 - `summarizeCharges` + `decideSubscriptionStatus` con cobros: TRIALING→ACTIVE, ACTIVE→PAST_DUE,
@@ -1950,6 +1960,11 @@ export async function runSubscriptionRefundCheck(): Promise<void>; // mismo esqu
   fila, sin re-asignar período, estado sin retroceder.
 - Renovación: `paidUntil` +1 mes exacto una sola vez.
 - Rechazo → PAST_DUE sin extender; reintento aprobado → ACTIVE y +1 período una vez.
+- Cobro confirmado tarde (X11, 2026-12-23): reintento aprobado 4 días después y mes salteado → un mes
+  desde la aprobación, con `paidUntil` en el futuro; MP corre el día de cobro → solo ese mes arranca más
+  tarde y los siguientes encadenan; dos cuotas viejas confirmadas juntas, en cualquier orden → dos meses
+  completos desde la confirmación; la cuota anterior aprobada después suma su mes al final; repetir el
+  cobro no cambia nada; la devolución total vuelve al `paidUntil` anterior.
 - Devolución total → REFUNDED, `paidUntil` baja; parcial (forma real de S12) → sin cambios y dos
   `payment.updated` seguidos → dos UNCHANGED; contracargo → CHARGED_BACK.
 - `payment` de $0 `card_validation` (con y sin prueba) → IGNORED `card_validation`, sin
