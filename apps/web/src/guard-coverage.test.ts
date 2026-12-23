@@ -150,6 +150,18 @@ describe("guard-coverage (HU-025, 10.2)", () => {
     expect(readCalls.some((key) => key.startsWith("app/(panel)/asistente/"))).toBe(false);
   });
 
+  it("(e) HU-030: solo estas acciones funcionan con el consultorio suspendido", () => {
+    const allowed = serverFiles.flatMap((path) => topLevelFunctions(readFileSync(path, "utf8"))
+      .filter((f) => /require(?:Owner|Tenant)Context\([^)]*["']any["']\s*\)/.test(f.body)).map((f) => `${rel(path)}#${f.name}`));
+    expect(allowed.sort()).toEqual([
+      "app/(panel)/ajustes/actions.ts#disconnectGoogleAction",
+      "app/(panel)/ajustes/actions.ts#disconnectMercadoPagoAction",
+      "app/(panel)/ajustes/actions.ts#setBotPausedAction",
+      "app/(panel)/ajustes/team-actions.ts#removeTeamMemberAction",
+      "app/(panel)/ajustes/whatsapp/actions.ts#disconnectWhatsAppAction",
+    ]);
+  });
+
   const routes = scope.filter((p) => /[\\/]route\.ts$/.test(p) && !API_EXEMPT.some((dir) => p.startsWith(dir)));
 
   it("encuentra las rutas con sesión del panel (sanidad del test)", () => {

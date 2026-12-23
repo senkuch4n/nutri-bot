@@ -294,6 +294,22 @@ describe("HU-030: licencia de escritura", () => {
     }
   });
 
+  it("\"any\" deja pasar a la dueña suspendida, sin abrirle la acción a STAFF ni a soporte", async () => {
+    expect(await codeOf(() => requireOwnerContext())).toBe("read_only");
+    mocks.license.mockClear();
+    expect(await requireOwnerContext("any")).toEqual(ownerCtx);
+    expect(await requireTenantContext("write", "any")).toEqual(ownerCtx);
+    expect(mocks.license).not.toHaveBeenCalled();
+
+    mocks.loadAccessFacts.mockResolvedValue(facts([{ tenantId: "legacy-tenant", role: "STAFF" }]));
+    expect(await codeOf(() => requireOwnerContext("any"))).toBe("owner_only");
+    mocks.decide = () => ({ ok: true, grant: {
+      kind: "support", tenantId: "legacy-tenant", grantId: "g1", mode: "READ_ONLY", expiresAt: new Date("2027-03-02T00:00:00Z"),
+    } });
+    expect(await codeOf(() => requireOwnerContext("any"))).toBe("owner_only");
+    expect(await codeOf(() => requireTenantContext("write", "any"))).toBe("read_only");
+  });
+
   it("permite lectura de página y API y regularización sin pasar por la guarda de escritura", async () => {
     expect(await codeOf(() => requireTenantContext())).toBe("read_only");
     expect(await codeOf(() => requireMemberContext())).toBe("read_only");

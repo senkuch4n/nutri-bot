@@ -44,7 +44,7 @@ import { removeTeamMemberAction } from "@/app/(panel)/ajustes/team-actions";
 import { GET as getAppointments } from "@/app/api/appointments/route";
 
 import { panelGate } from "@/middleware";
-import { requirePageContext, requireSubscriptionOwnerContext } from "./tenant-context";
+import { requirePageContext, requireSubscriptionOwnerContext, requireTenantContext } from "./tenant-context";
 
 const session = { userId: "owner-1", user: { email: "ana@example.test" }, expires: "2030-01-02T00:00:00.000Z" };
 const request = (path: string) => Object.assign(new NextRequest(`https://panel.example.test${path}`), { auth: session });
@@ -121,7 +121,8 @@ describe("HU-026 real guard enforcement (panel action + API route)", () => {
     const now = new Date(paidUntil.getTime() - (paid ? 1 : 0));
     mocks.hasVerifiedTenantEnrollment.mockResolvedValue(true);
     mocks.license.mockImplementation((_tenantId, at) => resolveTenantLicense({
-      enrolled: true, status: "CANCELED", paidUntil, trialEndsAt: null, renewalRejectedAt: null,
+      enrolled: true, status: "CANCELED", authorizedAt: new Date("2029-12-01T03:00:00Z"), canceledAt: new Date("2029-12-15T03:00:00Z"),
+      paidUntil, trialEndsAt: null, renewalRejectedAt: null, coverageRevokedAt: null,
     }, at));
     vi.useFakeTimers({ now, toFake: ["Date"] });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -137,14 +138,15 @@ describe("HU-026 real guard enforcement (panel action + API route)", () => {
 
       const fd = new FormData();
       fd.set("userId", "staff-1");
-      expect(await removeTeamMemberAction(null, fd)).toEqual(paid
-        ? { ok: true }
-        : { ok: false, error: TEAM_TEXT.genericError, reauth: true });
-      expect(mocks.license.mock.calls).toEqual([["clinic-new", now]]);
-      expect(mocks.removeTenantMember.mock.calls).toEqual(paid ? [[{
+      // Removing someone's access works also while suspended.
+      expect(await removeTeamMemberAction(null, fd)).toEqual({ ok: true });
+      expect(mocks.removeTenantMember.mock.calls).toEqual([[{
         tenantId: "clinic-new", actorUserId: "owner-1", targetUserId: "staff-1",
-      }]] : []);
-      expect(mocks.revalidatePath.mock.calls).toEqual(paid ? [["/ajustes"]] : []);
+      }]]);
+      expect(mocks.revalidatePath.mock.calls).toEqual([["/ajustes"]]);
+      const write = requireTenantContext();
+      await (paid ? expect(write).resolves.toMatchObject({ tenantId: "clinic-new" }) : expect(write).rejects.toMatchObject({ code: "read_only" }));
+      expect(mocks.license.mock.calls).toEqual([["clinic-new", now]]);
     } finally {
       warn.mockRestore();
       vi.useRealTimers();

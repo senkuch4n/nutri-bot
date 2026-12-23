@@ -136,9 +136,15 @@ async function requireWritableLicense(ctx: TenantContext): Promise<void> {
   if (license.mode === "read_only") throw new TenantAccessError("read_only");
 }
 
+/** "any" deja pasar a un consultorio suspendido. Solo para lo que reduce acceso o actividad (quitar a
+ *  alguien del equipo, desconectar una cuenta, pausar el bot): agregar, conectar y editar usan "operating". */
+export type LicenseRequirement = "operating" | "any";
+
 /** Server actions y rutas API. "write" (default) exige licencia operativa y rechaza el soporte
  *  READ_ONLY con "read_only" y auditoría (DENIED_READ_ONLY). */
-export async function requireTenantContext(mode: "read" | "write" = "write"): Promise<TenantContext> {
+export async function requireTenantContext(
+  mode: "read" | "write" = "write", license: LicenseRequirement = "operating",
+): Promise<TenantContext> {
   const ctx = await getTenantContext();
   if (!ctx) throw new TenantAccessError("no_context");
   if (mode === "write" && ctx.access.kind === "support" && ctx.access.mode !== "READ_WRITE") {
@@ -146,13 +152,13 @@ export async function requireTenantContext(mode: "read" | "write" = "write"): Pr
     await auditSupportDenial(ctx, "DENIED_READ_ONLY");
     throw new TenantAccessError("read_only");
   }
-  if (mode === "write") await requireWritableLicense(ctx);
+  if (mode === "write" && license === "operating") await requireWritableLicense(ctx);
   return ctx;
 }
 
 /** Operaciones de Equipo, Mercado Pago del consultorio y Google Calendar. Licencia operativa y miembro
  *  OWNER; soporte nunca (DENIED_BLOCKED). Para regularizar la licencia, usar las guardas de suscripción. */
-export async function requireOwnerContext(): Promise<TenantContext> {
+export async function requireOwnerContext(license: LicenseRequirement = "operating"): Promise<TenantContext> {
   const ctx = await getTenantContext();
   if (!ctx) throw new TenantAccessError("no_context");
   if (ctx.access.kind === "support") {
@@ -160,7 +166,7 @@ export async function requireOwnerContext(): Promise<TenantContext> {
     throw new TenantAccessError("owner_only");
   }
   if (ctx.access.kind !== "member" || ctx.access.role !== "OWNER") throw new TenantAccessError("owner_only");
-  await requireWritableLicense(ctx);
+  if (license === "operating") await requireWritableLicense(ctx);
   return ctx;
 }
 

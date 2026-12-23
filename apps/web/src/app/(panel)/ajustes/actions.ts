@@ -185,7 +185,7 @@ export async function connectGoogleCalendarAction(): Promise<void> {
 /** Botón "Desconectar" (con confirmación en el cliente): borra el token y lo revoca en Google (D7).
  *  Los eventos ya creados no se borran (D8). */
 export async function disconnectGoogleAction(): Promise<void> {
-  const ctx = await requireOwnerContext().catch((error: unknown) => {
+  const ctx = await requireOwnerContext("any").catch((error: unknown) => {
     if (error instanceof TenantAccessError) return null;
     throw error;
   });
@@ -195,7 +195,7 @@ export async function disconnectGoogleAction(): Promise<void> {
 }
 
 export async function setBotPausedAction(paused: boolean) {
-  const ctx = await requireTenantContext("write");
+  const ctx = await requireTenantContext("write", "any");
   await prisma.professional.update({ where: tenantProfessionalWhere(ctx), data: { botPaused: paused === true }, select: { id: true } });
   revalidatePath("/ajustes");
 }
@@ -333,7 +333,7 @@ export async function connectMercadoPagoAction(): Promise<void> {
 /** Botón "Desconectar" (con confirmación en el cliente). Cancela las señas pendientes de la cuenta (D6). */
 export async function disconnectMercadoPagoAction(): Promise<void> {
   // HU-028a (D4b): mismo candado que conectar (solo OWNER); el consultorio sale del contexto.
-  const ctx = await requireOwnerContext().catch((error: unknown) => {
+  const ctx = await requireOwnerContext("any").catch((error: unknown) => {
     if (error instanceof TenantAccessError) return null;
     throw error;
   });
