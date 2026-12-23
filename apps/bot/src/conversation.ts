@@ -44,6 +44,7 @@ import {
   lateAttendanceAnswer,
   isExitWord,
   isMenuCommand,
+  isPortalCommand,
   isWakeWord,
   isWithinAfterHours,
   menuDigit,
@@ -189,6 +190,14 @@ function isYes(text: string): boolean {
 function isNo(text: string): boolean {
   return /^(no|n|nel|mejor no)(?!\p{L})/iu.test(text.trim());
 }
+async function sendPortalLink(tenant: TenantRef, jid: string, send: Send): Promise<void> {
+  const patient = await findPatientByJidOrThrow(tenant, jid);
+  if (patient.tenantId !== tenant.tenantId) throw new Error("portal_link_without_tenant");
+  const token = createPatientToken({ patientId: patient.id, tenantId: patient.tenantId }, 15);
+  const url = `${process.env.AUTH_URL}/portal/login?token=${token}`;
+  await send(messages.portalLink(url));
+}
+
 export async function handleIncoming(
   jid: string,
   text: string,
@@ -203,6 +212,16 @@ export async function handleIncoming(
 
   // Interruptor global: la nutricionista puede apagar el bot desde el panel.
   if (pro.botPaused) return;
+  // "portal" es lo que el portal le dice al paciente que escriba: manda el link en cualquier estado, sin tocarlo.
+  // Silencio, sin alta, solo para quien nunca le escribió otra cosa al bot del consultorio ni fue cargado en el panel.
+  if (isPortalCommand(text)) {
+    const known = await prisma.patient.findUnique({
+      where: { tenantId_whatsappJid: { tenantId: tenant.tenantId, whatsappJid: jid } },
+      select: { id: true },
+    });
+    if (known) await sendPortalLink(tenant, jid, send);
+    return;
+  }
 
   // Attendance must never create a patient from a stale or foreign conversation hint.
   const attendanceJid = jid.replace(/^(\d+):\d+(@(?:s\.whatsapp\.net|lid))$/, "$1$2");
@@ -420,13 +439,7 @@ async function handleMenu(
   }
 
   if (choice === "4") {
-    const tenant = scope ?? await getConversationTenant();
-    const patient = await findPatientByJidOrThrow(tenant, jid);
-    if (patient.tenantId !== tenant.tenantId) throw new Error("portal_link_without_tenant");
-    const token = createPatientToken({ patientId: patient.id, tenantId: patient.tenantId }, 15);
-    const url = `${process.env.AUTH_URL}/portal/login?token=${token}`;
-    await send(messages.portalLink(url));
-    return;
+    return sendPortalLink(scope ?? await getConversationTenant(), jid, send);
   }
 
   if (choice === "0") {
