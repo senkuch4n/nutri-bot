@@ -1305,7 +1305,7 @@ async function applyAuthorizedPayment(
       if (snapshot.paymentId) data.mercadoPagoPaymentId = snapshot.paymentId;
     }
 
-    // X11: el período se asigna UNA vez, al aprobarse por primera vez, encadenado al último válido.
+    // X11: el período se asigna UNA vez, al aprobarse por primera vez. Desde cuándo cuenta: assignChargePeriod.
     if (status === "APPROVED" && !existing?.approvedAt) {
       const others = all.filter((c) => c.id !== existing?.id);
       const firstApproved = !others.some((c) => c.approvedAt !== null);
