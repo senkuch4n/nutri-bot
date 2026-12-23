@@ -97,7 +97,8 @@ describe("licencia entrante (HU-030)", () => {
     mocks.findState.mockResolvedValue({ step: "AWAIT_QUESTION", context: {}, updatedAt: NOW });
     mocks.patient.mockImplementation(async ({ tenantId }) => ({ ...PATIENT, id: tenantId, tenantId }));
     mocks.access.mockImplementation(async (tenantId, at) => resolveTenantLicense({
-      enrolled: true, status: "ACTIVE", trialEndsAt: null, renewalRejectedAt: null,
+      enrolled: true, status: "CANCELED", authorizedAt: new Date(0), canceledAt: new Date(0),
+      trialEndsAt: null, renewalRejectedAt: null, coverageRevokedAt: null,
       paidUntil: new Date(NOW.getTime() + (tenantId === B.tenantId ? 60_000 : 0)),
     }, at));
     const before = vi.fn();

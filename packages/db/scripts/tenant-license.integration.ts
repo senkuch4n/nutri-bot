@@ -35,6 +35,7 @@ const renewal = new Date("2026-11-01T05:00:00Z");
 const first = new Date("2026-11-01T01:30:00-04:00");
 // New York changes offset during grace: 48 elapsed hours, not two local calendar days.
 const deadline = new Date("2026-11-03T00:30:00-05:00");
+const confirming = { mode: "full", reason: "confirming", endsAt: new Date(+renewal + 24 * 3_600_000) };
 const suspended = { mode: "read_only", reason: "suspended" };
 const unrelated = { mode: "full", reason: "not_enrolled" };
 const unexpected = async (): Promise<never> => { throw new Error("Unexpected gateway call"); };
@@ -57,7 +58,8 @@ function sync(id: "1001" | "1002", status: "approved" | "rejected", at: Date, re
 }
 
 async function checkDeadline() {
-  assert.deepEqual(await getTenantAccess(tenant, new Date(first.getTime() - 1)), suspended);
+  // Before the rejection the renewal is only waiting to be confirmed.
+  assert.deepEqual(await getTenantAccess(tenant, new Date(first.getTime() - 1)), confirming);
   const grace = { mode: "full", reason: "grace", endsAt: deadline };
   assert.deepEqual(await getTenantAccess(tenant, first), grace);
   assert.deepEqual(await getTenantAccess(tenant, new Date(deadline.getTime() - 1)), grace);
@@ -116,6 +118,16 @@ async function checkPanel(at: Date, expected: readonly Notice[]) {
   assert.deepEqual(await listCurrentOwnerLicenseNotices(tenant, staff, at), []);
   assert.deepEqual(await listCurrentOwnerLicenseNotices(tenant, outsideOwner, at), []);
   assert.deepEqual(await listCurrentOwnerLicenseNotices(other, outsideOwner, at), []);
+}
+
+/** Expiry warnings are only for a trial or a canceled subscription; an active one renews by itself. */
+async function whileCanceled(run: () => Promise<void>) {
+  await prisma.tenantSubscription.update({ where: { id: sub }, data: { status: "CANCELED", canceledAt: paidFrom } });
+  try {
+    await run();
+  } finally {
+    await prisma.tenantSubscription.update({ where: { id: sub }, data: { status: "ACTIVE", canceledAt: null } });
+  }
 }
 
 const counts = (accepted = 0, retryable = 0) => ({ scanned: 1, accepted, retryable, stopped: 0, nextCursor: null });
@@ -197,13 +209,14 @@ async function write() {
   } });
   assert.equal(await sync("1001", "approved", paidFrom), "applied");
   assert.deepEqual(await getTenantAccess(tenant, new Date(renewal.getTime() - 1)), { mode: "full", reason: "paid", endsAt: renewal });
-  await writeWarningNotices();
+  for (const { effectiveAt } of warnings) assert.deepEqual(await listCurrentOwnerLicenseNotices(tenant, tenant, effectiveAt), []);
+  await whileCanceled(writeWarningNotices);
   assert.equal(await sync("1002", "rejected", first), "applied");
-  await checkPanel(before(first), [{ kind: "SUSPENDED", effectiveAt: renewal }]);
+  await checkPanel(before(first), []);
   await checkPanel(first, [rejected]);
   const decline = captureEmails();
   assert.deepEqual(await runTenantLicenseNoticeEmails(first, decline.send), counts(1));
-  checkEmail(decline.messages, "Se rechazó el pago de tu renovación");
+  checkEmail(decline.messages, "Se rechazó el pago de tu suscripción");
   await checkDeadline();
   await concurrentRetry();
   await checkDeadline();
@@ -216,10 +229,14 @@ async function restart() {
   const replay = captureEmails();
   // These notices are still eligible at the supplied times; a lack of sends must
   // come from persisted acceptance rather than the notices aging out.
-  for (const warning of warnings) {
-    await checkPanel(warning.effectiveAt, [warning]);
-    assert.deepEqual(await runTenantLicenseNoticeEmails(warning.effectiveAt, replay.send), counts());
-  }
+  const { status } = await prisma.tenantSubscription.findUniqueOrThrow({ where: { id: sub } });
+  await whileCanceled(async () => {
+    for (const warning of warnings) {
+      await checkPanel(warning.effectiveAt, [warning]);
+      assert.deepEqual(await runTenantLicenseNoticeEmails(warning.effectiveAt, replay.send), counts());
+    }
+  });
+  await prisma.tenantSubscription.update({ where: { id: sub }, data: { status } });
   await checkPanel(before(deadline), [rejected]);
   assert.deepEqual(await runTenantLicenseNoticeEmails(first, replay.send), counts());
   assert.deepEqual(replay.messages, []);
@@ -247,6 +264,11 @@ async function restart() {
   };
   assert.equal(await syncSubscriptionPayment("91002", "WEBHOOK", {}, { env, gateway, now: () => recoveredAt }), "applied");
   assert.deepEqual(await getTenantAccess(tenant, recoveredAt), suspended);
+  // The refund suspends again: it needs its own notice, not the one already sent at the deadline.
+  await checkPanel(recoveredAt, [{ kind: "SUSPENDED", effectiveAt: recoveredAt }]);
+  const refund = captureEmails();
+  assert.deepEqual(await runTenantLicenseNoticeEmails(recoveredAt, refund.send), counts(1));
+  checkEmail(refund.messages, "Tu licencia está suspendida");
   assert.deepEqual(await getTenantAccess(other, recoveredAt), unrelated);
   console.log("S1/S4: verified approval reactivated access; full refund removed that coverage");
 }

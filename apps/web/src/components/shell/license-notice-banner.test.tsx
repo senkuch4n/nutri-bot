@@ -6,10 +6,11 @@ import { PanelShell } from "./panel-shell";
 
 const mocks = vi.hoisted(() => ({
   page: vi.fn(), subscription: vi.fn(), access: vi.fn(), support: vi.fn(),
-  membership: vi.fn(), subscriptions: vi.fn(),
+  membership: vi.fn(), subscriptions: vi.fn(), charges: vi.fn(),
 }));
 vi.mock("../../../../../packages/db/index", () => ({
-  prisma: { tenantMembership: { findFirst: mocks.membership }, tenantSubscription: { findMany: mocks.subscriptions } },
+  prisma: { tenantMembership: { findFirst: mocks.membership }, tenantSubscription: { findMany: mocks.subscriptions },
+    subscriptionCharge: { findMany: mocks.charges } },
 }));
 vi.mock("@nutri-bot/db/domain", async () => ({
   listCurrentOwnerLicenseNotices: (await import("../../../../../packages/db/domain/tenant-license-notices")).listCurrentOwnerLicenseNotices,
@@ -35,7 +36,10 @@ vi.mock("@/components/pending-unload-guard", () => ({ PendingUnloadGuard: () => 
 const at = new Date("2026-12-05T23:00:00-03:00");
 const hour = 3_600_000;
 const owner = { tenantId: "clinic-a", userId: "owner-a" };
-const paid = { id: "subscription-a", status: "ACTIVE", trialEndsAt: null, paidUntil: new Date(+at + 72 * hour), renewalRejectedAt: null };
+const paid = {
+  id: "subscription-a", status: "ACTIVE", authorizedAt: new Date(+at - 720 * hour), canceledAt: null as Date | null,
+  trialEndsAt: null, paidUntil: new Date(+at + 72 * hour), renewalRejectedAt: null,
+};
 const regularization = 'href="/ajustes/suscripcion"';
 
 async function render(layout: typeof PanelLayout | typeof SubscriptionLayout) {
@@ -55,11 +59,15 @@ beforeEach(() => {
   mocks.access.mockResolvedValue({ ok: true, ctx });
   mocks.membership.mockImplementation(async ({ where }) =>
     where.tenantId === owner.tenantId && where.userId === owner.userId && where.role === "OWNER" ? owner : null);
+  mocks.charges.mockResolvedValue([]);
   mocks.subscriptions.mockImplementation(async ({ where }) => where.tenantId === owner.tenantId ? [paid] : []);
 });
 afterEach(() => vi.useRealTimers());
 
 it("shows only the current 72/48/24-hour warning at the exact thresholds, using the server tenant and user", async () => {
+  vi.setSystemTime(new Date(+paid.paidUntil - 24 * hour));
+  expect(await render(PanelLayout)).not.toContain(regularization); // Renews automatically: nothing to do.
+  mocks.subscriptions.mockResolvedValue([{ ...paid, status: "CANCELED", canceledAt: new Date(+at - hour) }]);
   vi.setSystemTime(new Date(+at - 1));
   expect(await render(PanelLayout)).not.toContain(regularization);
   for (const hours of [72, 48, 24]) {
@@ -77,7 +85,7 @@ it("shows verified rejection and then suspension in regularization; verified cov
   const rejected = { ...paid, paidUntil: at, renewalRejectedAt: at };
   mocks.subscriptions.mockResolvedValue([rejected]);
   const grace = await render(SubscriptionLayout);
-  expect(grace).toContain("Se rechazó el pago de tu renovación");
+  expect(grace).toContain("Se rechazó el pago de tu suscripción");
   expect(grace).toContain(regularization);
   expect(grace).not.toContain("Tu licencia está suspendida");
   vi.setSystemTime(new Date(+at + 48 * hour));
@@ -88,7 +96,7 @@ it("shows verified rejection and then suspension in regularization; verified cov
   mocks.subscriptions.mockResolvedValue([{ ...paid, paidUntil: new Date(+at + 150 * hour) }]);
   const restored = await render(SubscriptionLayout);
   expect(restored).not.toContain(regularization);
-  expect(restored).not.toContain("Se rechazó el pago de tu renovación");
+  expect(restored).not.toContain("Se rechazó el pago de tu suscripción");
   expect(restored).not.toContain("Tu licencia está suspendida");
 });
 

@@ -176,6 +176,7 @@ import {
   handleSubscriptionWebhook,
   hasVerifiedSubscriptionAuthorization,
   hasVerifiedTenantEnrollment,
+  readTenantLicenseFacts,
   reconcileOpenSubscriptions,
   refreshTenantSubscription,
   resumePendingCheckout,
@@ -197,7 +198,8 @@ const ENV = {
   AUTH_URL: "https://numa.example.test",
   NODE_ENV: "test",
 };
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 const A = { tenantId: "tenant-a" };
 const B = { tenantId: "tenant-b" };
 const OWNER_A = { userId: "owner-a" };
@@ -1383,6 +1385,81 @@ describe("cobros (HU-029c)", () => {
     expect(await getTenantAccess("tenant-a", clock)).toMatchObject({ mode: "full", reason: "paid" });
     expect(await sync("1002")).toBe("unchanged");
     expect(await getTenantAccess("tenant-a", clock)).toMatchObject({ mode: "full", reason: "paid" });
+  });
+
+  const DECLINED = { status: "rejected", status_detail: "cc_rejected_insufficient_amount" };
+  const SUSPENDED = { mode: "read_only", reason: "suspended" };
+  /** Consultorio cuya prueba terminó hace `ms`, sin ningún cobro. */
+  async function trialEndedA(ms: number) {
+    const row = await trialingA();
+    const trialEnd = row.trialEndsAt as Date;
+    advance(+trialEnd + ms - clock.getTime());
+    return { row, trialEnd };
+  }
+
+  it("first charge: 24 hours to confirm it, then 48 hours of grace from its verified rejection", async () => {
+    const { row, trialEnd } = await trialEndedA(HOUR);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "confirming", endsAt: new Date(+trialEnd + DAY) });
+    invoice(row, "1001", { debit_date: trialEnd.toISOString() }, DECLINED);
+    expect(await sync("1001")).toBe("applied");
+    const grace = { mode: "full", reason: "grace", endsAt: new Date(+clock + 2 * DAY) };
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(grace);
+
+    // A retry that moves the debit date, or a new charge, does not restart or remove the grace.
+    advance(DAY + 2 * HOUR);
+    invoice(row, "1001", { status: "recycling", retry_attempt: 1 }, null);
+    await sync("1001");
+    invoice(row, "1002", {}, DECLINED);
+    await sync("1002");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(grace);
+    expect(await getTenantAccess("tenant-a", grace.endsAt)).toEqual(SUSPENDED);
+  });
+
+  it("a declined card does not give grace back to a clinic that subscribes while suspended", async () => {
+    const { row } = await trialEndedA(5 * DAY);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    await cancelTenantSubscription(A, OWNER_A, deps());
+    await startA();
+    const replacement = subsOf("tenant-a").find((s) => s.id !== row.id)!;
+    mp.authorize(replacement.mercadoPagoPreapprovalId);
+    await syncSubscriptionByPreapprovalId(replacement.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    expect(replacement).toMatchObject({ trialEndsAt: null });
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    invoice(replacement, "2001", {}, DECLINED);
+    expect(await sync("2001")).toBe("applied");
+    expect(replacement.renewalRejectedAt ?? null).toBeNull();
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    invoice(replacement, "2002");
+    expect(await sync("2002")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toMatchObject({ mode: "full", reason: "paid" });
+  });
+
+  it("subscribing minutes after a canceled trial ended gives neither margin nor grace", async () => {
+    const row = await trialingA();
+    await cancelTenantSubscription(A, OWNER_A, deps());
+    advance(+(row.trialEndsAt as Date) + HOUR - clock.getTime());
+    await startA();
+    const replacement = subsOf("tenant-a").find((s) => s.id !== row.id)!;
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    mp.authorize(replacement.mercadoPagoPreapprovalId);
+    await syncSubscriptionByPreapprovalId(replacement.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    invoice(replacement, "2001", {}, DECLINED);
+    await sync("2001");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+  });
+
+  it("a full refund of the only payment suspends at the refund, without margin", async () => {
+    const { row, trialEnd } = await trialEndedA(HOUR);
+    invoice(row, "1001", { debit_date: trialEnd.toISOString() });
+    await sync("1001");
+    advance(HOUR);
+    mp.getPayment.mockResolvedValueOnce({
+      id: Number(PAY("1001")), status: "refunded", transaction_amount: 60000, transaction_amount_refunded: 60000,
+    });
+    expect(await syncSubscriptionPayment(PAY("1001"), "WEBHOOK", {}, deps())).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    expect(await readTenantLicenseFacts("tenant-a")).toMatchObject({ paidUntil: null, coverageRevokedAt: clock });
   });
 
   it("anchors grace to a failure verified before the earlier approval arrived", async () => {

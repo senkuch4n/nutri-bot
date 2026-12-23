@@ -32,6 +32,7 @@ import {
   parseMercadoPagoDate,
   parsePreapproval,
   parseSubscriptionPayment,
+  rejectionStartsGrace,
   resolveSubscriptionBillingConfig,
   resolveTenantLicense,
   resolveTrialEnd,
@@ -1367,7 +1368,7 @@ async function applyAuthorizedPayment(
 
     const merged = [...all.filter((c) => c.id !== saved.id), saved];
     const subChanged = await applyChargesToSubscription(tx, row, merged, now);
-    const graceChanged = await applyRenewalGrace(tx, row, merged);
+    const graceChanged = await applyRejectionGrace(tx, row, merged);
     const changed = chargeChanged || subChanged || graceChanged;
     await event(changed ? "APPLIED" : "UNCHANGED", null);
     return changed ? "APPLIED" : "UNCHANGED";
@@ -1376,24 +1377,26 @@ async function applyAuthorizedPayment(
 }
 
 /** Updates only from verified charges under the subscription row lock. */
-async function applyRenewalGrace(tx: Tx, row: Row, charges: ChargeRow[]): Promise<boolean> {
+async function applyRejectionGrace(tx: Tx, row: Row, charges: ChargeRow[]): Promise<boolean> {
   if (row.status === "CANCELED" || !row.authorizedAt) return false;
 
+  // Coverage is the clinic's: a replacement subscription can follow the period paid by the previous one.
+  const covered = await tx.tenantSubscription.findMany({
+    where: { tenantId: row.tenantId, mode: row.mode },
+    select: { paidUntil: true, trialEndsAt: true },
+  });
+  const coverageEnd = latestDate(covered.flatMap((sub) => [sub.paidUntil, sub.trialEndsAt]));
+
   // Debit order identifies the episode, but only a local verified observation sets its clock.
-  const debitTime = (charge: ChargeRow) => (charge.debitDate ?? charge.createdAt).getTime();
-  const lastSettledDebit = charges.reduce(
-    (latest, charge) => charge.approvedAt ? Math.max(latest, debitTime(charge)) : latest,
-    -Infinity,
-  );
+  const debitAt = (charge: ChargeRow) => charge.debitDate ?? charge.createdAt;
+  const lastSettledDebit = latestDate(charges.map((charge) => (charge.approvedAt ? debitAt(charge) : null)));
 
   let next: Date | null = null;
-  if (lastSettledDebit > -Infinity) {
-    for (const charge of charges) {
-      const firstFailure = charge.firstVerifiedRejectedAt;
-      if (firstFailure && debitTime(charge) > lastSettledDebit && (!next || firstFailure < next)) {
-        next = firstFailure;
-      }
-    }
+  for (const charge of charges) {
+    const rejectedAt = charge.firstVerifiedRejectedAt;
+    if (!rejectedAt || (lastSettledDebit && debitAt(charge) <= lastSettledDebit)) continue;
+    if (!rejectionStartsGrace({ authorizedAt: row.authorizedAt, coverageEnd, debitAt: debitAt(charge), rejectedAt })) continue;
+    if (!next || rejectedAt < next) next = rejectedAt;
   }
   if ((next?.getTime() ?? null) === (row.renewalRejectedAt?.getTime() ?? null)) return false;
   await tx.tenantSubscription.update({ where: { id: row.id }, data: { renewalRejectedAt: next } });
@@ -1613,27 +1616,44 @@ export async function hasVerifiedTenantEnrollment(tenantId: string): Promise<boo
   return enrollment !== null;
 }
 
+const latestDate = (dates: (Date | null)[]) =>
+  dates.reduce<Date | null>((max, date) => (date && (!max || date > max) ? date : max), null);
+
 /** HU-030. Share the same verified local facts between access and notices. */
-export async function readTenantLicenseFacts(tenantId: string, mode = tenantLicenseMode()) {
-  const subscriptions = await prisma.tenantSubscription.findMany({
+export async function readTenantLicenseFacts(tenantId: string, mode = tenantLicenseMode(), db: Tx = prisma) {
+  const subscriptions = await db.tenantSubscription.findMany({
     where: { tenantId, mode },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { id: true, status: true, authorizedAt: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true },
+    select: {
+      id: true, status: true, authorizedAt: true, canceledAt: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true,
+    },
   });
-  const latest = (dates: (Date | null)[]) =>
-    dates.reduce<Date | null>((max, date) => (date && (!max || date > max) ? date : max), null);
-  // A replacement checkout must not revoke a previously paid period or a verified trial.
-  const paidUntil = latest(subscriptions.map((row) => row.paidUntil));
-  const trialEndsAt = latest(subscriptions.map((row) => row.trialEndsAt));
-  const current = subscriptions.find((row) => row.status !== "CANCELED") ?? subscriptions[0];
   // Rows exist before the owner authorizes anything, and enrollment outlives cancellation.
-  const enrolled = subscriptions.some((row) => row.authorizedAt !== null);
-  return current ? { ...current, paidUntil, trialEndsAt, enrolled } : null;
+  const authorized = subscriptions.filter((row) => row.authorizedAt !== null);
+  // A replacement checkout must not revoke a previously paid period or a verified trial.
+  const paidUntil = latestDate(subscriptions.map((row) => row.paidUntil));
+  const trialEndsAt = latestDate(subscriptions.map((row) => row.trialEndsAt));
+  const coverageEnd = latestDate([paidUntil, trialEndsAt]);
+  // Neither an unauthorized checkout nor one authorized after the coverage ended says anything about that
+  // coverage: the latter counts once its first charge is verified and moves the end.
+  const inForce = authorized.filter((row) => coverageEnd && row.authorizedAt! <= coverageEnd);
+  const current = inForce.find((row) => row.status !== "CANCELED") ?? inForce[0] ?? authorized[0] ?? subscriptions[0];
+  if (!current) return null;
+
+  const refunded = authorized.length === 0 ? [] : await db.subscriptionCharge.findMany({
+    where: { subscription: { tenantId, mode }, refundedAt: { not: null } },
+    select: { refundedAt: true, periodEnd: true },
+  });
+  const coverageRevokedAt = latestDate(
+    refunded.map(({ refundedAt, periodEnd }) => (refundedAt && periodEnd && refundedAt < periodEnd ? refundedAt : null)),
+  );
+  return { ...current, paidUntil, trialEndsAt, coverageRevokedAt, enrolled: authorized.length > 0 };
 }
 
-/** HU-030. Use verified local facts even when billing credentials are unavailable. */
-export async function getTenantAccess(tenantId: string, at: Date): Promise<TenantLicense> {
-  return resolveTenantLicense(await readTenantLicenseFacts(tenantId), at);
+/** HU-030. Use verified local facts even when billing credentials are unavailable. Pass the transaction
+ *  when calling from one, so the lookup does not take a second connection. */
+export async function getTenantAccess(tenantId: string, at: Date, db: Tx = prisma): Promise<TenantLicense> {
+  return resolveTenantLicense(await readTenantLicenseFacts(tenantId, tenantLicenseMode(), db), at);
 }
 
 /** HU-026 la consulta para decidir si un consultorio nuevo puede operar. Solo lectura.
