@@ -10,7 +10,9 @@
 | `paidUntil` | Mantiene acceso hasta ese instante (excluido), aun con cancelación o con un nuevo checkout. Una devolución total puede reducir esa cobertura; una parcial no. |
 | `trialEndsAt` | Mantiene acceso durante la prueba hasta ese instante (excluido), aun con cancelación o con un nuevo checkout (HU-029, D11). |
 | `firstVerifiedRejectedAt` | Guarda la primera observación del rechazo en el cobro, bajo el lock de la suscripción. No se deduce de la fecha de débito y no se sobrescribe. |
-| `renewalRejectedAt` | Resume el primer rechazo posterior al último débito aprobado. Permite 48 horas exactas de gracia; los reintentos y eventos fuera de orden no reinician el reloj. |
+| `renewalRejectedAt` | Resume el primer rechazo posterior al último débito aprobado, también en el primer cobro si sigue a una prueba o a un período pagado. Permite 48 horas exactas de gracia; los reintentos y eventos fuera de orden no reinician el reloj. |
+| Fin de la cobertura | Si la suscripción estaba autorizada en ese momento, da 24 horas de margen para verificar el cobro siguiente. Cancelar corta el margen y la gracia, no la cobertura. |
+| `coverageRevokedAt` | Última devolución total o contracargo que quitó cobertura vigente. Elimina el margen y fecha el aviso de suspensión. No es una columna: se calcula de los cobros. |
 
 Las dos columnas nuevas son opcionales y no se rellenan con fechas históricas estimadas. Si el consultorio no está incorporado a facturación, la ausencia de suscripción no lo suspende. Una falla de lectura de la base no equivale a ausencia de suscripción.
 
