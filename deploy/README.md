@@ -1,8 +1,11 @@
 # Producción en el VPS
 
-Desde 2026-11-12 producción corre en un VPS propio (Ubuntu 24.04, `169.58.151.56`) en vez de
-Vercel + Neon: Postgres, web, bot y Caddy en Docker Compose. URL: https://numa.arzium.com.ar (desde 2026-11-17; antes
-`169-58-151-56.sslip.io`, que redirige al nuevo).
+Desde 2026-11-12 producción corre en un VPS propio (Ubuntu 24.04) en vez de Vercel + Neon: Postgres, web, bot
+y Caddy en Docker Compose. URL: https://numa.arzium.com.ar (desde 2026-11-17).
+
+**El VPS original (`169.58.151.56`) dejó de responder** (verificado el 2026-12-22) y se está reemplazando por uno
+nuevo con la base vacía: ver [Instalar en un VPS nuevo](#instalar-en-un-vps-nuevo-base-vacía). La URL vieja
+`169-58-151-56.sslip.io` apuntaba a esa IP y ya no sirve.
 
 - Código en `/opt/nutribot` (en `main`, lo maneja `deploy.sh`); este directorio es `/opt/nutribot/deploy`.
 - Secretos en `/opt/nutribot/deploy/.env` (no versionado, `chmod 600`; plantilla en `.env.example`).
@@ -10,6 +13,100 @@ Vercel + Neon: Postgres, web, bot y Caddy en Docker Compose. URL: https://numa.a
   publicados, así que **no** publicar `db` ni `web`.
 - El dominio sale de `DOMAIN` en `.env`. Para pasar a un dominio propio: registro A al VPS, cambiar
   `DOMAIN` y las URLs de Mercado Pago, `docker compose up -d`, y agregar el dominio en Google OAuth.
+
+## Instalar en un VPS nuevo (base vacía)
+
+El primer arranque es **a mano**: `deploy.sh` hace `pg_dump` contra el servicio `db` antes de levantar nada, así
+que en un VPS vacío aborta.
+
+Ensayado el 2026-12-22 contra un `postgres:16-alpine` descartable: las 51 migraciones aplican limpias sobre una
+base vacía. **Sin ensayar:** el build de las imágenes Docker, Caddy/HTTPS, el arranque del bot y la carga de SARA 2
+del paso 6.
+
+**1. Requisitos** (Ubuntu, como `root`). El build de la web usa hasta 3 GB de heap de Node: el VPS necesita más
+memoria que eso.
+
+```bash
+apt-get update && apt-get install -y git curl openssl ufw
+curl -fsSL https://get.docker.com | sh      # Docker Engine + plugin compose
+docker compose version
+ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443 && ufw enable
+git clone --branch main https://github.com/senkuch4n/nutri-bot.git /opt/nutribot
+```
+
+**2. `deploy/.env`**, a partir de la plantilla:
+
+```bash
+cd /opt/nutribot/deploy
+cp .env.example .env && chmod 600 .env
+openssl rand -hex 24       # POSTGRES_PASSWORD (hex: va sin escapar dentro de DATABASE_URL)
+openssl rand -base64 32    # una vez por clave: AUTH_SECRET, INTEGRATION_TOKEN_KEY, MERCADOPAGO_TOKEN_KEY
+nano .env
+```
+
+- `DOMAIN=numa.arzium.com.ar`, y las credenciales de Google, Mercado Pago e IA que pide la plantilla.
+- `INTEGRATION_TOKEN_KEY` y `MERCADOPAGO_TOKEN_KEY` **nuevas**, guardadas en el gestor de contraseñas: si se
+  pierden, cada consultorio tiene que reconectar Google Calendar o Mercado Pago.
+- `ARZIUM_SUBSCRIPTIONS_ENABLED=false`: con el cobro apagado, quien se registra entra directo al panel.
+- `NUTRIBOT_PUBLIC_ONBOARDING_ENABLED=true` (agregarla si no está en la plantilla). Sin el valor exacto `true`,
+  quien entra sin membresía ve el aviso de "sin acceso" y no puede registrarse.
+
+**3. DNS:** registro A de `numa.arzium.com.ar` a la IP nueva, **antes** de levantar Caddy (lo necesita para sacar
+el certificado). Confirmar con `getent ahostsv4 numa.arzium.com.ar`. El dominio no cambia, así que las URLs
+registradas en Google OAuth y en Mercado Pago siguen siendo las mismas.
+
+**4. Primer arranque, a mano y en este orden:**
+
+```bash
+cd /opt/nutribot/deploy
+docker compose build --pull web bot
+docker compose up -d db
+docker compose run --rm migrate      # usa la imagen del bot: por eso el build va primero
+docker compose up -d
+```
+
+**No correr el seed** (`packages/db/prisma/seed.ts`): crea la profesional, la agenda y tres servicios de ejemplo en
+`legacy-tenant`, y el registro normal no los necesita.
+
+**5. Verificar:**
+
+```bash
+docker compose ps                                                   # db, web, bot y caddy corriendo
+curl -fsS -o /dev/null -w '%{http_code}\n' https://numa.arzium.com.ar/login   # 200
+docker compose exec -T db psql -U nutri -d nutribot -c 'SELECT id, name FROM "Tenant";'
+docker compose exec -T db psql -U nutri -d nutribot -c 'SELECT mode, code, amount, "trialLength" FROM "SubscriptionPlan";'
+docker compose logs --tail 50 bot
+```
+
+- `Tenant`: una sola fila, `legacy-tenant`, sin profesional ni agenda. La crean las migraciones; no borrarla.
+- `SubscriptionPlan`: dos filas `mensual` (`LIVE` y `SANDBOX`), 60000.00 y 7 días.
+- El bot repite `No se pudo verificar la sesión original de WhatsApp` en cada ciclo (4 s por defecto). Es esperable:
+  `legacy-tenant` no tiene agenda. No frena las sesiones de los demás consultorios.
+
+**6. Alimentos SARA 2.** La base nueva arranca **sin alimentos** (ni las migraciones ni el registro los cargan). La
+carga es idempotente y no toca los alimentos propios:
+
+```bash
+docker compose run --rm migrate npm run sara2:load:prod --workspace packages/db -- --dry-run
+docker compose run --rm migrate npm run sara2:load:prod --workspace packages/db
+```
+
+**7. Registro de la primera profesional** (Daiana, como cualquier clienta; no usa `legacy-tenant`):
+
+1. Entra a https://numa.arzium.com.ar con Google y completa "Configurá tu consultorio" (nombre del consultorio,
+   nombre profesional y zona horaria). Eso crea su consultorio, su membresía `OWNER`, su ficha y su agenda.
+2. Desde el panel carga servicios y disponibilidad (arrancan vacíos) y conecta sus integraciones en Ajustes.
+3. WhatsApp: `/ajustes/whatsapp` → "Vincular WhatsApp" → escanear el QR. Antes, confirmar que ningún otro proceso
+   corra el bot con ese número. Su sesión queda en el volumen `whatsapp-auth-sessions` (`whatsapp-auth` es solo la
+   de `legacy-tenant`).
+
+`NUTRIBOT_PUBLIC_ONBOARDING_ENABLED` es global: mientras esté en `true`, cualquier cuenta de Google puede crear un
+consultorio. Para cerrar el registro, ponerla en `false` y correr `docker compose up -d`; los consultorios ya creados
+siguen entrando.
+
+**8. Deploy automático:** cargar los secrets `VPS_HOST`, `VPS_KNOWN_HOSTS` y `VPS_SSH_KEY` del environment
+`production` con los comandos de "Puesta en marcha" (sección siguiente) y la IP nueva. Desde ahí, cada push a `main`
+despliega solo.
 
 ## Deploy automático (push a `main`)
 
@@ -26,18 +123,18 @@ pasa, entra por SSH al VPS y ejecuta `deploy/deploy.sh <sha>`:
 Las variables nuevas de `.env` se cargan en el VPS **antes** de mergear a `main`: el deploy no las
 agrega. También se puede relanzar desde Actions → Deploy → "Run workflow".
 
-Puesta en marcha (una sola vez):
+Puesta en marcha (una sola vez por VPS; `<IP>` = la del VPS):
 
 ```bash
 # 1. Clave exclusiva para el deploy (en tu máquina)
 ssh-keygen -t ed25519 -N "" -C github-actions-deploy -f ./deploy_key
 # 2. En el VPS, restringida a ejecutar solo deploy.sh
 echo "command=\"/opt/nutribot/deploy/deploy.sh\",restrict $(cat deploy_key.pub)" \
-  | ssh root@169.58.151.56 'cat >> ~/.ssh/authorized_keys'
+  | ssh root@<IP> 'cat >> ~/.ssh/authorized_keys'
 # 3. Secrets del repo (environment "production")
 gh secret set VPS_SSH_KEY --env production < deploy_key
-gh secret set VPS_HOST --env production --body 169.58.151.56
-ssh-keyscan -t ed25519 169.58.151.56 | gh secret set VPS_KNOWN_HOSTS --env production
+gh secret set VPS_HOST --env production --body <IP>
+ssh-keyscan -t ed25519 <IP> | gh secret set VPS_KNOWN_HOSTS --env production
 rm deploy_key deploy_key.pub
 ```
 
@@ -281,16 +378,21 @@ docker compose logs -f web | bot | caddy
 
 ## VPS compartido con Factum
 
-Desde el 2026-11-16 el VPS también corre Factum (`/srv/factum`), y los puertos 80/443 los atiende el
-Caddy de Factum para los dos sitios. En el VPS hay un `deploy/compose.override.yml` **no versionado**
-que apaga el `caddy` de acá (profile `sin-uso`) y suma `web` a la red `factum_web` con el alias
-`numa-web`. El sitio de nutribot está en `/srv/factum/repo/deploy/cloud/caddy-sitios/numa.caddy`
+**Solo aplica al VPS original.** En un VPS nuevo dedicado a Numa no hace falta el `compose.override.yml`: el `caddy`
+de este compose atiende 80/443.
+
+Desde el 2026-11-16 el VPS original también corría Factum (`/srv/factum`), y los puertos 80/443 los atendía el
+Caddy de Factum para los dos sitios. En ese VPS había un `deploy/compose.override.yml` **no versionado**
+que apagaba el `caddy` de acá (profile `sin-uso`) y sumaba `web` a la red `factum_web` con el alias
+`numa-web`. El sitio de nutribot estaba en `/srv/factum/repo/deploy/cloud/caddy-sitios/numa.caddy`
 (también no versionado): para cambiar el dominio se edita ese archivo y `DOMAIN` en `.env`, y se
 recrea el Caddy de Factum (`/srv/factum/repo/deploy/cloud/scripts/compose.sh up -d --force-recreate caddy`,
 como `deploy`). Sin cortar Factum alcanza con recargarlo en caliente:
 `docker exec factum-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`
 (antes, `caddy validate` con los mismos argumentos). Después de cambiar `DOMAIN`, `docker compose up -d`
 acá y actualizar las URLs en Google OAuth y en la aplicación Numa de Mercado Pago.
+
+## Sesión de WhatsApp
 
 El QR de WhatsApp se escanea desde el panel (`/ajustes/whatsapp`). La sesión vive en el volumen
 `whatsapp-auth`: ningún otro proceso puede correr el bot con el mismo número.
