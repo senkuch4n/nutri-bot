@@ -108,12 +108,12 @@ async function tick(delivery: OutboxTransport, isStopped: () => boolean): Promis
         const where = { ...pendingWhere, id };
         const msg = await tx.outboundMessage.findFirst({ where, include: OUTBOX_INCLUDE });
         if (isStopped() || !msg) return;
-        const access = await getTenantAccess(tenantId, new Date());
+        const access = await getTenantAccess(tenantId, new Date(), tx);
         const expired = () => "endsAt" in access && access.endsAt <= new Date();
         if (isStopped() || access.mode !== "full" || expired()) return { type: "paused" } as const;
         const updateWhere = { ...where, attempts: msg.attempts };
         let reminderBody: string | undefined;
-        if (msg.kind === "REMINDER" || msg.kind === "CONFIRMATION_REQUEST") {
+        if (msg.kind === "REMINDER" || msg.kind === "CONFIRMATION_REQUEST" || msg.kind === "PREP_INSTRUCTIONS") {
           const decision = await prepareQueuedReminder(tx, { tenantId }, msg, new Date());
           if (isStopped() || expired()) return { type: "paused" } as const;
           if (!decision || "retire" in decision) {
@@ -358,6 +358,7 @@ export const runServiceReminders = whatsappSweep("Error encolando recordatorios"
 });
 
 const runPrepInstructions = whatsappSweep("Error encolando instrucciones previas", async (tenant) => {
+  if ((await getTenantAccess(tenant.tenantId, new Date())).mode !== "full") return;
   const n = await enqueuePrepInstructions(tenant);
   if (n > 0) logger.info({ ...tenant, n }, "Instrucciones previas encoladas");
 });

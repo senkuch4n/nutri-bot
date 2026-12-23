@@ -197,7 +197,7 @@ describe("licensed outbox dispatch", () => {
       suspended = false;
       await vi.advanceTimersByTimeAsync(4000);
       expect(a).not.toHaveBeenCalled();
-      expect(license.access).toHaveBeenCalledWith("a", new Date(now.getTime() + 8000));
+      expect(license.access).toHaveBeenCalledWith("a", new Date(now.getTime() + 8000), expect.objectContaining({ outboundMessage: expect.anything() }));
       expect(license.prepare).toHaveBeenCalledWith(expect.anything(), { tenantId: "a" }, rows.a, expect.any(Date));
       expect(outbox.updateMany).toHaveBeenLastCalledWith({
         where: expect.objectContaining({ id: "a", attempts: 0, status: "PENDING", OR: expect.arrayContaining([{ tenantId: "a" }]) }),
@@ -211,6 +211,14 @@ describe("licensed outbox dispatch", () => {
       license.prepare.mockResolvedValueOnce({ body: "Current confirmation" });
       await vi.advanceTimersByTimeAsync(4000);
       expect(a.mock.calls).toEqual([["same", "Current confirmation"]]);
+
+      outbox.findMany.mockResolvedValueOnce([{ id: "a-prep" }]);
+      outbox.findFirst.mockResolvedValueOnce({ ...rows.a, id: "a-prep", kind: "PREP_INSTRUCTIONS" });
+      license.prepare.mockResolvedValueOnce(null);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(a).toHaveBeenCalledTimes(1);
+      expect(outbox.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }));
+      outbox.updateMany.mock.calls.pop();
       expect(outbox.updateMany).toHaveBeenLastCalledWith({
         where: expect.objectContaining({ id: current.id, status: "PENDING", OR: expect.arrayContaining([{ tenantId: "a" }]) }),
         data: expect.objectContaining({ status: "SENT", attempts: { increment: 1 } }),
@@ -720,6 +728,14 @@ describe("WhatsApp-intent sweeps", () => {
     await runServiceReminders();
     expect(license.access.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
     expect(mocks.serviceReminders.mock.calls).toEqual([[b]]);
+  });
+
+  it("does not queue preparation instructions while suspended", async () => {
+    license.access.mockImplementation(async (tenantId: string) =>
+      tenantId === "b" ? { mode: "full", reason: "not_enrolled" } : { mode: "read_only", reason: "suspended" });
+    startCron();
+    await mocks.schedule.mock.calls[2]![1]();
+    expect(mocks.prep.mock.calls).toEqual([[b]]);
   });
 
   it.each(schedules)("$name isolates failures, deduplicates discovery and retries on a later tick", async ({ index, expression, run }) => {

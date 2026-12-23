@@ -110,6 +110,21 @@ describe("queued reminder eligibility", () => {
     expect(mocks.prisma.conversationState.updateMany).not.toHaveBeenCalled();
   });
 
+  it("sends pending preparation with the current schedule, also after rescheduling, and drops it once useless", async () => {
+    const service = { name: "Control", prepInstructions: "Ayuno" };
+    const msg = { ...confirmation, kind: "PREP_INSTRUCTIONS" as const };
+    const body = messages.prepInstructionsMessage({ serviceName: "Control", startsAt: STARTS, tz: TZ, instructions: "Ayuno" });
+    const prepareWith = (over: Record<string, unknown>, now = NOW_24H) => {
+      mocks.prisma.appointment.findUnique.mockResolvedValue(appt({ service, ...over }));
+      return prepareQueuedReminder(mocks.prisma as never, T, msg, now);
+    };
+    expect(await prepareWith({})).toEqual({ body });
+    expect(await prepareWith({ bookedAt: NOW_24H })).toEqual({ body });
+    expect(await prepareWith({}, STARTS)).toBeNull();
+    expect(await prepareWith({ status: "CANCELLED" })).toBeNull();
+    expect(await prepareWith({ service: { ...service, prepInstructions: null } })).toBeNull();
+  });
+
   it("rejects a superseded automatic reminder but rebuilds the currently due reminder in tenant local time", async () => {
     mocks.prisma.appointment.findUnique.mockResolvedValue(appt({ service: { name: "Control", reminders: [
       { amount: 72, unit: "HOURS", asksConfirmation: false }, { amount: 24, unit: "HOURS", asksConfirmation: false },

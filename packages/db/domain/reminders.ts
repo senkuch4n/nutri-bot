@@ -248,8 +248,8 @@ export async function prepareQueuedReminder(
   const appt = await tx.appointment.findUnique({ where, include: { patient: true, service: true } });
   if (!appt || !hasOwnedRelations(appt, scope)) return null;
   const bookedAt = appt.bookedAt ?? appt.createdAt;
-  const active = appt.status === "CONFIRMED" && appt.startsAt > now && bookedAt <= msg.createdAt &&
-    appt.patient.whatsappJid === msg.toJid;
+  const upcoming = appt.status === "CONFIRMED" && appt.startsAt > now && appt.patient.whatsappJid === msg.toJid;
+  const active = upcoming && bookedAt <= msg.createdAt;
   const serviceName = appt.service.name;
 
   if (msg.kind === "CONFIRMATION_REQUEST") {
@@ -272,6 +272,14 @@ export async function prepareQueuedReminder(
         await state.resetRescheduledAttendance(msg.toJid, appt.id, prompt.updatedAt);
       }
     } };
+  }
+
+  if (msg.kind === "PREP_INSTRUCTIONS") {
+    // Rescheduling keeps the pending row and never queues another one: send it with the current schedule.
+    if (!upcoming || !appt.service.prepInstructions) return null;
+    return { body: messages.prepInstructionsMessage({
+      serviceName, startsAt: appt.startsAt, tz, instructions: appt.service.prepInstructions,
+    }) };
   }
 
   if (msg.kind !== "REMINDER" || !active) return null;
