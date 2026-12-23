@@ -1390,11 +1390,15 @@ async function applyRejectionGrace(tx: Tx, row: Row, charges: ChargeRow[]): Prom
   // Debit order identifies the episode, but only a local verified observation sets its clock.
   const debitAt = (charge: ChargeRow) => charge.debitDate ?? charge.createdAt;
   const lastSettledDebit = latestDate(charges.map((charge) => (charge.approvedAt ? debitAt(charge) : null)));
+  // A later approval starts or extends a period past any earlier rejection, even if it settles an older debit.
+  // Keeping that rejection would take the margin and the grace away from the next charge.
+  const lastApprovedAt = latestDate(charges.map((charge) => charge.approvedAt));
 
   let next: Date | null = null;
   for (const charge of charges) {
     const rejectedAt = charge.firstVerifiedRejectedAt;
     if (!rejectedAt || (lastSettledDebit && debitAt(charge) <= lastSettledDebit)) continue;
+    if (lastApprovedAt && rejectedAt < lastApprovedAt) continue;
     if (!rejectionStartsGrace({ authorizedAt: row.authorizedAt, coverageEnd, debitAt: debitAt(charge), rejectedAt })) continue;
     if (!next || rejectedAt < next) next = rejectedAt;
   }

@@ -1,6 +1,7 @@
 // Run only via test-tenant-license-integration.sh (disposable PostgreSQL).
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
+import { addBillingPeriod } from "@nutri-bot/core";
 
 const db = process.env.LICENSE_PROBE_DB ?? "";
 const phase = process.argv[2];
@@ -248,7 +249,7 @@ async function restart() {
   const recoveredAt = new Date(deadline.getTime() + 1);
   assert.equal(await sync("1002", "approved", recoveredAt, 2), "applied");
   assert.deepEqual(await getTenantAccess(tenant, recoveredAt), {
-    mode: "full", reason: "paid", endsAt: new Date("2026-12-01T05:00:00Z"),
+    mode: "full", reason: "paid", endsAt: addBillingPeriod(recoveredAt, 1, "MONTHS"), // approved past the margin: a full month from the approval
   });
   await checkPanel(recoveredAt, []);
   assert.deepEqual(await runTenantLicenseNoticeEmails(recoveredAt, replay.send), counts());

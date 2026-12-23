@@ -1,9 +1,6 @@
-import type { SubscriptionStatusValue } from "./subscription-billing";
+import { CHARGE_CONFIRMATION_MARGIN_MS, type SubscriptionStatusValue } from "./subscription-billing";
 
-const HOUR_MS = 60 * 60 * 1000;
-const REJECTION_GRACE_MS = 48 * HOUR_MS;
-/** Mercado Pago charges when coverage ends and we verify the charge later: do not suspend in between. */
-const CONFIRMATION_MARGIN_MS = 24 * HOUR_MS;
+const REJECTION_GRACE_MS = 48 * 60 * 60 * 1000;
 
 export type TenantLicenseFacts = {
   /** Some checkout of the clinic was ever authorized. An open or abandoned checkout alone does not enroll it. */
@@ -39,7 +36,7 @@ export function rejectionStartsGrace(input: {
   const coverageEnd = time(input.coverageEnd);
   // A retry can move the debit date, and a verification can arrive late: the earlier one places the charge.
   return wasInForceAt(input.authorizedAt, coverageEnd) &&
-    Math.min(+input.debitAt, +input.rejectedAt) <= coverageEnd + CONFIRMATION_MARGIN_MS;
+    Math.min(+input.debitAt, +input.rejectedAt) <= coverageEnd + CHARGE_CONFIRMATION_MARGIN_MS;
 }
 
 function resolveAccessEnd(facts: TenantLicenseFacts, at: Date): { reason: "confirming" | "grace"; endsAt: number } {
@@ -49,7 +46,8 @@ function resolveAccessEnd(facts: TenantLicenseFacts, at: Date): { reason: "confi
   if (rejected) {
     extendedEnd = time(facts.renewalRejectedAt) + REJECTION_GRACE_MS;
   } else if (wasInForceAt(facts.authorizedAt, coverageEnd) && time(facts.coverageRevokedAt) < coverageEnd) {
-    extendedEnd = coverageEnd + CONFIRMATION_MARGIN_MS;
+    // Mercado Pago charges when coverage ends and we verify the charge later: do not suspend in between.
+    extendedEnd = coverageEnd + CHARGE_CONFIRMATION_MARGIN_MS;
   }
   if (facts.status === "CANCELED") extendedEnd = Math.min(extendedEnd, time(facts.canceledAt));
   return { reason: rejected ? "grace" : "confirming", endsAt: Math.max(coverageEnd, extendedEnd) };

@@ -11,5 +11,5 @@
   "rama": "feat/hu-030-control-licencia",
   "flujo": "gentle-full",
   "lock": "https://github.com/senkuch4n/nutri-bot/issues/73",
-  "notas": "HU-029c integrada en develop (PR #114). Alcance validado: email y panel al titular a 72, 48 y 24 horas del vencimiento, y ante rechazo y suspensión. Política, guardas de panel/portal/bot y avisos implementados; corregidos los dos casos de la revisión de senkuch4n en #73. Revisión del PR #127: cinco cambios obligatorios y tres recomendados implementados (T8), con test-tenant-license-integration.sh aprobado. Pendiente: mergear develop cuando entre el PR #130."
+  "notas": "HU-029c integrada en develop (PR #114). Alcance validado: email y panel al titular a 72, 48 y 24 horas del vencimiento, y ante rechazo y suspensión. Política, guardas de panel/portal/bot y avisos implementados; corregidos los dos casos de la revisión de senkuch4n en #73. Revisión del PR #127: cinco cambios obligatorios y tres recomendados implementados (T8), con test-tenant-license-integration.sh aprobado. develop integrado con el PR #130 y corregida la gracia tras un pago tardío (T9). Pendiente: aprobación de senkuch4n."
 }

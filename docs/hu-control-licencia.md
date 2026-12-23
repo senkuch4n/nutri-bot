@@ -12,7 +12,7 @@ El impago restringe la operación del consultorio sin quitar acceso de lectura a
 | Checkout abierto o abandonado sin autorizar | No incorpora al consultorio: sigue operando. Si ya había autorizado una suscripción antes, un checkout nuevo no levanta la suspensión. |
 | Prueba vigente o período pagado vigente | Puede operar hasta el vencimiento que corresponda. |
 | Vence la prueba o el período pagado y el cobro todavía no se confirmó | Sigue operando 24 horas más, sin aviso de suspensión. Solo si la suscripción estaba autorizada antes del vencimiento, no está cancelada y no hay un rechazo verificado ni una devolución total. |
-| Primer rechazo verificado de un cobro que seguía a una prueba o a un período pagado | Inicia 48 horas de gracia, también si es el primer cobro. Los reintentos, los duplicados, los fallos de red y los reinicios no reinician el reloj. |
+| Primer rechazo verificado de un cobro que seguía a una prueba o a un período pagado | Inicia 48 horas de gracia, también si es el primer cobro. Un rechazo anterior al último pago aprobado deja de contar: el período siguiente conserva su margen y su gracia. Los reintentos, los duplicados, los fallos de red y los reinicios no reinician el reloj. |
 | Suscripción autorizada con el consultorio ya suspendido | No da margen ni gracia: vuelve a operar recién con el cobro verificado. |
 | Devolución total o contracargo que deja sin cobertura | Suspende en el momento, sin margen. |
 | Margen de 24 horas vencido sin cobro o gracia vencida sin regularización | Panel y portal quedan en solo lectura. Se bloquean cambios, publicaciones, nuevas reservas, IA, recordatorios (también los ya encolados) y operación del bot. WhatsApp solo puede responder al pedido del enlace al portal. |

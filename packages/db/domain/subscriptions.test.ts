@@ -3,7 +3,7 @@
 // El falso createPreapproval IGNORA la idempotency key (cada llamada crea otra, como MP en S4): ningún test
 // puede pasar apoyándose en ella.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { formatPrice } from "@nutri-bot/core";
+import { addBillingPeriod, formatPrice } from "@nutri-bot/core";
 
 type Row = Record<string, any>;
 
@@ -1462,34 +1462,32 @@ describe("cobros (HU-029c)", () => {
     expect(await readTenantLicenseFacts("tenant-a")).toMatchObject({ paidUntil: null, coverageRevokedAt: clock });
   });
 
-  it("anchors grace to a failure verified before the earlier approval arrived", async () => {
+  it("a late approval of an earlier charge closes an older rejection: the next period keeps its margin and grace", async () => {
     const row = await trialingA();
     const earlierDebit = (row.trialEndsAt as Date).toISOString();
-    const paidUntil = new Date("2027-05-08T12:00:00Z");
-    const failure = { status: "rejected", status_detail: "cc_rejected_insufficient_amount" };
-    advance(paidUntil.getTime() - clock.getTime() - DAY);
-    const failureDebit = { debit_date: new Date(clock.getTime() - 60_000).toISOString() };
-    invoice(row, "1002", { ...failureDebit, status: "scheduled" }, null);
+    advance(29 * DAY + 7 * DAY);
+    invoice(row, "1002", {}, DECLINED);
     expect(await sync("1002")).toBe("applied");
-    advance(60_000);
-    invoice(row, "1002", failureDebit, failure);
-    expect(await sync("1002")).toBe("applied");
-    const endsAt = new Date(clock.getTime() + 2 * DAY);
-    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "read_only", reason: "suspended" });
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
 
-    advance(paidUntil.getTime() - clock.getTime() - 1);
+    advance(DAY);
     invoice(row, "1001", { debit_date: earlierDebit });
     expect(await sync("1001")).toBe("applied");
+    const paidUntil = row.paidUntil as Date;
+    expect(paidUntil).toEqual(addBillingPeriod(clock, 1, "MONTHS"));
     expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "paid", endsAt: paidUntil });
-    advance(1);
-    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "grace", endsAt });
-
     expect(await sync("1002")).toBe("unchanged");
-    invoice(row, "1003", { status: "recycling" }, null);
+
+    advance(paidUntil.getTime() - clock.getTime());
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({
+      mode: "full", reason: "confirming", endsAt: new Date(paidUntil.getTime() + DAY),
+    });
+    advance(HOUR);
+    invoice(row, "1003", {}, DECLINED);
     expect(await sync("1003")).toBe("applied");
-    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "grace", endsAt });
-    advance(endsAt.getTime() - clock.getTime());
-    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "read_only", reason: "suspended" });
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({
+      mode: "full", reason: "grace", endsAt: new Date(clock.getTime() + 2 * DAY),
+    });
   });
 
   it("status desconocido → IGNORED unknown_status con console.warn de los dos strings y nada más", async () => {
