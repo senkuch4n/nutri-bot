@@ -9,6 +9,8 @@ nuevo con la base vacía: ver [Instalar en un VPS nuevo](#instalar-en-un-vps-nue
 
 - Código en `/opt/nutribot` (en `main`, lo maneja `deploy.sh`); este directorio es `/opt/nutribot/deploy`.
 - Secretos en `/opt/nutribot/deploy/.env` (no versionado, `chmod 600`; plantilla en `.env.example`).
+- Respaldos: `deploy.sh` deja un dump en el VPS antes de cada deploy y `backup.sh` sube uno cifrado a otro lugar todos los
+  días (paso 7 de la instalación). Cómo volver atrás: [Restaurar](#restaurar).
 - Solo Caddy publica puertos (80/443). ufw permite 22/80/443; Docker se saltea ufw en los puertos
   publicados, así que **no** publicar `db` ni `web`.
 - El dominio sale de `DOMAIN` en `.env`. Para pasar a un dominio propio: registro A al VPS, cambiar
@@ -45,9 +47,22 @@ nano .env
 ```
 
 - `DOMAIN=numa.arzium.com.ar`, y las credenciales de Google, Mercado Pago e IA que pide la plantilla.
+- `MERCADOPAGO_NOTIFICATION_URL=https://numa.arzium.com.ar/api/webhooks/mercadopago`. Vacía, el link de pago se crea sin
+  `notification_url`: la seña se confirma igual, pero recién con la conciliación del bot (cada minuto).
+- `MERCADOPAGO_RETURN_URL=https://numa.arzium.com.ar/portal`: adónde vuelve el paciente después de pagar. Vacía, el bot no
+  puede crear el link de la seña y cancela la reserva. Va el portal porque es la página pública para pacientes; la raíz
+  del sitio los manda al ingreso del panel.
+- `MERCADOPAGO_WEBHOOK_SECRET`: la clave secreta de los webhooks de la aplicación "Numa". Vacía, el webhook responde 503 y
+  descarta los avisos de pago.
+- `BOT_AI_PROVIDER=deepseek` si la clave de IA es la de DeepSeek. Vacía, el bot usa Anthropic y, sin
+  `API_KEY_IA_ANTHROPIC`, las preguntas con IA no se pueden activar.
 - `INTEGRATION_TOKEN_KEY` y `MERCADOPAGO_TOKEN_KEY` **nuevas**, guardadas en el gestor de contraseñas: si se
   pierden, cada consultorio tiene que reconectar Google Calendar o Mercado Pago.
 - `ARZIUM_SUBSCRIPTIONS_ENABLED=false`: con el cobro apagado, quien se registra entra directo al panel.
+- `TZ=America/Argentina/Buenos_Aires` (agregarla si no está en la plantilla): los períodos de cobro se calculan en la hora
+  local del servidor. En UTC, a un consultorio que se cobra tarde a la noche cerca de fin de mes el período le puede vencer
+  un día antes y dejarlo en solo lectura (HU-030) hasta que se confirme el cobro. También pasa a hora argentina los crons
+  diarios del bot (04:30, 05:20 y 06:00); el del respaldo es del VPS y no cambia.
 - `NUTRIBOT_PUBLIC_ONBOARDING_ENABLED=true` (agregarla si no está en la plantilla). Sin el valor exacto `true`,
   quien entra sin membresía ve el aviso de "sin acceso" y no puede registrarse.
 
@@ -91,7 +106,67 @@ docker compose run --rm migrate npm run sara2:load:prod --workspace packages/db 
 docker compose run --rm migrate npm run sara2:load:prod --workspace packages/db
 ```
 
-**7. Registro de la primera profesional** (Daiana, como cualquier clienta; no usa `legacy-tenant`):
+**7. Respaldos fuera del VPS** (obligatorio **antes** de cargar datos reales). `deploy.sh` deja sus dumps en
+`/root/backups`, en el mismo servidor: si se pierde el VPS, se pierden con él. `backup.sh` sube todos los días a un bucket,
+cifrados con [restic](https://restic.net), un dump nuevo de la base y el `deploy/.env`. La sesión de WhatsApp no va: se
+vuelve a escanear el QR.
+
+1. **Bucket privado**, solo para esto, en Cloudflare R2 o Backblaze B2, y una **clave limitada a ese bucket** con lectura y
+   escritura (la retención también borra). Con una clave de toda la cuenta, un bucket mal escrito no da error: `init` lo
+   crea.
+
+   | Proveedor | Clave | `RESTIC_REPOSITORY` |
+   |---|---|---|
+   | Cloudflare R2 | Token de API de R2, *Object Read & Write* | `s3:https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>` |
+   | Backblaze B2 | Application Key, *Read and Write* (la maestra no sirve) | `s3:https://s3.<región>.backblazeb2.com/<bucket>` |
+
+   El endpoint exacto lo muestra cada proveedor (R2 al crear el token, B2 en el bucket). En B2, además, configurar el ciclo
+   de vida del bucket en "Keep only the last version of the file": lo que borra la retención queda oculto y se sigue pagando.
+2. **Monitor (heartbeat):** en [healthchecks.io](https://healthchecks.io), un check con período de 1 día y 2 horas de gracia.
+   `backup.sh` llama a su URL solo si todo salió bien; si la llamada no llega, healthchecks.io manda un mail.
+3. **Configuración:**
+
+   ```bash
+   apt-get install -y restic cron
+   install -d -m 700 /etc/nutribot
+   touch /etc/nutribot/backup.conf && chmod 600 /etc/nutribot/backup.conf
+   openssl rand -base64 32      # RESTIC_PASSWORD
+   nano /etc/nutribot/backup.conf
+   ```
+
+   Una `VARIABLE=valor` por línea, sin comillas:
+
+   ```bash
+   RESTIC_REPOSITORY=s3:https://...
+   RESTIC_PASSWORD=...
+   AWS_ACCESS_KEY_ID=...
+   AWS_SECRET_ACCESS_KEY=...
+   HEARTBEAT_URL=https://hc-ping.com/...
+   ```
+
+   **`RESTIC_PASSWORD` va al gestor de contraseñas. Sin ella los respaldos no sirven: nadie los puede descifrar, tampoco
+   el proveedor.** Guardar también `RESTIC_REPOSITORY` y el acceso a la cuenta del proveedor; las claves del bucket, en
+   cambio, se pueden volver a crear.
+4. **Crear el repositorio y primer respaldo:**
+
+   ```bash
+   /opt/nutribot/deploy/backup.sh init      # una sola vez; si la URL, el bucket o la clave están mal, falla acá
+   /opt/nutribot/deploy/backup.sh           # termina en "==> Respaldo OK" y el check queda en verde
+   /opt/nutribot/deploy/backup.sh restic snapshots
+   ```
+
+5. **Todos los días** a las 03:30 de Argentina (06:30 UTC; confirmar con `date` que el VPS esté en UTC):
+
+   ```bash
+   echo '30 6 * * * root /opt/nutribot/deploy/backup.sh >> /var/log/nutribot-backup.log 2>&1' > /etc/cron.d/nutribot-backup
+   ```
+
+   Quedan 14 respaldos diarios, 8 semanales y 12 mensuales. Si hay un deploy en curso, espera a que termine; un deploy que
+   arranca justo durante el dump corta con "Ya hay un deploy en curso" y hay que relanzarlo. Si llega el mail del monitor:
+   ver el log, corregir y correr `backup.sh` a mano.
+6. **Ensayar la restauración** ([Restaurar → Ensayo](#ensayo)). Recién después, seguir con el paso 8.
+
+**8. Registro de la primera profesional** (Daiana, como cualquier clienta; no usa `legacy-tenant`):
 
 1. Entra a https://numa.arzium.com.ar con Google y completa "Configurá tu consultorio" (nombre del consultorio,
    nombre profesional y zona horaria). Eso crea su consultorio, su membresía `OWNER`, su ficha y su agenda.
@@ -104,7 +179,7 @@ docker compose run --rm migrate npm run sara2:load:prod --workspace packages/db
 consultorio. Para cerrar el registro, ponerla en `false` y correr `docker compose up -d`; los consultorios ya creados
 siguen entrando.
 
-**8. Deploy automático:** cargar los secrets `VPS_HOST`, `VPS_KNOWN_HOSTS` y `VPS_SSH_KEY` del environment
+**9. Deploy automático:** cargar los secrets `VPS_HOST`, `VPS_KNOWN_HOSTS` y `VPS_SSH_KEY` del environment
 `production` con los comandos de "Puesta en marcha" (sección siguiente) y la IP nueva. Desde ahí, cada push a `main`
 despliega solo.
 
@@ -145,7 +220,74 @@ rm deploy_key deploy_key.pub
 /opt/nutribot/deploy/deploy.sh <sha>    # un commit puntual de main (rollback de código)
 ```
 
-Restaurar un respaldo: `docker compose exec -T db pg_restore -U nutri -d nutribot --clean < /root/backups/<archivo>.dump`.
+Para volver también la base, ver [Volver al dump de un deploy](#volver-al-dump-de-un-deploy).
+
+## Restaurar
+
+### En un VPS nuevo
+
+Antes: los pasos 1 (requisitos) y 3 (DNS) de la instalación, y `/etc/nutribot/backup.conf` (paso 7.3) con la misma
+contraseña y el mismo repositorio; la clave del bucket puede ser nueva. **No** correr `backup.sh init`. Se pierde lo
+cargado después del último respaldo (hasta un día).
+
+```bash
+/opt/nutribot/deploy/backup.sh restic snapshots --tag nutribot     # para usar uno anterior: su ID en lugar de `latest`
+/opt/nutribot/deploy/backup.sh restic restore latest --tag nutribot --target /root/restaurar
+cd /opt/nutribot/deploy
+install -m 600 /root/restaurar/deploy.env .env     # en lugar del paso 2: trae las claves del VPS anterior
+docker compose build --pull web bot
+docker compose up -d --wait db
+docker compose exec -T db pg_restore -U nutri -d nutribot --single-transaction < /root/restaurar/nutribot.dump
+docker compose run --rm migrate                    # solo las migraciones posteriores al respaldo
+docker compose up -d
+rm -r /root/restaurar                              # tiene la base y los secretos sin cifrar
+```
+
+Después: verificar (paso 5), volver a cargar el cron (paso 7.5) y los secrets del deploy (paso 9), y escanear el QR nuevo
+en `/ajustes/whatsapp`. Los pasos 6 y 8 no van: los alimentos y los consultorios vienen en la base.
+
+### Ensayo
+
+Una vez antes de cargar datos reales y después cada dos o tres meses. Primero, que la contraseña **copiada del gestor**
+(no del archivo) sea la que se usa: es la que va a hacer falta si se pierde el VPS.
+
+```bash
+read -rsp 'RESTIC_PASSWORD: ' p; grep -qxF "RESTIC_PASSWORD=$p" /etc/nutribot/backup.conf && echo coincide || echo 'NO COINCIDE'; unset p
+```
+
+Después, restaurar el último respaldo en una base aparte del mismo VPS, sin tocar la de producción:
+
+```bash
+cd /opt/nutribot/deploy
+./backup.sh restic restore latest --tag nutribot --target /root/ensayo
+cmp /root/ensayo/deploy.env .env && echo '.env igual'
+docker compose exec -T db createdb -U nutri nutribot_ensayo
+docker compose exec -T db pg_restore -U nutri -d nutribot_ensayo --single-transaction < /root/ensayo/nutribot.dump
+for base in nutribot nutribot_ensayo; do           # los mismos números, salvo lo cargado después del respaldo
+  docker compose exec -T db psql -U nutri -d "$base" -Atc 'SELECT (SELECT count(*) FROM "Tenant"),
+    (SELECT count(*) FROM "Patient"), (SELECT count(*) FROM "Appointment"), (SELECT count(*) FROM "Food");'
+done
+docker compose exec -T db dropdb -U nutri nutribot_ensayo
+rm -r /root/ensayo
+```
+
+### Volver al dump de un deploy
+
+Restaura en una base nueva y deja la actual como `nutribot_antes`. No usar `pg_restore --clean` sobre la base en uso: si una
+migración posterior agregó tablas, no puede borrar las viejas y mezcla datos de antes y de después.
+
+```bash
+cd /opt/nutribot/deploy
+docker compose stop web bot
+docker compose exec -T db psql -U nutri -d postgres -c 'ALTER DATABASE nutribot RENAME TO nutribot_antes;'
+docker compose exec -T db createdb -U nutri nutribot
+docker compose exec -T db pg_restore -U nutri -d nutribot --single-transaction < /root/backups/<archivo>.dump
+docker compose up -d                               # o deploy.sh <sha>, para volver también el código
+docker compose exec -T db dropdb -U nutri nutribot_antes      # recién con todo verificado
+```
+
+`bash deploy/test-backup.sh` ensaya `backup.sh` y estas restauraciones en contenedores descartables, con un repositorio
+local (pasó el 2026-12-23). **Sin ensayar:** un bucket real y el cron en el VPS.
 
 ## Acceso al panel por membresía (HU-025)
 
