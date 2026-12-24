@@ -4,11 +4,11 @@
   "slug": "prueba-sin-tarjeta",
   "titulo": "Prueba gratis de 30 días sin tarjeta para cada consultorio",
   "origen": "Issue #124; pedido del usuario: un mes gratis sin tarjeta y cobro al terminar los 30 días.",
-  "estado": "arquitectura_lista",
+  "estado": "implementando",
   "intentos_revision": 0,
   "hu": "docs/hu-prueba-sin-tarjeta.md",
   "sdd": "Refactorizaciones/prueba-sin-tarjeta.md",
-  "rama": "feat/HU-036-prueba-sin-tarjeta",
+  "rama": "feat/HU-036-prueba-base",
   "lock": "https://github.com/senkuch4n/nutri-bot/issues/124",
-  "notas": "Depende de que la HU-030 (#73, PR #127) esté mergeada en develop con el margen de 24 h y la gracia de 48 h de D5, que esta HU reutiliza y no construye. La SDD se diseñó sobre 730367b, ya desactualizado: revalidarla después de ese merge (§0). Lleva migración: necesita turno de migración antes de implementar. Validada por el usuario el 2026-12-22 y ampliada el 2026-12-23 (D1–D11 en la HU; P1–P7 en §10); nada por confirmar. Orden de publicación (D1): HU-036, después HU-037 (#128) y recién entonces se registra Daiana. D4: free_trial en días enteros redondeado para arriba, sin start_date ni más sandbox. D11 usa el mismo mecanismo para quien canceló con días pagos y vuelve; va en su propio corte (C8). SDD en 9 cortes."
+  "notas": "SDD validada el 2026-12-23 sobre develop (1008e68), con la HU-030 y la regla X11 ya mergeadas. Tiene el turno de migración: `numa_trials`, después de 20261206002029_tenant_license_notices. Va en 9 cortes y 5 PR a develop, en orden (SDD §7): prueba-base (C1, C2), acceso (C3, C4), avisos (C5, C6), pantalla (C7, C8) y extension (C9). `rama` es la del PR en curso. No prender el cobro antes del cuarto. Suma los cinco defectos que dejó la revisión de la PR #127 (a–e, SDD §0.2). Los mensajes de cada acción rechazada son de la HU-038 (#134), salvo lo de P3. Validada por el usuario el 2026-12-22 y ampliada el 2026-12-23 (D1–D11 en la HU; P1–P10 en la SDD §10). Falta aprobar un solo texto, el email de P10 (HU §4.4), antes del tercer PR. Orden de publicación (D1): HU-036, después HU-037 (#128) y recién entonces se registra Daiana; la HU-038, antes de prender el cobro."
 }
