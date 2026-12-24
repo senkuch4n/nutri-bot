@@ -2,13 +2,13 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { LayoutGroup, m, useReducedMotionConfig } from "motion/react";
-import { Wordmark } from "@/components/brand";
+import { m, useReducedMotionConfig } from "motion/react";
 import { Button } from "@/components/primitives/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip";
 import { springs } from "@/lib/motion";
 import type { BotShellStatus } from "@/lib/shell";
 import { SIDEBAR_COOKIE, SIDEBAR_WIDTH, type NavBadges } from "./nav-config";
+import { ShellBrand } from "./shell-brand";
 import { SidebarContent } from "./sidebar-content";
 import "./sidebar-layout.css";
 
@@ -24,7 +24,7 @@ const SIDEBAR_ID = "panel-sidebar";
 /** Sidebar de escritorio (≥ 1024 px), colapsable a íconos. El estado persiste en una cookie. */
 export function AppSidebar({
   initialCollapsed,
-  professionalName,
+  accountName,
   email,
   botStatus,
   account,
@@ -32,7 +32,7 @@ export function AppSidebar({
   children,
 }: {
   initialCollapsed: boolean;
-  professionalName: string | null;
+  accountName: string | null;
   email?: string | null;
   botStatus: BotShellStatus;
   account: ReactNode;
@@ -60,9 +60,9 @@ export function AppSidebar({
   const toggleLabel = collapsed ? "Abrir sidebar" : "Cerrar sidebar";
 
   return (
-    <div className="panel-sidebar-layout flex min-h-screen bg-background">
+    <div className="panel-sidebar-layout panel-canvas flex min-h-screen">
       {/* §10.1 / G5: se anima el ANCHO del slot con un spring (interrumpible, con velocidad). La
-          sidebar mantiene 14rem fija y queda recortada: nada se escala ni se deforma. Única
+          sidebar sigue al slot y sus textos tienen ancho fijo: nada se escala, se corta ni salta de línea. Única
           excepción documentada a "solo transform/opacity" (SDD §7.6, R-3). */}
       <m.div
         className="panel-sidebar-slot"
@@ -75,17 +75,11 @@ export function AppSidebar({
           ref={sidebar}
           id={SIDEBAR_ID}
           aria-label="Navegación principal"
-          className="panel-sidebar group/sidebar flex flex-col bg-[#f6f5f8]"
+          className="panel-sidebar group/sidebar flex flex-col"
           data-collapsed={collapsed}
         >
           <div className="panel-sidebar-header relative flex h-14 shrink-0 items-center gap-2">
-            <div
-              className="panel-sidebar-detail min-w-0 flex-1 pr-10"
-              aria-hidden={collapsed}
-              inert={collapsed}
-            >
-              <Wordmark subtitle={professionalName} className="w-full [&>span]:flex-1" />
-            </div>
+            <ShellBrand />
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -99,9 +93,6 @@ export function AppSidebar({
                   aria-controls={SIDEBAR_ID}
                   className="panel-sidebar-toggle group/toggle absolute size-10 shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
                 >
-                  <span className="panel-sidebar-toggle-logo pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
-                    <Wordmark compact />
-                  </span>
                   <ToggleIcon className="panel-sidebar-toggle-icon relative" strokeWidth={1.75} aria-hidden />
                 </Button>
               </TooltipTrigger>
@@ -109,9 +100,14 @@ export function AppSidebar({
             </Tooltip>
           </div>
 
-          <LayoutGroup id="sidebar-desktop">
-            <SidebarContent collapsed={collapsed} email={email} botStatus={botStatus} account={account} badges={badges} />
-          </LayoutGroup>
+          <SidebarContent
+            collapsed={collapsed}
+            accountName={accountName}
+            email={email}
+            botStatus={botStatus}
+            account={account}
+            badges={badges}
+          />
         </aside>
       </m.div>
       <div className="panel-sidebar-workspace flex min-w-0 flex-1 flex-col">{children}</div>

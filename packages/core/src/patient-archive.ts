@@ -62,12 +62,10 @@ export const PATIENT_ARCHIVE_TEXT = {
     `Paciente archivada el ${dateLabel}. No aparece en tu lista ni recibe comunicados.`,
   unarchiveButton: "Desarchivar",
   archivedSection: (n: number) => `Archivadas (${n})`,
-  archivedTitle: "Archivadas",
-  backToPatients: "Volver a pacientes",
-  archivedOn: (dateLabel: string) => `Archivada el ${dateLabel}`,
-  archivedEmpty: "No tenés pacientes archivadas.",
-  archivedSearchLabel: "Buscar entre las archivadas por nombre o teléfono",
-  archivedSearchPlaceholder: "Buscá entre las archivadas",
+  /** Al lado de `archivedBadge`. */
+  archivedOn: (dateLabel: string) => `Desde el ${dateLabel}`,
+  archivedEmpty: "No tenés pacientes archivados.",
+  archivedDescription: "No aparecen en tu lista ni reciben comunicados.",
   phoneTakenArchived: (label: string) => `Ese número es de ${label}, que está archivada.`,
   unarchiveAndOpen: "Desarchivar y abrir su ficha",
 } as const;

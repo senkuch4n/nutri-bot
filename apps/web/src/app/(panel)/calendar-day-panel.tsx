@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { BanknoteX, CalendarClock, FileText, Plus, Rows3, type LucideIcon } from "lucide-react";
 import {
   AGENDA_TEXT,
@@ -9,6 +9,7 @@ import {
   dayTimelineRange,
   formatTime,
   minutesOfDay,
+  patientInitials,
 } from "@nutri-bot/core";
 import {
   MorphDialog,
@@ -19,6 +20,7 @@ import {
 import { Button } from "@/components/primitives/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/primitives/sheet";
 import { SegmentedControl, type SegmentedOption } from "@/components/segmented-control";
+import { AccountAvatar } from "@/components/shell/account-avatar";
 import { cn } from "@/lib/utils";
 import { AppointmentStatusDot } from "./appointment-status-dot";
 
@@ -31,6 +33,8 @@ export interface DayAppointment {
   start: string;
   end: string;
   status: string;
+  patientId: string;
+  patientName: string | null;
   patientLabel: string;
   serviceName: string;
   serviceColor: string;
@@ -80,9 +84,13 @@ export function CalendarDayPanel({
   onOpenAppointment: (id: string, from: HTMLElement) => void;
 }) {
   const [tab, setTab] = useState<Tab>("lista");
+  // De qué lado entra el contenido al cambiar de pestaña; nulo al abrir (ahí entran los turnos escalonados).
+  const [swapFrom, setSwapFrom] = useState<string | null>(null);
   const title = dayKey ? calendarDayPanelTitle(dayKey, todayKey) : "";
   const onOpenChange = (o: boolean) => {
-    if (!o) onClose();
+    if (o) return;
+    setSwapFrom(null);
+    onClose();
   };
 
   const plus = (
@@ -101,18 +109,21 @@ export function CalendarDayPanel({
     <>
       <SegmentedControl
         value={tab}
-        onValueChange={setTab}
+        onValueChange={(next) => {
+          setSwapFrom(next === "agenda" ? "1.25rem" : "-1.25rem");
+          setTab(next);
+        }}
         options={TAB_OPTIONS}
         aria-label={T.tabsLabel}
         size="lg"
         fullWidth
         className="h-12 p-1"
       />
-      <div className="mt-5">
+      <div key={tab} className={cn("mt-5", swapFrom && "home-swap")} style={{ "--from": swapFrom } as CSSProperties}>
         {items.length === 0 ? (
           <p className="py-10 text-center text-callout text-muted-foreground">{T.empty}</p>
         ) : tab === "lista" ? (
-          <DayList items={items} tz={tz} onOpen={onOpenAppointment} />
+          <DayList items={items} tz={tz} stagger={swapFrom === null} onOpen={onOpenAppointment} />
         ) : (
           <DayTimeline items={items} tz={tz} slotMin={slotMin} slotMax={slotMax} onOpen={onOpenAppointment} />
         )}
@@ -163,7 +174,7 @@ function Chip({ icon: Icon, label, filled }: { icon: LucideIcon; label: string; 
     <span
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full py-0.5 text-footnote",
-        filled ? "bg-white px-2.5 text-[#0a0a0a]" : "opacity-75",
+        filled ? "bg-white/80 px-2.5" : "opacity-75",
       )}
     >
       <Icon className="size-3.5" strokeWidth={2} aria-hidden />
@@ -176,37 +187,48 @@ function Chip({ icon: Icon, label, filled }: { icon: LucideIcon; label: string; 
 function DayList({
   items,
   tz,
+  stagger,
   onOpen,
 }: {
   items: DayAppointment[];
   tz: string;
+  /** Al abrir el panel, los turnos entran uno atrás del otro. */
+  stagger: boolean;
   onOpen: (id: string, from: HTMLElement) => void;
 }) {
   return (
     <ul className="space-y-2.5">
-      {items.map((it) => {
-        // Sobre la tarjeta negra (Confirmado) los chips van en blanco, como en la referencia.
+      {items.map((it, i) => {
+        // Sobre la tarjeta verde (Confirmado) los chips van en blanco.
         const filled = it.status === "CONFIRMED";
         const pendingPayment = !it.hasFullPayment && it.status !== "NO_SHOW";
         return (
-          <li key={it.id}>
+          <li key={it.id} className={cn(stagger && "home-enter")} style={{ "--i": Math.min(i, 8) + 1 } as CSSProperties}>
             <button
               type="button"
               onClick={(e) => onOpen(it.id, e.currentTarget)}
               className={cn(
                 statusClass(it.status),
-                "flex w-full flex-col gap-2 rounded-2xl px-4 py-3.5 text-left transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                "press-sm flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               )}
             >
-              <span className="flex w-full min-w-0 items-center gap-2.5">
-                <AppointmentStatusDot status={it.status} color={it.serviceColor} />
-                <span className="min-w-0 flex-1 truncate text-body font-medium">{it.patientLabel}</span>
-                <span className="shrink-0 text-callout font-medium tabular-nums">{formatTime(new Date(it.start), tz)}</span>
+              {/* El paciente, con el mismo avatar que en Inicio y Pacientes; servicio y estado, en su esquina. */}
+              <span className="relative shrink-0">
+                <AccountAvatar seed={it.patientId} initials={patientInitials(it.patientName)} className="size-11" />
+                <span className="absolute -bottom-1 -right-1 flex rounded-full bg-[var(--fc-event-bg-color)] p-[3px]">
+                  <AppointmentStatusDot status={it.status} color={it.serviceColor} />
+                </span>
               </span>
-              <span className="flex flex-wrap items-center gap-1.5 pl-[1.625rem]">
-                <span className="text-footnote opacity-75">{it.serviceName}</span>
-                {pendingPayment ? <Chip icon={BanknoteX} label={T.pendingPayment} filled={filled} /> : null}
-                {it.hasNote ? <Chip icon={FileText} label={T.hasNote} filled={filled} /> : null}
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="flex w-full min-w-0 items-center gap-2.5">
+                  <span className="min-w-0 flex-1 truncate text-body font-medium">{it.patientLabel}</span>
+                  <span className="shrink-0 text-callout font-medium tabular-nums">{formatTime(new Date(it.start), tz)}</span>
+                </span>
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-footnote opacity-75">{it.serviceName}</span>
+                  {pendingPayment ? <Chip icon={BanknoteX} label={T.pendingPayment} filled={filled} /> : null}
+                  {it.hasNote ? <Chip icon={FileText} label={T.hasNote} filled={filled} /> : null}
+                </span>
               </span>
             </button>
           </li>
