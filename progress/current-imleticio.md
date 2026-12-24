@@ -1,10 +1,10 @@
 # Bitácora de imleticio
 
 ## HU-030 · Control centralizado de licencia
-- [Issue #73](https://github.com/senkuch4n/nutri-bot/issues/73), rama `feat/hu-030-control-licencia`: **en revisión** (2026-12-23), PR #127 con los cambios pedidos. Alcance en [HU](../docs/hu-control-licencia.md), diseño en [SDD](../Refactorizaciones/control-licencia.md) y registro en [ODD](../odd/tasks/hu-030-control-licencia.md).
+- [Issue #73](https://github.com/senkuch4n/nutri-bot/issues/73), rama `feat/hu-030-control-licencia`: **aprobada** (2026-12-23), PR #127 integrado en `develop` e issue cerrado. Alcance en [HU](../docs/hu-control-licencia.md), diseño en [SDD](../Refactorizaciones/control-licencia.md) y registro en [ODD](../odd/tasks/hu-030-control-licencia.md).
 - Corregidos los dos casos de la revisión de `senkuch4n`: checkout sin autorizar (`6c0f6b9`) y cancelación durante la prueba (`9c5120e`).
 - Cambios de la revisión del PR #127 implementados (T8): suite, typecheck, `verify.sh` y la prueba contra Postgres descartable aprobados.
-- `develop` integrado con el PR #130 (T9). Pendiente: aprobación de `senkuch4n` y recorrido en el navegador.
+- `develop` integrado con el PR #130 (T9). `senkuch4n` aprobó e hizo el recorrido en el navegador. Los seguimientos de la revisión pasan a la HU-036 (#124).
 
 ## HU-034 · Programar una ausencia por rango de fechas
 - [Issue #109](https://github.com/senkuch4n/nutri-bot/issues/109) asignado a `imleticio`; Project #5: **En revisión**. Rama `feat/hu-034-ausencias-por-rango` desde `develop` en el worktree `hu-034`.

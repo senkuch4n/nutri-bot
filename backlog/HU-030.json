@@ -4,12 +4,12 @@
   "slug": "control-licencia",
   "titulo": "Control centralizado de licencia, suspensión y gestión de suscripción",
   "origen": "Issue #73",
-  "estado": "en_revision",
+  "estado": "aprobada",
   "intentos_revision": 1,
   "hu": "docs/hu-control-licencia.md",
   "sdd": "Refactorizaciones/control-licencia.md",
   "rama": "feat/hu-030-control-licencia",
   "flujo": "gentle-full",
   "lock": "https://github.com/senkuch4n/nutri-bot/issues/73",
-  "notas": "HU-029c integrada en develop (PR #114). Alcance validado: email y panel al titular a 72, 48 y 24 horas del vencimiento, y ante rechazo y suspensión. Política, guardas de panel/portal/bot y avisos implementados; corregidos los dos casos de la revisión de senkuch4n en #73. Revisión del PR #127: cinco cambios obligatorios y tres recomendados implementados (T8), con test-tenant-license-integration.sh aprobado. develop integrado con el PR #130 y corregida la gracia tras un pago tardío (T9). Pendiente: aprobación de senkuch4n."
+  "notas": "HU-029c integrada en develop (PR #114). Alcance validado: email y panel al titular a 72, 48 y 24 horas del vencimiento, y ante rechazo y suspensión. Política, guardas de panel/portal/bot y avisos implementados; corregidos los dos casos de la revisión de senkuch4n en #73. Revisión del PR #127: cinco cambios obligatorios y tres recomendados implementados (T8), con test-tenant-license-integration.sh aprobado. develop integrado con el PR #130 y corregida la gracia tras un pago tardío (T9). Cierre: PR #127 aprobado e integrado en develop el 2026-12-23, con recorrido en el navegador de senkuch4n; issue #73 cerrado. Los seguimientos de la revisión pasan a la HU-036 (#124)."
 }
