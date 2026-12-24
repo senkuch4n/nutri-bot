@@ -35,11 +35,12 @@ export default async function PacientesPage({
   if (vista === "archivadas") return archivedView(await listArchivedPatients(tenantId), timezone);
 
   const now = new Date();
-  const [patients, archived] = await Promise.all([
+  const activePatient = { tenantId, archivedAt: null };
+  const [patients, nextAppointments, lastConsultations, archived] = await Promise.all([
     // Sin orderBy: el orden (alfabético es-AR y "Por completar") lo arma core.
     prisma.patient.findMany({
       // HU-019 (T8): solo activas; core además descarta archivadas.
-      where: { tenantId, archivedAt: null },
+      where: activePatient,
       select: {
         id: true,
         name: true,
@@ -47,37 +48,43 @@ export default async function PacientesPage({
         whatsappJid: true,
         createdAt: true,
         archivedAt: true,
-        appointments: {
-          where: { tenantId, agendaId, status: { in: ["CONFIRMED", "AWAITING_PAYMENT"] }, startsAt: { gte: now } },
-          orderBy: { startsAt: "asc" },
-          take: 1,
-          select: { startsAt: true, status: true },
-        },
-        consultations: { where: { tenantId }, orderBy: { consultedAt: "desc" }, take: 1, select: { consultedAt: true } },
       },
+    }),
+    // Agrupado en la base: `take: 1` dentro de `patients` traería todo el historial de cada paciente.
+    prisma.appointment.groupBy({
+      by: ["patientId", "status"],
+      where: {
+        tenantId,
+        agendaId,
+        patient: activePatient,
+        status: { in: ["CONFIRMED", "AWAITING_PAYMENT"] },
+        startsAt: { gte: now },
+      },
+      _min: { startsAt: true },
+    }),
+    prisma.consultation.groupBy({
+      by: ["patientId"],
+      where: { tenantId, patient: activePatient },
+      _max: { consultedAt: true },
     }),
     listArchivedPatients(tenantId),
   ]);
 
   const conversations = await listPatientLastContacts(ctx, patients.map((patient) => patient.whatsappJid));
   const lastContactByJid = new Map(conversations.map((c) => [c.patientJid, c.updatedAt]));
-  const inputs: PatientDirectoryInput[] = patients.map((p) => {
-    const next = p.appointments[0];
-    return {
-      id: p.id,
-      name: p.name,
-      phone: p.phone,
-      whatsappJid: p.whatsappJid,
-      createdAt: p.createdAt,
-      nextAppointment:
-        next && (next.status === "CONFIRMED" || next.status === "AWAITING_PAYMENT")
-          ? { startsAt: next.startsAt, status: next.status }
-          : null,
-      lastConsultationAt: p.consultations[0]?.consultedAt ?? null,
-      lastContactAt: lastContactByJid.get(p.whatsappJid) ?? null,
-      archivedAt: p.archivedAt,
-    };
-  });
+  const nextById = new Map<string, NonNullable<PatientDirectoryInput["nextAppointment"]>>();
+  for (const { patientId, status, _min } of nextAppointments) {
+    if (!_min.startsAt || (status !== "CONFIRMED" && status !== "AWAITING_PAYMENT")) continue;
+    const known = nextById.get(patientId);
+    if (!known || _min.startsAt < known.startsAt) nextById.set(patientId, { startsAt: _min.startsAt, status });
+  }
+  const lastConsultationById = new Map(lastConsultations.map((c) => [c.patientId, c._max.consultedAt]));
+  const inputs: PatientDirectoryInput[] = patients.map((p) => ({
+    ...p,
+    nextAppointment: nextById.get(p.id) ?? null,
+    lastConsultationAt: lastConsultationById.get(p.id) ?? null,
+    lastContactAt: lastContactByJid.get(p.whatsappJid) ?? null,
+  }));
   const { named, unnamed } = buildPatientDirectory(inputs, now, timezone);
   // El contador cuenta las mismas filas que muestra la vista (sin canales ni grupos).
   const archivedCount = buildArchivedPatientList(archivedInputs(archived), timezone).length;
@@ -87,7 +94,7 @@ export default async function PacientesPage({
       named={named}
       unnamed={unnamed}
       archivedCount={archivedCount}
-      newPatient={<NewPatientDialog />}
+      newPatient={<NewPatientDialog key="new" />}
     />
   );
 }

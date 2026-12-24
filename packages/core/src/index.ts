@@ -43,6 +43,7 @@ export * from "./professional-identity";
 export * from "./whatsapp-contact";
 export * from "./phone-format";
 export * from "./relative-date";
+export * from "./pagination";
 export * from "./patient-directory";
 export * from "./patient-archive";
 export * from "./patient-summary";

@@ -435,7 +435,7 @@
 }
 
 /* Superficie de marca: una nube difusa de un solo tono (--brand-hue) que se funde en casi blanco, con grano.
-   La luminosidad no baja de 0.7, así el texto en tinta contrasta con cualquier tono. Una sola por pantalla
+   La luminosidad no baja de 0.7, así el texto en tinta contrasta con cualquier tono. Una sola tarjeta por pantalla
    (components/brand-surface.tsx, que mueve la nube hacia el puntero). */
 .brand-surface {
   position: relative;
@@ -477,7 +477,7 @@
   pointer-events: none;
 }
 
-/* Entrada del Inicio. En CSS y no en Motion: corre con el HTML del servidor, sin esperar a que cargue nada.
+/* Entrada del Inicio y de Pacientes. En CSS y no en Motion: corre con el HTML del servidor, sin esperar a que cargue nada.
    `--i` escalona; con `backwards` no queda ningún transform al terminar. */
 .home-enter {
   animation: home-enter 480ms var(--ease-out) calc(var(--i, 0) * 55ms) backwards;

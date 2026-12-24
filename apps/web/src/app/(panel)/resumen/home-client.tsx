@@ -16,6 +16,7 @@ import {
   formatPhone,
   formatPrice,
   homeDayStatus,
+  patientInitials,
   type AppointmentListRow,
   type HomeWeek,
 } from "@nutri-bot/core";
@@ -190,7 +191,7 @@ export function HomeClient({
                 {nextRow.row.patientLabel}
               </button>
               <div className="mt-auto flex items-center gap-3 pt-5">
-                <AccountAvatar seed={nextRow.dto.patient.id} className="size-12 shrink-0 transition-transform duration-300 ease-out-soft group-hover:scale-105 motion-reduce:transition-none" />
+                <AccountAvatar seed={nextRow.dto.patient.id} initials={patientInitials(nextRow.dto.patient.name)} className="size-12 shrink-0 transition-transform duration-300 ease-out-soft group-hover:scale-105 motion-reduce:transition-none" />
                 <div className="min-w-0">
                   <p className="truncate text-body font-medium tabular-nums">
                     {formatAppointmentWhen(nextRow.row.startsAt, now, tz)}
@@ -253,7 +254,7 @@ export function HomeClient({
                     className="press flex w-full items-center gap-3 rounded-2xl bg-black/[0.03] px-4 py-3 text-left hover:bg-black/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                   >
                     <span className="w-12 shrink-0 text-callout font-medium tabular-nums">{row.timeLabel}</span>
-                    <AccountAvatar seed={dto.patient.id} className="size-9 shrink-0" />
+                    <AccountAvatar seed={dto.patient.id} initials={patientInitials(dto.patient.name)} className="size-9 shrink-0" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body">{row.patientLabel}</span>
                       <span className="block truncate text-footnote text-muted-foreground">{dto.service.name}</span>
@@ -315,7 +316,7 @@ export function HomeClient({
                       className="rounded-2xl border border-black/[0.05] bg-background p-4"
                     >
                       <div className="flex items-center gap-3">
-                        <AccountAvatar seed={dto.patient.id} className="size-9 shrink-0" />
+                        <AccountAvatar seed={dto.patient.id} initials={patientInitials(dto.patient.name)} className="size-9 shrink-0" />
                         <p className="min-w-0 truncate text-body">
                           <span className="font-medium">{row.patientLabel}</span>
                           {/* Con nombre, el teléfono al lado (sin nombre, la etiqueta ya es el teléfono). */}

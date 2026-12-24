@@ -25,7 +25,22 @@ export function avatarVars(seed: string): Record<`--${string}`, string> {
   };
 }
 
-/** Avatar de la cuenta: degradado con grano generado a partir de `seed`. Decorativo: el nombre va en el botón. */
-export function AccountAvatar({ seed, className }: { seed: string; className?: string }) {
-  return <span aria-hidden className={cn("account-avatar", className)} style={avatarVars(seed) as CSSProperties} />;
+/** Avatar (de la cuenta o de un paciente): degradado con grano generado a partir de `seed`. Decorativo: el nombre
+ *  va al lado. `initials` van encima, a escala del avatar. `morphId`: elemento compartido del MorphDialog. */
+export function AccountAvatar({
+  seed,
+  initials,
+  className,
+  morphId,
+}: {
+  seed: string;
+  initials?: string;
+  className?: string;
+  morphId?: string;
+}) {
+  return (
+    <span aria-hidden data-morph-id={morphId} className={cn("account-avatar", className)} style={avatarVars(seed) as CSSProperties}>
+      {initials ? <span className="account-avatar-initials">{initials}</span> : null}
+    </span>
+  );
 }

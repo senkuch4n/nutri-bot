@@ -3,9 +3,11 @@ import type { ReactElement } from "react";
 
 const mocks = vi.hoisted(() => ({
   patient: vi.fn(), legacyState: vi.fn(), lastContacts: vi.fn(), scope: vi.fn(), professional: vi.fn(),
+  nextAppointments: vi.fn(), lastConsultations: vi.fn(),
 }));
 vi.mock("@nutri-bot/db", () => ({ prisma: {
   patient: { findMany: mocks.patient }, conversationState: { findMany: mocks.legacyState },
+  appointment: { groupBy: mocks.nextAppointments }, consultation: { groupBy: mocks.lastConsultations },
 } }));
 vi.mock("@/lib/tenant-context", () => ({ requirePageContext: mocks.scope }));
 vi.mock("@nutri-bot/db/domain", () => ({ getTenantProfessional: mocks.professional }));
@@ -21,7 +23,7 @@ const scope = { tenantId: "legacy-tenant", agendaId: "legacy-agenda" };
 const original = { id: "original", name: "Ada", phone: "123", whatsappJid: "123@s.whatsapp.net" };
 const foreign = { id: "foreign", name: "Foreign", phone: "456", whatsappJid: "456@s.whatsapp.net" };
 const today = new Date();
-const active = { ...original, createdAt: today, archivedAt: null, appointments: [], consultations: [] };
+const active = { ...original, createdAt: today, archivedAt: null };
 const archived = { ...original, id: "archived", archivedAt: today };
 
 beforeEach(() => {
@@ -34,6 +36,8 @@ beforeEach(() => {
   });
   mocks.lastContacts.mockResolvedValue([{ patientJid: original.whatsappJid, updatedAt: today }]);
   mocks.legacyState.mockResolvedValue([]);
+  mocks.nextAppointments.mockResolvedValue([]);
+  mocks.lastConsultations.mockResolvedValue([]);
 });
 
 it("loads the original directory and asks the adapter for only the listed active JIDs", async () => {
@@ -44,25 +48,46 @@ it("loads the original directory and asks the adapter for only the listed active
   expect(mocks.legacyState).not.toHaveBeenCalled();
   expect(mocks.patient).toHaveBeenCalledWith(expect.objectContaining({
     where: { tenantId: scope.tenantId, archivedAt: null },
-    select: expect.objectContaining({
-      appointments: expect.objectContaining({ where: {
-        ...scope, status: { in: ["CONFIRMED", "AWAITING_PAYMENT"] }, startsAt: { gte: expect.any(Date) },
-      }, orderBy: { startsAt: "asc" }, take: 1 }),
-      consultations: expect.objectContaining({ where: { tenantId: scope.tenantId }, orderBy: { consultedAt: "desc" }, take: 1 }),
-    }),
   }));
 });
 
+it("asks the database for one next appointment and one last consultation per patient, never the history", async () => {
+  await PacientesPage({ searchParams: Promise.resolve({}) });
+  const patient = { tenantId: scope.tenantId, archivedAt: null };
+  expect(mocks.nextAppointments).toHaveBeenCalledWith({
+    by: ["patientId", "status"],
+    where: { ...scope, patient, status: { in: ["CONFIRMED", "AWAITING_PAYMENT"] }, startsAt: { gte: expect.any(Date) } },
+    _min: { startsAt: true },
+  });
+  expect(mocks.lastConsultations).toHaveBeenCalledWith({
+    by: ["patientId"], where: { tenantId: scope.tenantId, patient }, _max: { consultedAt: true },
+  });
+  for (const [args] of mocks.patient.mock.calls) {
+    expect(args.select).not.toHaveProperty("appointments");
+    expect(args.select).not.toHaveProperty("consultations");
+  }
+});
+
 it("preserves upcoming deposit and last consultation details for original patients", async () => {
-  const startsAt = new Date(today.getTime() + 86_400_000);
+  const inDays = (n: number) => new Date(today.getTime() + n * 86_400_000);
   mocks.patient.mockResolvedValueOnce([
-    { ...active, appointments: [{ startsAt, status: "AWAITING_PAYMENT" }] },
-    { ...active, id: "consulted", name: "Bea", whatsappJid: "789@s.whatsapp.net", consultations: [{ consultedAt: today }] },
+    active,
+    { ...active, id: "consulted", name: "Bea", whatsappJid: "789@s.whatsapp.net" },
+    { ...active, id: "confirmed", name: "Cata", whatsappJid: "790@s.whatsapp.net" },
   ]);
+  // La más próxima manda, venga en el orden que venga.
+  mocks.nextAppointments.mockResolvedValue([
+    { patientId: original.id, status: "CONFIRMED", _min: { startsAt: inDays(9) } },
+    { patientId: original.id, status: "AWAITING_PAYMENT", _min: { startsAt: inDays(1) } },
+    { patientId: "confirmed", status: "CONFIRMED", _min: { startsAt: inDays(1) } },
+    { patientId: "confirmed", status: "AWAITING_PAYMENT", _min: { startsAt: inDays(9) } },
+  ]);
+  mocks.lastConsultations.mockResolvedValue([{ patientId: "consulted", _max: { consultedAt: today } }]);
   const view = await PacientesPage({ searchParams: Promise.resolve({}) });
   expect(view.props.named).toEqual([
     expect.objectContaining({ id: original.id, statusLine: expect.stringContaining("Falta la seña") }),
     expect.objectContaining({ id: "consulted", statusLine: expect.stringContaining("Última consulta") }),
+    expect.objectContaining({ id: "confirmed", statusLine: expect.not.stringContaining("Falta la seña") }),
   ]);
 });
 
@@ -92,5 +117,7 @@ it("HU-025: con el contexto de otro consultorio lista solo sus pacientes", async
   mocks.patient.mockResolvedValue([]);
   await PacientesPage({ searchParams: Promise.resolve({}) });
   for (const [args] of mocks.patient.mock.calls) expect(args.where.tenantId).toBe("tenant-b");
+  expect(mocks.nextAppointments.mock.calls[0]![0].where).toMatchObject({ tenantId: "tenant-b", agendaId: "agenda-b", patient: { tenantId: "tenant-b" } });
+  expect(mocks.lastConsultations.mock.calls[0]![0].where).toMatchObject({ tenantId: "tenant-b", patient: { tenantId: "tenant-b" } });
   expect(mocks.professional).toHaveBeenCalledWith("tenant-b");
 });

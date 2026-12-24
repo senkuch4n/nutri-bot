@@ -81,7 +81,7 @@ describe("Inicio", () => {
     expect(html).toContain("Pendientes");
     expect(html.match(/Registrar seña/g)).toHaveLength(2);
     // Próximo, cuatro pendientes de hoy y dos señas.
-    expect(html.match(/account-avatar/g)).toHaveLength(7);
+    expect(html.match(/account-avatar-initials">[A-Z]{2}</g)).toHaveLength(7);
   });
 
   it("sin turnos hoy, el próximo de otro día igual se muestra", () => {

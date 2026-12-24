@@ -10,7 +10,18 @@ const FOLLOW = { stiffness: 60, damping: 18, mass: 1 };
 const REACH = 0.28;
 
 /** Tarjeta con la nube de color de la marca, que se acerca al puntero y vuelve sola al salir. */
-export function BrandSurface({ className, style, children }: { className?: string; style?: CSSProperties; children: ReactNode }) {
+export function BrandSurface({
+  as: Tag = "section",
+  className,
+  style,
+  children,
+}: {
+  /** "span" cuando va adentro de un botón. */
+  as?: "section" | "span";
+  className?: string;
+  style?: CSSProperties;
+  children?: ReactNode;
+}) {
   const reduced = useReducedMotionConfig();
   const x = useSpring(0, FOLLOW);
   const y = useSpring(0, FOLLOW);
@@ -28,9 +39,9 @@ export function BrandSurface({ className, style, children }: { className?: strin
   }
 
   return (
-    <section className={cn("brand-surface", className)} style={style} onPointerMove={follow} onPointerLeave={release}>
-      <m.div aria-hidden className="brand-cloud" style={{ x, y }} />
+    <Tag className={cn("brand-surface", className)} style={style} onPointerMove={follow} onPointerLeave={release}>
+      <m.span aria-hidden className="brand-cloud" style={{ x, y }} />
       {children}
-    </section>
+    </Tag>
   );
 }
