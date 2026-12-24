@@ -11,18 +11,21 @@ import { Button } from "@/components/ui";
 
 const T = PATIENT_DIRECTORY_TEXT;
 
-export type PatientStageFilter = "all" | PatientStage;
-const STAGE_OPTIONS: PatientStageFilter[] = ["all", "in_progress", "dropped"];
+/** Además de las etapas: "unnamed", los contactos sin nombre, y "archived", los archivados. */
+export type PatientStageFilter = "all" | PatientStage | "unnamed" | "archived";
+const STAGE_OPTIONS: PatientStageFilter[] = ["all", "in_progress", "dropped", "unnamed", "archived"];
 
 /** «Filtros» de Pacientes: popover (≥ 640 px) o sheet inferior (< 640 px), igual que en Turnos. Cada
  *  cambio se aplica al instante. */
 export function PatientFilters({
   stage,
   wide,
+  hasUnnamed,
   onChange,
 }: {
   stage: PatientStageFilter;
   wide: boolean;
+  hasUnnamed: boolean;
   onChange: (stage: PatientStageFilter) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -59,7 +62,7 @@ export function PatientFilters({
           onValueChange={(v) => onChange(v as PatientStageFilter)}
           className="gap-y-3"
         >
-          {STAGE_OPTIONS.map((option) => (
+          {STAGE_OPTIONS.filter((option) => option !== "unnamed" || hasUnnamed).map((option) => (
             <div key={option} className="flex items-center gap-2.5">
               <RadioGroupItem id={`${id}-${option}`} value={option} />
               <Label htmlFor={`${id}-${option}`} className="font-normal">

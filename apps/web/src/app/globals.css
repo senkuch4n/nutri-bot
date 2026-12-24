@@ -7,6 +7,13 @@
 @layer base {
   :root {
     color-scheme: light;
+    /* Color de acento del panel. Todo lo de abajo sale de este tono: para personalizarlo alcanza con cambiar
+       --brand-hue en <html> (ícono activo, contadores y avatar lo siguen). */
+    --brand-hue: 158;
+    --brand: oklch(0.48 0.11 var(--brand-hue));
+    --brand-soft: oklch(0.48 0.11 var(--brand-hue) / 0.12);
+    /* Grano del avatar y de la superficie de marca. */
+    --brand-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 }
 
@@ -265,7 +272,7 @@
 
 /* ─── Calendario: cada día es una tarjeta y cada turno una pastilla (referencia visual 2026-10-31).
    Los colores son los de la referencia, no tokens: tarjeta casi blanca, y la pastilla se pinta por estado
-   (negro = confirmado, blanco = vino, rosa = no vino); el color del servicio lo lleva su punto. */
+   (verde de la marca = confirmado, blanco = vino, rosa = no vino); el color del servicio lo lleva su punto. */
 .fc .fc-dayGridMonth-view {
   --fc-border-color: transparent;
   --fc-today-bg-color: transparent;
@@ -317,6 +324,145 @@
 .fc .fc-dayGridMonth-view .fc-daygrid-event {
   margin: 0.375rem 0.5rem 0;
 }
+/* "+N más": pastilla suave, alineada con las de los turnos. */
+.fc .fc-dayGridMonth-view .fc-daygrid-day-bottom {
+  font-size: inherit;
+  margin-inline: 0.5rem;
+}
+.fc .fc-dayGridMonth-view .fc-daygrid-more-link {
+  @apply rounded-full px-2.5 py-1 text-caption font-medium text-muted-foreground transition-colors duration-hover;
+  margin-top: 0.375rem;
+  background: rgb(0 0 0 / 0.045);
+}
+.fc .fc-dayGridMonth-view .fc-daygrid-more-link:hover {
+  background: rgb(0 0 0 / 0.08);
+  @apply text-foreground;
+}
+/* Avatares de los pacientes del día (calendar-day-patients.tsx): asoman por la esquina, sobre el espacio entre
+   casillas. El ancho de la casilla decide cuántos entran, contando el "+N más"; en el celular, ninguno. */
+.day-patients {
+  position: absolute;
+  inset: auto -0.375rem -0.375rem 0;
+  z-index: 2;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.day-patients-stack {
+  display: flex;
+  justify-content: flex-end;
+}
+.day-patient {
+  position: relative;
+  transition: transform var(--duration-release) var(--ease-out) calc(var(--i) * 30ms);
+}
+.day-patient + .day-patient {
+  margin-left: -0.375rem;
+}
+@container (max-width: 9.5rem) {
+  [data-more] > .day-patient:nth-child(n + 3) {
+    display: none;
+  }
+}
+@container (max-width: 7.75rem) {
+  [data-more] > .day-patient:nth-child(n + 2) {
+    display: none;
+  }
+}
+@container (max-width: 5.75rem) {
+  .day-patient {
+    display: none;
+  }
+}
+/* Lugar para los avatares debajo de la última pastilla; con "+N más" ya comparten su renglón. */
+@media (min-width: 768px) {
+  .fc .fc-dayGridMonth-view .fc-daygrid-day-frame:has(.day-patient):not(:has(.fc-daygrid-more-link)) {
+    padding-bottom: 2.125rem;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .fc-daygrid-day:hover .day-patient {
+    transform: translateY(-3px);
+  }
+}
+/* Hoy: la nube de la marca detrás de los turnos (BrandSurface, en un portal). */
+.day-cloud {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.day-cloud > .brand-surface {
+  border-radius: inherit;
+}
+.fc .fc-day-other .day-cloud {
+  display: none;
+}
+.fc .fc-dayGridMonth-view .fc-day-today:not(.fc-day-other) :is(.fc-daygrid-more-link, .day-expand) {
+  @apply text-foreground;
+}
+/* La casilla responde al puntero y cede al apretarla (no si lo apretado es un turno). El MorphDialog escribe el
+   transform de su origen cuadro a cuadro, con will-change: ahí la transición lo atrasaría. */
+.fc .fc-dayGridMonth-view .fc-daygrid-day-frame {
+  isolation: isolate;
+}
+.fc .fc-dayGridMonth-view .fc-daygrid-day-frame:not([style*="will-change"]) {
+  transition:
+    background-color var(--duration-hover) var(--ease-out),
+    transform var(--duration-release) var(--ease-out);
+}
+@media (hover: hover) {
+  .fc .fc-dayGridMonth-view .fc-daygrid-day:not(.fc-day-other):hover .fc-daygrid-day-frame {
+    background: #f0eff2;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fc .fc-dayGridMonth-view .fc-daygrid-day:active:not(:has(.fc-event:active)) .fc-daygrid-day-frame {
+    transform: scale(0.98);
+  }
+}
+/* Semana y Día: hoy, en el tono de la marca. */
+.fc .fc-timegrid {
+  --fc-today-bg-color: oklch(0.48 0.11 var(--brand-hue) / 0.05);
+}
+.fc .fc-timeGridWeek-view .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion {
+  color: var(--brand);
+}
+/* El período que se va: una copia inerte encima del nuevo (lib/calendar-motion.ts). */
+.calendar-stage {
+  position: relative;
+}
+/* Carga lenta: recién pasados 500 ms la grilla se atenúa, y vuelve sola cuando llegan los turnos. Una carga normal
+   no muestra nada. */
+.calendar-stage > .fc:not(.calendar-ghost) {
+  transition: opacity 240ms var(--ease-out);
+}
+.calendar-stage[data-loading] > .fc:not(.calendar-ghost) {
+  opacity: 0.55;
+  transition: opacity 500ms var(--ease-out) 500ms;
+}
+/* En pantallas angostas no hay margen para el recorrido: que no aparezca scroll horizontal. */
+@media (max-width: 767px) {
+  .calendar-stage:has(> .calendar-ghost) {
+    overflow-x: clip;
+  }
+}
+.calendar-ghost {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+/* Entrada de las casillas, en diagonal. Sin escala: FullCalendar mide las pastillas mientras tanto. */
+.fc .fc-daygrid-day-frame.day-enter {
+  animation: day-enter 520ms var(--ease-out) calc(var(--i, 0) * 32ms) backwards;
+}
+@keyframes day-enter {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+}
 
 /* Toda la casilla abre el panel del día; el botón "agrandar" aparece al pasar el mouse o con el foco. */
 .fc .fc-dayGridMonth-view .fc-daygrid-day {
@@ -346,9 +492,10 @@
 
 /* Fuera de .fc también (mismas clases en cualquier lado): pastilla por estado. */
 .appt-event {
-  --fc-event-bg-color: #0a0a0a;
-  --fc-event-border-color: #0a0a0a;
-  --fc-event-text-color: #fff;
+  /* Confirmado: verde suave de la marca. El negro queda para las acciones y para el número de hoy. */
+  --fc-event-bg-color: oklch(0.915 0.05 var(--brand-hue));
+  --fc-event-border-color: var(--fc-event-bg-color);
+  --fc-event-text-color: oklch(0.31 0.065 var(--brand-hue));
   background-color: var(--fc-event-bg-color);
   border-color: var(--fc-event-border-color);
   color: var(--fc-event-text-color);
@@ -357,7 +504,7 @@
   --fc-event-bg-color: #fff;
   --fc-event-border-color: #fff;
   --fc-event-text-color: #0a0a0a;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.04);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
 }
 .appt-event--no_show {
   --fc-event-bg-color: #f9d3cf;
@@ -371,8 +518,29 @@
 .fc .fc-timegrid-event.appt-event {
   @apply rounded-xl;
 }
-.fc .fc-event.appt-event:hover {
-  opacity: 0.88;
+/* FullCalendar les pone un borde del color de la página: "Vino" (blanco) se perdía sobre la grilla. */
+.fc .fc-timegrid-event.appt-event--completed {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1), 0 0 0 1px rgb(0 0 0 / 0.07);
+}
+/* Se levanta apenas al apuntarla y cede al apretarla. */
+.fc .fc-event.appt-event:not([style*="will-change"]) {
+  transition:
+    transform var(--duration-release) var(--ease-out),
+    box-shadow var(--duration-hover) var(--ease-out);
+}
+@media (hover: hover) {
+  .fc .fc-event.appt-event:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px -2px rgb(0 0 0 / 0.14);
+  }
+}
+.fc .fc-event.appt-event:active {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fc .fc-event.appt-event:is(:hover, :active) {
+    transform: none;
+  }
 }
 /* FullCalendar oscurece el turno enfocado o elegido con un recuadro sin redondeo y una sombra (queda al
    cerrar su detalle, cuando el foco vuelve a la pastilla). El foco por teclado ya tiene su contorno.
@@ -407,11 +575,16 @@
 .appt-pill {
   @apply flex min-w-0 items-center gap-1.5 leading-tight;
 }
-/* Punto del turno: color del servicio, marca del estado. El anillo en el color del texto lo separa del
-   fondo de la pastilla aunque el servicio sea oscuro sobre negro o claro sobre blanco. */
+/* Marca del turno (appointment-status-dot.tsx). Conserva el tono del servicio, pero con luminosidad y saturación
+   acotadas: ninguno grita al lado del verde y todos se distinguen sobre las tres pastillas. */
 .appt-dot {
-  @apply inline-flex size-4 shrink-0 items-center justify-center rounded-full;
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--fc-event-text-color, currentColor) 45%, transparent);
+  @apply inline-flex size-3 shrink-0 items-center justify-center;
+  color: var(--service);
+}
+@supports (color: oklch(from red l c h)) {
+  .appt-dot {
+    color: oklch(from var(--service) clamp(0.42, l, 0.57) min(c, 0.13) h);
+  }
 }
 
 /* ─── Inputs sin zoom en Safari iOS (§9.2, T17): ≥ 16 px en táctil; 17 px en el portal ───
@@ -425,4 +598,92 @@
 }
 .theme-portal :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
   font-size: theme("fontSize.body-lg[0]");
+}
+
+/* Superficie de marca: una nube difusa de un solo tono (--brand-hue) que se funde en casi blanco, con grano.
+   La luminosidad no baja de 0.7, así el texto en tinta contrasta con cualquier tono. Una sola tarjeta por pantalla
+   (components/brand-surface.tsx, que mueve la nube hacia el puntero). */
+.brand-surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: oklch(0.972 0.01 var(--brand-hue));
+}
+/* Más grande que la tarjeta: al moverse no deja ver su borde. */
+.brand-cloud {
+  position: absolute;
+  inset: -30%;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    /* Paradas intermedias: la caída es suave y no se ve dónde termina cada mancha. */
+    radial-gradient(
+      39% 66% at 47.5% 11%,
+      oklch(0.7 0.1 var(--brand-hue)),
+      oklch(0.75 0.09 var(--brand-hue) / 0.72) 30%,
+      oklch(0.82 0.07 var(--brand-hue) / 0.3) 62%,
+      oklch(0.88 0.05 var(--brand-hue) / 0.08) 85%,
+      transparent
+    ),
+    radial-gradient(
+      47% 81% at 49% 31%,
+      oklch(0.85 0.06 var(--brand-hue) / 0.6),
+      oklch(0.9 0.04 var(--brand-hue) / 0.25) 55%,
+      transparent
+    );
+}
+.brand-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--brand-grain);
+  mix-blend-mode: overlay;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+/* Entrada del Inicio y de Pacientes. En CSS y no en Motion: corre con el HTML del servidor, sin esperar a que cargue nada.
+   `--i` escalona; con `backwards` no queda ningún transform al terminar. */
+.home-enter {
+  animation: home-enter 480ms var(--ease-out) calc(var(--i, 0) * 55ms) backwards;
+}
+.home-bar {
+  animation: home-bar 620ms var(--ease-out) calc(180ms + var(--i, 0) * 45ms) backwards;
+}
+/* Cambio de pestaña: el contenido entra desde el lado de la pestaña elegida. */
+.home-swap {
+  animation: home-swap 320ms var(--ease-out) backwards;
+}
+@keyframes home-enter {
+  from {
+    opacity: 0;
+    transform: translateY(1rem) scale(0.98);
+  }
+}
+@keyframes home-bar {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes home-swap {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from, 0));
+  }
+}
+/* Movimiento reducido: queda solo el fundido. */
+@keyframes home-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-enter,
+  .home-swap {
+    animation: home-fade var(--duration-fade) var(--ease-out) backwards;
+  }
+  .home-bar {
+    animation: none;
+  }
 }

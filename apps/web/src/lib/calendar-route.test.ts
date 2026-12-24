@@ -5,6 +5,7 @@ import {
   FC_VIEW,
   REVEAL_MAX_DELAY_MS,
   calendarHref,
+  calendarMove,
   calendarRevealDelayMs,
   createCalendarReveal,
   calendarRouteQuery,
@@ -125,5 +126,33 @@ describe("createCalendarReveal", () => {
     reveal.next();
     s.flush();
     expect(reveal.next()).toBeNull();
+  });
+
+  it("con otro paso (cambio de mes), la tanda entra más rápido", () => {
+    const s = manualScheduler();
+    const reveal = createCalendarReveal(s.schedule, 18);
+    expect([reveal.next(), reveal.next(), reveal.next()]).toEqual([0, 18, 36]);
+  });
+});
+
+describe("calendarMove", () => {
+  const mes = (startKey: string) => ({ view: "mes" as const, startKey });
+
+  it("mismo período: no hay movimiento", () => {
+    expect(calendarMove(mes("2026-12-01"), mes("2026-12-01"))).toBeNull();
+  });
+
+  it("la primera vez no hay de dónde venir", () => {
+    expect(calendarMove(null, mes("2026-12-01"))).toBeNull();
+  });
+
+  it("período posterior entra desde la derecha; anterior, desde la izquierda", () => {
+    expect(calendarMove(mes("2026-12-01"), mes("2027-01-01"))).toEqual({ kind: "slide", dir: 1 });
+    expect(calendarMove(mes("2026-12-01"), mes("2026-11-01"))).toEqual({ kind: "slide", dir: -1 });
+  });
+
+  it("cambiar de vista acerca (mes → semana → día) o aleja, aunque cambie la fecha", () => {
+    expect(calendarMove(mes("2026-12-01"), { view: "semana", startKey: "2026-12-21" })).toEqual({ kind: "zoom", dir: 1 });
+    expect(calendarMove({ view: "dia", startKey: "2026-12-24" }, mes("2026-12-01"))).toEqual({ kind: "zoom", dir: -1 });
   });
 });

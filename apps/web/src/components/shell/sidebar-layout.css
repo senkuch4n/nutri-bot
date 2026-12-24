@@ -1,7 +1,55 @@
 /* Shell del panel (HU-017a §10.1). Todo en rem salvo hairlines. El ancho del slot lo anima Motion
-   (app-sidebar.tsx, SIDEBAR_WIDTH); la sidebar mantiene el ancho expandido y el slot la recorta. */
+   (app-sidebar.tsx, SIDEBAR_WIDTH); la sidebar lo sigue y los textos, de ancho fijo, se funden. */
 .panel-sidebar-slot {
   display: none;
+}
+
+/* Lienzo de la app: gris neutro, sin color. Lo blanco que va encima (el workspace y el ítem activo)
+   comparte borde y sombra. */
+.panel-canvas {
+  --panel-surface-shadow: 0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.04);
+  background: #f6f5f8;
+}
+
+/* Avatar de la cuenta: tres manchas de color y grano (ver account-avatar.tsx). */
+.account-avatar {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at var(--avatar-x1) var(--avatar-y1), oklch(0.9 0.11 calc(var(--brand-hue) - var(--avatar-warm))), transparent 62%),
+    radial-gradient(circle at var(--avatar-x2) var(--avatar-y2), oklch(0.5 0.17 calc(var(--brand-hue) + var(--avatar-cool))), transparent 68%),
+    oklch(0.68 0.14 var(--brand-hue));
+}
+.account-avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--brand-grain);
+  mix-blend-mode: overlay;
+  opacity: 0.75;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.12);
+}
+/* Blancas, con una sombra del tono de la marca que las separa de la parte clara; el tamaño sale del ancho del avatar (cqi). */
+.account-avatar:has(.account-avatar-initials) {
+  container-type: inline-size;
+}
+.account-avatar-initials {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  font-size: 35cqi;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: white;
+  text-shadow:
+    0 0.03em 0.08em oklch(0.35 0.09 var(--brand-hue) / 0.45),
+    0 0 0.5em oklch(0.4 0.1 var(--brand-hue) / 0.6);
 }
 
 @media (min-width: 1024px) {
@@ -10,19 +58,17 @@
     --panel-sidebar-expanded: 14rem;
     height: 100dvh;
     min-height: 0;
-    padding: 0.5rem;
+    padding: 0.625rem;
+    gap: 0.625rem;
     overflow: hidden;
-    background: #f6f5f8; /* el gris tintado de los paneles (ficha, días especiales) */
   }
 
   .panel-sidebar-workspace {
     min-height: 0;
-    margin-top: 0.5rem;
     overflow-y: auto;
     border-radius: 1.75rem; /* el radio de los paneles de la app */
     background: hsl(var(--background));
-    /* Borde finito en vez de sombra marcada, como los paneles hairline. */
-    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.04);
+    box-shadow: var(--panel-surface-shadow);
   }
 
   .panel-sidebar-slot {
@@ -33,72 +79,85 @@
     flex-shrink: 0;
     overflow: hidden;
     z-index: 10;
+    container: panel-sidebar / size; /* el alto real, también debajo de la franja de soporte */
+    /* Sin fondo ni borde propios: la sidebar es parte del lienzo y la única tarjeta es el workspace. */
   }
 
   .panel-sidebar {
-    width: var(--panel-sidebar-expanded);
+    width: 100%;
     height: 100%;
   }
 
   .panel-sidebar-header {
-    padding: 0 0.25rem;
+    padding: 0 0.25rem 0 0.75rem; /* el glifo queda centrado con los íconos de los ítems */
   }
 
   .panel-sidebar-toggle {
     right: 0.25rem;
   }
 
-  .panel-sidebar-toggle-logo,
-  .panel-sidebar-toggle-icon {
-    transition:
-      opacity var(--duration-hover) var(--ease-out),
-      transform var(--duration-hover) var(--ease-out);
+  .panel-sidebar-mark {
+    transition: opacity var(--duration-hover) var(--ease-out);
   }
 
-  .panel-sidebar-toggle-logo {
-    opacity: 0;
-    transform: scale(0.96);
+  /* Al abrir, el ícono espera a que haya lugar a la derecha del logo. */
+  .panel-sidebar[data-collapsed="false"] .panel-sidebar-toggle-icon {
+    animation: panel-sidebar-fade-in 120ms var(--ease-out) 150ms backwards;
   }
 
+  /* El punto de pendientes entra cuando ya se fue el contador. */
+  .panel-sidebar-rail-dot {
+    animation: panel-sidebar-fade-in 120ms var(--ease-out) 90ms backwards;
+  }
+
+  /* En el rail el botón va encima del logo, alineado con los ítems (nav px-2), y sin verse. */
   .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle {
     right: auto;
-    left: 0.5rem; /* alineado con los ítems del rail (nav px-2) */
+    left: 0.5rem;
     background: transparent;
-  }
-
-  .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle-logo {
-    opacity: 1;
-    transform: scale(1);
   }
 
   .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle-icon {
     opacity: 0;
-    transform: scale(0.96);
+    transition: none;
   }
 
-  /* En el rail el logo se cambia por el ícono de abrir: con el mouse encima o con foco de teclado. */
-  .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle:focus-visible .panel-sidebar-toggle-logo {
+  /* El logo se cambia por el ícono de abrir: con el mouse encima o con foco de teclado. */
+  .panel-sidebar[data-collapsed="true"] .panel-sidebar-header:has(.panel-sidebar-toggle:focus-visible) .panel-sidebar-mark {
     opacity: 0;
-    transform: scale(0.96);
   }
   .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle:focus-visible .panel-sidebar-toggle-icon {
     opacity: 1;
-    transform: scale(1);
   }
   @media (hover: hover) and (pointer: fine) {
-    .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle:hover .panel-sidebar-toggle-logo {
+    .panel-sidebar[data-collapsed="true"] .panel-sidebar-header:has(.panel-sidebar-toggle:hover) .panel-sidebar-mark {
       opacity: 0;
-      transform: scale(0.96);
     }
     .panel-sidebar[data-collapsed="true"] .panel-sidebar-toggle:hover .panel-sidebar-toggle-icon {
       opacity: 1;
-      transform: scale(1);
+      transition: opacity var(--duration-hover) var(--ease-out);
     }
   }
 
-  .panel-sidebar nav a,
-  .panel-sidebar > div:last-child > a,
-  .panel-sidebar button[type="submit"] {
+  /* Sin barra de scroll: donde ocupa lugar (Windows, macOS en "Mostrar siempre") recortaba los ítems del rail.
+     Que la lista sigue lo dice el borde, que se funde (use-overflow-edges.ts). */
+  .panel-sidebar nav {
+    --fade-above: 0rem;
+    --fade-below: 0rem;
+    scrollbar-width: none;
+    scroll-padding-block: 1.75rem;
+  }
+  .panel-sidebar nav[data-more-above] {
+    --fade-above: 1.75rem;
+  }
+  .panel-sidebar nav[data-more-below] {
+    --fade-below: 1.75rem;
+  }
+  .panel-sidebar nav:is([data-more-above], [data-more-below]) {
+    mask-image: linear-gradient(to bottom, transparent, black var(--fade-above), black calc(100% - var(--fade-below)), transparent);
+  }
+
+  .panel-sidebar nav a {
     position: relative;
     /* Ícono de 18 px centrado en el ítem de 40 px del rail: (40 − 18) / 2. */
     padding-left: 0.6875rem;
@@ -131,43 +190,70 @@
       visibility 0s linear 90ms;
   }
 
-  .panel-sidebar[data-collapsed="true"] nav a,
-  .panel-sidebar[data-collapsed="true"] > div:last-child > a,
-  .panel-sidebar[data-collapsed="true"] button[type="submit"] {
-    width: 2.5rem;
+  /* El texto de la cuenta tiene ancho fijo: no se achica mientras se anima la sidebar. */
+  .panel-sidebar .panel-sidebar-account-text {
+    flex: none;
+    width: calc(var(--panel-sidebar-expanded) - 7rem);
   }
 
-  .panel-sidebar .panel-sidebar-account {
-    position: relative;
-    min-height: 2.25rem;
-    padding-top: 2.25rem;
-  }
-
-  .panel-sidebar .panel-sidebar-signout {
+  /* Ajustes: a la derecha de la cuenta; en el rail, arriba del avatar. Cambia de lugar con un fundido. */
+  .panel-sidebar-settings {
     position: absolute;
-    top: 0;
+    right: 0;
+    animation: panel-sidebar-fade-in 120ms var(--ease-out) 150ms backwards;
+  }
+  .panel-sidebar[data-collapsed="true"] .panel-sidebar-footer {
+    padding-top: 3.25rem;
+  }
+  .panel-sidebar[data-collapsed="true"] .panel-sidebar-settings {
+    right: auto;
     left: 0;
-    width: 100%;
+    bottom: 3rem;
+    animation-name: panel-sidebar-fade-in-rail;
+  }
+}
+
+/* Ventanas bajas: filas más bajas para que entren las 13 secciones sin scroll. Con el alto normal hacen falta
+   45.5rem (la sidebar colapsada, que suma Ajustes arriba del avatar). Es el mismo corte abierta o colapsada, así
+   los ítems no se mueven al cambiar. Solo con mouse: en táctil se conserva el tamaño del toque. */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  @container panel-sidebar (max-height: 45.45rem) {
+    .panel-sidebar .panel-sidebar-header {
+      height: 3rem;
+    }
+    .panel-sidebar nav a {
+      height: 2rem;
+    }
+    .panel-sidebar nav p {
+      padding-top: 0.5rem;
+      padding-bottom: 0.125rem;
+    }
   }
 
-  .panel-sidebar .panel-sidebar-email {
-    width: 100%;
+  /* 1366×768 con el navegador abierto (unos 650 px útiles). */
+  @container panel-sidebar (max-height: 40.85rem) {
+    .panel-sidebar nav a {
+      height: 1.75rem;
+    }
+  }
+}
+
+@keyframes panel-sidebar-fade-in-rail {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes panel-sidebar-fade-in {
+  from {
+    opacity: 0;
   }
 }
 
 /* Más contraste: el workspace suma un borde visible (§7.7). */
 @media (min-width: 1024px) and (prefers-contrast: more) {
-  .panel-sidebar-workspace {
-    box-shadow: 0 0 0 1px hsl(var(--input));
-  }
-}
-
-/* Movimiento reducido (política §7.7): el ancho ya es instantáneo (Motion); el ícono del toggle
-   cambia por fundido, sin escala. */
-@media (prefers-reduced-motion: reduce) {
-  .panel-sidebar-toggle-logo,
-  .panel-sidebar-toggle-icon {
-    transform: none !important;
+  .panel-canvas {
+    --panel-surface-shadow: 0 0 0 1px hsl(var(--input));
   }
 }
 

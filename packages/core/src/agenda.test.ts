@@ -20,7 +20,6 @@ import {
   minutesOfDay,
   nextAppointmentText,
   patientDisplayName,
-  readableTextOn,
   toggleCalendarFilter,
   todaySummaryText,
   weekSummaryText,
@@ -196,23 +195,6 @@ describe("AGENDA_TEXT", () => {
     expect(AGENDA_TEXT.create.noResults("ana")).toBe("No encontramos a «ana»");
     expect(AGENDA_TEXT.create.existing("María José Gómez")).toBe("Ese número es de María José Gómez");
     expect(AGENDA_TEXT.create.chooseExisting("María")).toBe("Elegir a María");
-  });
-});
-
-describe("readableTextOn", () => {
-  it("texto blanco sobre colores oscuros o saturados", () => {
-    expect(readableTextOn("#2563eb")).toBe("#ffffff");
-    expect(readableTextOn("#0a0a0a")).toBe("#ffffff");
-    expect(readableTextOn("#7c3aed")).toBe("#ffffff");
-  });
-  it("texto casi negro sobre colores claros", () => {
-    expect(readableTextOn("#facc15")).toBe("#0a0a0a");
-    expect(readableTextOn("#ffffff")).toBe("#0a0a0a");
-    expect(readableTextOn("#a7f3d0")).toBe("#0a0a0a");
-  });
-  it("acepta #rgb y mayúsculas; un color inválido cae en blanco", () => {
-    expect(readableTextOn("#FFF")).toBe("#0a0a0a");
-    expect(readableTextOn("azul")).toBe("#ffffff");
   });
 });
 
