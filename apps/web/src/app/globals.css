@@ -338,6 +338,52 @@
   background: rgb(0 0 0 / 0.08);
   @apply text-foreground;
 }
+/* Avatares de los pacientes del día (calendar-day-patients.tsx): asoman por la esquina, sobre el espacio entre
+   casillas. El ancho de la casilla decide cuántos entran, contando el "+N más"; en el celular, ninguno. */
+.day-patients {
+  position: absolute;
+  inset: auto -0.375rem -0.375rem 0;
+  z-index: 2;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.day-patients-stack {
+  display: flex;
+  justify-content: flex-end;
+}
+.day-patient {
+  position: relative;
+  transition: transform var(--duration-release) var(--ease-out) calc(var(--i) * 30ms);
+}
+.day-patient + .day-patient {
+  margin-left: -0.375rem;
+}
+@container (max-width: 9.5rem) {
+  [data-more] > .day-patient:nth-child(n + 3) {
+    display: none;
+  }
+}
+@container (max-width: 7.75rem) {
+  [data-more] > .day-patient:nth-child(n + 2) {
+    display: none;
+  }
+}
+@container (max-width: 5.75rem) {
+  .day-patient {
+    display: none;
+  }
+}
+/* Lugar para los avatares debajo de la última pastilla; con "+N más" ya comparten su renglón. */
+@media (min-width: 768px) {
+  .fc .fc-dayGridMonth-view .fc-daygrid-day-frame:has(.day-patient):not(:has(.fc-daygrid-more-link)) {
+    padding-bottom: 2.125rem;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .fc-daygrid-day:hover .day-patient {
+    transform: translateY(-3px);
+  }
+}
 /* Hoy: la nube de la marca detrás de los turnos (BrandSurface, en un portal). */
 .day-cloud {
   position: absolute;
@@ -458,7 +504,7 @@
   --fc-event-bg-color: #fff;
   --fc-event-border-color: #fff;
   --fc-event-text-color: #0a0a0a;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.04);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
 }
 .appt-event--no_show {
   --fc-event-bg-color: #f9d3cf;
@@ -529,11 +575,16 @@
 .appt-pill {
   @apply flex min-w-0 items-center gap-1.5 leading-tight;
 }
-/* Punto del turno: color del servicio, marca del estado. El anillo en el color del texto lo separa del
-   fondo de la pastilla aunque el servicio sea oscuro sobre negro o claro sobre blanco. */
+/* Marca del turno (appointment-status-dot.tsx). Conserva el tono del servicio, pero con luminosidad y saturación
+   acotadas: ninguno grita al lado del verde y todos se distinguen sobre las tres pastillas. */
 .appt-dot {
-  @apply inline-flex size-4 shrink-0 items-center justify-center rounded-full;
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--fc-event-text-color, currentColor) 45%, transparent);
+  @apply inline-flex size-3 shrink-0 items-center justify-center;
+  color: var(--service);
+}
+@supports (color: oklch(from red l c h)) {
+  .appt-dot {
+    color: oklch(from var(--service) clamp(0.42, l, 0.57) min(c, 0.13) h);
+  }
 }
 
 /* ─── Inputs sin zoom en Safari iOS (§9.2, T17): ≥ 16 px en táctil; 17 px en el portal ───

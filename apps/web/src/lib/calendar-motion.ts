@@ -28,7 +28,7 @@ export function snapshotCalendar(stage: HTMLElement | null): HTMLElement | null 
   ghost.inert = true;
   ghost.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
   // Las entradas en CSS volverían a empezar en la copia.
-  ghost.querySelectorAll(".appt-reveal, .day-enter").forEach((el) => el.classList.remove("appt-reveal", "day-enter"));
+  ghost.querySelectorAll(".appt-reveal, .day-enter, .home-enter").forEach((el) => el.classList.remove("appt-reveal", "day-enter", "home-enter"));
   return ghost;
 }
 

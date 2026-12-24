@@ -165,7 +165,7 @@ export function CalendarDayPanel({
   );
 }
 
-function statusClass(status: string) {
+export function statusClass(status: string) {
   return `appt-event appt-event--${status.toLowerCase()}`;
 }
 
@@ -284,13 +284,13 @@ function DayTimeline({
             onClick={(e) => onOpen(it.id, e.currentTarget)}
             className={cn(
               statusClass(it.status),
-              "absolute left-14 right-0 flex min-h-8 items-start gap-2 overflow-hidden rounded-xl px-3 py-1.5 text-left text-footnote font-medium transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              "absolute left-14 right-0 flex min-h-8 items-start gap-2 overflow-hidden rounded-xl px-3 py-1.5 text-left text-footnote font-medium [&_.appt-dot]:mt-0.5 transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
             )}
             style={{ top: `${pos.top}%`, height: `${pos.height}%` }}
           >
             <AppointmentStatusDot status={it.status} color={it.serviceColor} />
             <span className="min-w-0 flex-1 truncate">{it.patientLabel}</span>
-            <span className="shrink-0 tabular-nums">{formatTime(new Date(it.start), tz)}</span>
+            <span className="shrink-0 font-normal tabular-nums opacity-75">{formatTime(new Date(it.start), tz)}</span>
           </button>
         );
       })}

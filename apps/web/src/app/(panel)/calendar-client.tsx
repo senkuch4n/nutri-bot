@@ -49,6 +49,7 @@ import { appointmentCancelKey, useScheduleAppointmentCancel } from "./appointmen
 import { CalendarGridSkeleton, CalendarToolbar, CalendarToolbarSkeleton } from "./calendar-toolbar";
 import { CalendarFilters } from "./calendar-filters";
 import { AppointmentStatusDot } from "./appointment-status-dot";
+import { CalendarDayPatients, DAY_MAX_EVENTS } from "./calendar-day-patients";
 import { CalendarDayPanel, type DayAppointment } from "./calendar-day-panel";
 
 // Referencias estables: si se crean inline en el render, FullCalendar cree que
@@ -103,7 +104,7 @@ function eventClassNames(arg: EventContentArg): string[] {
   return ["appt-event", `appt-event--${String(arg.event.extendedProps.status).toLowerCase()}`];
 }
 
-/** Pastilla del turno, un renglón: punto (servicio + estado) · paciente · hora. El servicio completo
+/** Pastilla del turno, un renglón: marca (servicio + estado) · paciente · hora. El servicio completo
  *  queda en el nombre accesible. */
 function renderEventContent(arg: EventContentArg) {
   const p = arg.event.extendedProps;
@@ -111,7 +112,7 @@ function renderEventContent(arg: EventContentArg) {
     <div className="appt-pill" title={`${p.patientLabel} · ${p.serviceName}`}>
       <AppointmentStatusDot status={String(p.status)} color={String(p.serviceColor)} />
       <span className="min-w-0 flex-1 truncate">{p.patientLabel}</span>
-      <span className="shrink-0 tabular-nums">{arg.timeText}</span>
+      <span className="shrink-0 font-normal tabular-nums opacity-75">{arg.timeText}</span>
     </div>
   );
 }
@@ -142,7 +143,13 @@ function selectedFromEvent(event: EventApi): SelectedAppointment {
 function dayAppointments(events: readonly EventApi[], dayKey: string): DayAppointment[] {
   return events
     .filter((ev) => ev.display !== "none" && ev.startStr.slice(0, 10) === dayKey)
-    .sort((a, b) => (a.start?.getTime() ?? 0) - (b.start?.getTime() ?? 0))
+    // El orden de FullCalendar (inicio, más largo primero, título): decide cuáles se ven y cuáles quedan en «+N más».
+    .sort(
+      (a, b) =>
+        (a.start?.getTime() ?? 0) - (b.start?.getTime() ?? 0) ||
+        (b.end?.getTime() ?? 0) - (a.end?.getTime() ?? 0) ||
+        a.title.localeCompare(b.title),
+    )
     .map((ev) => {
       const p = ev.extendedProps;
       return {
@@ -226,6 +233,8 @@ export function CalendarClient({
   const periodRef = useRef<CalendarPeriod | null>(null);
   // Fondo de la casilla de hoy (Mes), donde va la nube de la marca.
   const [todayHost, setTodayHost] = useState<HTMLElement | null>(null);
+  // Esquina de cada casilla (Mes), donde asoman los avatares de sus pacientes.
+  const [patientHosts, setPatientHosts] = useState<ReadonlyMap<string, HTMLElement>>(new Map());
   const [creating, setCreating] = useState(false);
   // Casilla del día (Mes) desde la que crece "Nuevo turno". No se limpia al cerrar: el diálogo la
   // necesita para volver a ella en la animación de salida.
@@ -374,6 +383,13 @@ export function CalendarClient({
   const cellsEnterRef = useRef<"waiting" | "running" | null>("waiting");
   const onDayCellWillUnmount = useCallback((arg: DayCellMountArg) => {
     setTodayHost((host) => (host && arg.el.contains(host) ? null : host));
+    setPatientHosts((hosts) => {
+      const gone = [...hosts].filter(([, host]) => arg.el.contains(host));
+      if (gone.length === 0) return hosts;
+      const next = new Map(hosts);
+      for (const [key] of gone) next.delete(key);
+      return next;
+    });
   }, []);
 
   // Botón "agrandar" en cada casilla del Mes. El clic con el mouse ya lo atiende dateClick (toda la
@@ -409,6 +425,10 @@ export function CalendarClient({
         frame.appendChild(host);
         setTodayHost(host);
       }
+      const patients = document.createElement("div");
+      patients.className = "day-patients";
+      frame.appendChild(patients);
+      setPatientHosts((hosts) => new Map(hosts).set(key, patients));
       const button = document.createElement("button");
       button.type = "button";
       button.className = "day-expand";
@@ -539,7 +559,7 @@ export function CalendarClient({
                 expandRows
                 height="auto"
                 timeZone={tz}
-                dayMaxEvents={3}
+                dayMaxEvents={DAY_MAX_EVENTS}
                 eventDisplay="block"
                 displayEventEnd={false}
                 eventTimeFormat={EVENT_TIME_FORMAT}
@@ -560,6 +580,9 @@ export function CalendarClient({
             {todayHost
               ? createPortal(<BrandSurface as="span" track={todayHost.parentElement} className="block size-full" />, todayHost)
               : null}
+            {[...patientHosts].map(([key, host]) =>
+              createPortal(<CalendarDayPatients items={dayAppointments(calEvents, key)} />, host, key),
+            )}
           </>
         ) : (
           <>
