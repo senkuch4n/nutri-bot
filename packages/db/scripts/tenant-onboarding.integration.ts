@@ -1,4 +1,4 @@
-// HU-026 signup integration tests against disposable PostgreSQL only.
+// HU-026 signup and HU-036 trial integration tests against disposable PostgreSQL only.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { prisma } from "../index";
@@ -6,6 +6,7 @@ import { loadAccessFacts, registerGoogleIdentity } from "../domain/tenantAccess"
 import { createOrResumeTenantOnboarding } from "../domain/tenantOnboarding";
 import { provisionOnboardedClinic } from "../domain/tenantOnboardingProvisioning";
 import { resolvePrimaryAgenda } from "../domain/tenantScope";
+import { hasOwnPanelAccess, hasUsedTrial } from "../domain/tenantTrial";
 
 if (
   process.env.TENANT_ONBOARDING_DISPOSABLE !== "1" ||
@@ -266,4 +267,134 @@ test("Provisioning: refuses writes if the owner's current clinic changed since t
   const clinicIds = [owner.clinic.tenantId, previous.clinic.tenantId];
   assert.equal(await prisma.professional.count({ where: { tenantId: { in: clinicIds } } }), 0);
   assert.equal(await prisma.agenda.count({ where: { tenantId: { in: clinicIds } } }), 0);
+});
+
+const TRIAL_MS = 30 * 24 * 3_600_000;
+const trialFrom = (startedAt: Date) => ({ startedAt, endsAt: new Date(startedAt.getTime() + TRIAL_MS) });
+const trialOf = (tenantId: string) => prisma.tenantTrial.findUnique({ where: { tenantId } });
+const complete = (userId: string, tenantId: string, at: Date) =>
+  provisionOnboardedClinic({ userId, expectedTenantId: tenantId, professionalName: "Profesional" }, at);
+/** Canceled Mercado Pago subscription that asked for the free days of its plan. */
+const trialSubscription = (userId: string, tenantId: string, externalReference: string) => ({
+  tenantId, startedByUserId: userId, externalReference, planId: "plan_mensual_sandbox", mode: "SANDBOX", status: "CANCELED",
+  amount: 60000, currency: "ARS", frequency: 1, frequencyUnit: "MONTHS", trialGranted: true, trialLength: 7, trialUnit: "DAYS",
+} as const);
+
+test("Trial: it starts when the registration is completed, three days later, and lasts exactly 30 x 24 hours", async () => {
+  const { userId, clinic: { tenantId } } = await createProvisioningFixture("hu036-trial-start", "Consultorio Prueba");
+  assert.equal(await trialOf(tenantId), null);
+  assert.equal(await hasOwnPanelAccess(tenantId), false);
+
+  await complete(userId, tenantId, new Date("2026-11-28T22:00:00.123Z"));
+  assert.deepEqual(await trialOf(tenantId), {
+    tenantId, usedByUserId: userId, startedAt: new Date("2026-11-28T22:00:00.123Z"), endsAt: new Date("2026-12-28T22:00:00.123Z"),
+  });
+  assert.equal((await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } })).billingExemptAt, null);
+  assert.equal(await hasOwnPanelAccess(tenantId), true);
+});
+
+test("Trial: concurrent and later retries start one trial and never move its dates", async () => {
+  const { userId, clinic: { tenantId } } = await createProvisioningFixture("hu036-trial-retry", "Consultorio Reintento Prueba");
+  const attempts = Array.from({ length: 5 }, (_, index) => new Date(now.getTime() + index * 1_000));
+  await Promise.all(attempts.map((at) => complete(userId, tenantId, at)));
+  const trial = await trialOf(tenantId);
+  assert.ok(trial && attempts.some((at) => at.getTime() === trial.startedAt.getTime()));
+  assert.deepEqual(trial, { tenantId, usedByUserId: userId, ...trialFrom(trial.startedAt) });
+
+  await complete(userId, tenantId, trial.endsAt);
+  assert.deepEqual(await prisma.tenantTrial.findMany({ where: { OR: [{ tenantId }, { usedByUserId: userId }] } }), [trial]);
+});
+
+test("Trial: a failure while starting it undoes the whole registration, and the retry starts it from zero", async () => {
+  const { userId, clinic: { tenantId } } = await createProvisioningFixture("hu036-trial-rollback", "Consultorio Rollback Prueba HU-036");
+  // AFTER INSERT: by then the profile, the agenda and the trial are already written.
+  await prisma.$executeRaw`
+    CREATE FUNCTION hu036_fail_trial() RETURNS trigger AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM "Tenant" WHERE id = NEW."tenantId" AND name = 'Consultorio Rollback Prueba HU-036') THEN
+        RAISE EXCEPTION 'simulated trial creation failure';
+      END IF;
+      RETURN NULL;
+    END;
+    $$ LANGUAGE plpgsql`;
+  await prisma.$executeRaw`
+    CREATE TRIGGER hu036_fail_trial_trg AFTER INSERT ON "TenantTrial"
+      FOR EACH ROW EXECUTE FUNCTION hu036_fail_trial()`;
+  try {
+    await assert.rejects(() => complete(userId, tenantId, now), /simulated trial creation failure/);
+  } finally {
+    await prisma.$executeRaw`DROP TRIGGER hu036_fail_trial_trg ON "TenantTrial"`;
+    await prisma.$executeRaw`DROP FUNCTION hu036_fail_trial()`;
+  }
+  assert.equal(await trialOf(tenantId), null);
+  assert.equal(await prisma.professional.count({ where: { tenantId } }), 0);
+  assert.equal(await prisma.agenda.count({ where: { tenantId } }), 0);
+
+  await complete(userId, tenantId, later);
+  assert.deepEqual(await trialOf(tenantId), { tenantId, usedByUserId: userId, ...trialFrom(later) });
+});
+
+test("Trial: a Google account that used one, of Numa or of Mercado Pago, gets it already ended in another clinic", async () => {
+  for (const [history, used] of [["numa", true], ["mercado-pago", true], ["abandoned-checkout", false]] as const) {
+    const { userId, clinic: first } = await createProvisioningFixture(`hu036-${history}`, "Primer consultorio");
+    if (history === "numa") await complete(userId, first.tenantId, now);
+    else await prisma.tenantSubscription.create({
+      data: { ...trialSubscription(userId, first.tenantId, history), authorizedAt: history === "mercado-pago" ? now : null },
+    });
+    const firstTrial = await trialOf(first.tenantId);
+    assert.equal(await hasUsedTrial(prisma, { userId }), used);
+
+    // Only an account without a clinic can sign up again.
+    await prisma.tenantMembership.delete({ where: { tenantId_userId: { tenantId: first.tenantId, userId } } });
+    const { tenantId } = await createOrResumeTenantOnboarding({ userId, name: "Otro consultorio", timeZone: "America/Montevideo" });
+    assert.notEqual(tenantId, first.tenantId);
+    await complete(userId, tenantId, later);
+    assert.deepEqual(await trialOf(tenantId), used
+      ? { tenantId, usedByUserId: null, startedAt: later, endsAt: later }
+      : { tenantId, usedByUserId: userId, ...trialFrom(later) });
+    assert.deepEqual(await trialOf(first.tenantId), firstTrial);
+  }
+});
+
+test("Trial: the database itself refuses a second trial, a backwards window and an invalid extension or deferral", async () => {
+  const { userId, clinic: { tenantId } } = await createProvisioningFixture("hu036-trial-checks", "Consultorio con prueba");
+  const other = await createProvisioningFixture("hu036-trial-none", "Consultorio sin prueba");
+  await complete(userId, tenantId, now);
+  const trial = { tenantId: other.clinic.tenantId, ...trialFrom(now) };
+  await assert.rejects(prisma.tenantTrial.create({ data: { ...trial, tenantId } }), /`tenantId`/);
+  await assert.rejects(prisma.tenantTrial.create({ data: { ...trial, usedByUserId: userId } }), /`usedByUserId`/);
+  await assert.rejects(prisma.tenantTrial.create({ data: { ...trial, startedAt: later, endsAt: now } }), /TenantTrial_window/);
+
+  const extension = { tenantId, actorUserId: other.userId, previousEndsAt: now, newEndsAt: later, reason: "Pedido de la titular" };
+  await assert.rejects(prisma.tenantTrialExtension.create({ data: { ...extension, newEndsAt: now } }), /TenantTrialExtension_forward/);
+  await assert.rejects(prisma.tenantTrialExtension.create({ data: { ...extension, reason: "  no  " } }), /TenantTrialExtension_reason/);
+
+  const deferred = { ...trialSubscription(userId, tenantId, "hu036-deferred"), firstChargeNotBefore: later };
+  for (const invalid of [{ trialGranted: false }, { trialUnit: "MONTHS" }, { trialGranted: false, trialLength: null, trialUnit: null }] as const) {
+    await assert.rejects(prisma.tenantSubscription.create({ data: { ...deferred, ...invalid } }), /TenantSubscription_deferred_charge_days/);
+  }
+  await prisma.tenantSubscription.create({ data: deferred });
+});
+
+test("Backfill: clinics registered before the trial are exempt; an unfinished one starts its trial when it completes", async () => {
+  const before = ["before-registered", "before-unfinished", "legacy-tenant"];
+  const exempt = () => prisma.tenant.findMany({ where: { billingExemptAt: { not: null } }, orderBy: { id: "asc" }, select: { id: true } });
+  assert.deepEqual(await exempt(), [{ id: "before-registered" }, { id: "legacy-tenant" }]);
+  assert.equal(await prisma.tenantTrial.count({ where: { tenantId: { in: before } } }), 0);
+  assert.deepEqual(await Promise.all(before.map(hasOwnPanelAccess)), [true, false, true]);
+
+  // Sending the form again does not turn an exempt clinic into one on trial.
+  await complete("owner-registered", "before-registered", later);
+  await complete("owner-unfinished", "before-unfinished", later);
+  assert.deepEqual(await prisma.tenantTrial.findMany({ where: { tenantId: { in: before } } }), [
+    { tenantId: "before-unfinished", usedByUserId: "owner-unfinished", ...trialFrom(later) },
+  ]);
+  assert.deepEqual(await exempt(), [{ id: "before-registered" }, { id: "legacy-tenant" }]);
+
+  // Deploy check (SDD §9, query 1): no registered clinic of this database is left without an exemption or a trial.
+  assert.deepEqual(await prisma.$queryRaw`
+    SELECT t.id FROM "Tenant" t
+     WHERE t."billingExemptAt" IS NULL
+       AND EXISTS (SELECT 1 FROM "Agenda" a WHERE a."tenantId" = t.id AND a."isPrimary")
+       AND NOT EXISTS (SELECT 1 FROM "TenantTrial" x WHERE x."tenantId" = t.id)`, []);
 });

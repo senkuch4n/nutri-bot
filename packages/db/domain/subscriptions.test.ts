@@ -1415,6 +1415,35 @@ describe("cobros (HU-029c)", () => {
     expect(await getTenantAccess("tenant-a", grace.endsAt)).toEqual(SUSPENDED);
   });
 
+  it.each([
+    ["reports its debit date", false],
+    ["comes without the date of an already scheduled charge", true],
+  ])("a rejection verified 30 hours late keeps its 48 hours when a retry moves the debit date (it %s)", async (_name, scheduled) => {
+    const { row, trialEnd } = await trialEndedA(HOUR);
+    const debit = { debit_date: trialEnd.toISOString() };
+    if (scheduled) {
+      invoice(row, "1001", { ...debit, status: "scheduled" }, null);
+      expect(await sync("1001")).toBe("applied");
+    }
+    advance(DAY + 5 * HOUR);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    invoice(row, "1001", scheduled ? { debit_date: undefined } : debit, DECLINED);
+    expect(await sync("1001")).toBe("applied");
+    const grace = { mode: "full", reason: "grace", endsAt: new Date(+clock + 2 * DAY) };
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(grace);
+
+    for (const retry_attempt of [1, 2]) {
+      advance(12 * HOUR);
+      invoice(row, "1001", { status: "recycling", retry_attempt }, null);
+      expect(await sync("1001")).toBe("applied");
+      // The screen still shows and sorts by the date Mercado Pago reports.
+      expect(chargesOf(row.id)).toMatchObject([{ status: "RECYCLING", debitDate: clock }]);
+      expect(await getTenantAccess("tenant-a", clock)).toEqual(grace);
+    }
+    expect(await getTenantAccess("tenant-a", new Date(+grace.endsAt - 1))).toEqual(grace);
+    expect(await getTenantAccess("tenant-a", grace.endsAt)).toEqual(SUSPENDED);
+  });
+
   it("a declined card does not give grace back to a clinic that subscribes while suspended", async () => {
     const { row } = await trialEndedA(5 * DAY);
     expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);

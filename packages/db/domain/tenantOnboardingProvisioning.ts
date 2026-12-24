@@ -1,4 +1,5 @@
 import { Prisma, prisma } from "../index";
+import { startTenantTrial } from "./tenantTrial";
 
 export type OnboardingProvisioningInput = Readonly<{ userId: string; professionalName: string; expectedTenantId: string }>;
 export type OnboardingProvisioningResult = Readonly<{ tenantId: string; professionalId: number; agendaId: string }>;
@@ -8,6 +9,7 @@ type Membership = { tenantId: string; role: string; name: string | null; timeZon
 // The future server action supplies the identity from the verified session, not the form.
 export async function provisionOnboardedClinic(
   input: OnboardingProvisioningInput,
+  now: Date = new Date(),
 ): Promise<OnboardingProvisioningResult> {
   const professionalName = input.professionalName.trim();
   if (!professionalName) throw new Error("Professional name is required");
@@ -56,6 +58,8 @@ export async function provisionOnboardedClinic(
       data: { tenantId, professionalId: professional.id, isPrimary: true },
       select: { id: true },
     });
+    // HU-036: the registration is complete, so its trial starts in this same transaction.
+    await startTenantTrial(tx, { tenantId, userId: input.userId, now });
     return { tenantId, professionalId: professional.id, agendaId: agenda.id };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }

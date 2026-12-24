@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# HU-026: migrate and test signup only in a fresh, disposable Postgres container.
+# HU-026 + HU-036: migrate and test signup and its trial only in a fresh, disposable Postgres container.
+# The numa_trials migration runs over clinics that already existed, so its backfill is tested too.
 set -euo pipefail
 umask 077
 
@@ -19,8 +20,15 @@ cleanup() {
   rm -rf -- "$scratch"
 }
 trap cleanup EXIT
-mkdir -p "$scratch/home" "$scratch/tmp"
+mkdir -p "$scratch/home" "$scratch/tmp" "$scratch/pre/migrations"
 cp -R "$root/packages/db/prisma" "$scratch/prisma"
+compgen -G "$scratch/prisma/migrations/*_numa_trials" >/dev/null || { echo 'Migration *_numa_trials not found.' >&2; exit 2; }
+cp "$scratch/prisma/schema.prisma" "$scratch/pre/"
+cp "$scratch/prisma/migrations/migration_lock.toml" "$scratch/pre/migrations/"
+for path in "$scratch"/prisma/migrations/*/; do
+  [[ $path == *_numa_trials/ ]] && break
+  cp -R "${path%/}" "$scratch/pre/migrations/"
+done
 cd "$scratch"
 pass=$(openssl rand -hex 18)
 container=$(docker run --pull never --rm -d --name "$name" --label hu026.disposable=true \
@@ -38,5 +46,21 @@ unset DIRECT_URL SHADOW_DATABASE_URL NODE_OPTIONS VITEST
 export DATABASE_URL="postgresql://postgres:$pass@$binding/tenant_onboarding"
 export HOME="$scratch/home" TMPDIR="$scratch/tmp" NO_UPDATE_NOTIFIER=1
 export PRISMA_HIDE_UPDATE_MESSAGE=1 TENANT_ONBOARDING_DISPOSABLE=1
+"$prisma_cli" migrate deploy --schema "$scratch/pre/schema.prisma"
+# Clinics from before the trial, next to the legacy-tenant created by its own migration: one registered and one
+# whose owner has not finished the form. Plain SQL: the Prisma client already expects the new columns.
+docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d tenant_onboarding <<'SQL'
+INSERT INTO "Tenant" (id, name, "timeZone") VALUES
+  ('before-registered', 'Consultorio previo', 'America/Argentina/Buenos_Aires'),
+  ('before-unfinished', 'Consultorio a medias', 'America/Argentina/Buenos_Aires');
+INSERT INTO "User" (id, email, "googleSubject", "lastSignInAt") VALUES
+  ('owner-registered', 'before-registered@example.test', 'hu036-before-registered', now()),
+  ('owner-unfinished', 'before-unfinished@example.test', 'hu036-before-unfinished', now());
+INSERT INTO "TenantMembership" ("tenantId", "userId", role) VALUES
+  ('before-registered', 'owner-registered', 'OWNER'), ('before-unfinished', 'owner-unfinished', 'OWNER');
+INSERT INTO "Professional" (id, "tenantId", name, email, timezone, "updatedAt")
+VALUES (100, 'before-registered', 'Profesional previa', 'before-registered@example.test', 'America/Argentina/Buenos_Aires', now());
+INSERT INTO "Agenda" (id, "tenantId", "professionalId", "isPrimary") VALUES ('before-agenda', 'before-registered', 100, true);
+SQL
 "$prisma_cli" migrate deploy --schema "$scratch/prisma/schema.prisma"
 "$tsx_cli" --test "$root/packages/db/scripts/tenant-onboarding.integration.ts"
