@@ -18,7 +18,7 @@ const targetSchema = z.string().trim().min(1).max(64);
 export async function removeTeamMemberAction(_prev: TeamActionState | null, formData: FormData): Promise<TeamActionState> {
   let ctx: Awaited<ReturnType<typeof requireOwnerContext>>;
   try {
-    ctx = await requireOwnerContext();
+    ctx = await requireOwnerContext("any");
   } catch {
     // Sin contexto (membresía revocada) o sin permiso de responsable: error genérico y la UI vuelve a /inicio.
     return { ok: false, error: TEAM_TEXT.genericError, reauth: true };

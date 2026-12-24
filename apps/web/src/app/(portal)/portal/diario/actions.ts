@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@nutri-bot/db";
-import { addDiaryEntry, deleteDiaryEntry } from "@nutri-bot/db/domain";
+import { addDiaryEntry, deleteDiaryEntry, getTenantAccess } from "@nutri-bot/db/domain";
 import { PORTAL_DIARY_TEXT } from "@nutri-bot/core";
 import { getPortalSession } from "@/lib/patient-session";
 
@@ -14,6 +14,15 @@ export type DiaryDeleteResult = { ok: boolean; error?: string };
 const ALLOWED_PHOTO_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
 
+async function diaryWriteError(tenantId: string, fallback: string): Promise<string | null> {
+  try {
+    const license = await getTenantAccess(tenantId, new Date());
+    return license.mode === "full" ? null : "Por ahora solo podés consultar tu diario.";
+  } catch {
+    return fallback;
+  }
+}
+
 function revalidateDiary() {
   revalidatePath("/portal/diario");
   revalidatePath("/portal"); // el conteo "Hoy anotaste…" del inicio
@@ -23,6 +32,8 @@ export async function addDiaryEntryAction(_prev: DiaryState, formData: FormData)
   // HU-033 (025c): el diario se escribe en el consultorio de la sesión del portal; sin sesión no hay acceso.
   const session = await getPortalSession();
   if (!session) return { ok: false, error: PORTAL_DIARY_TEXT.errorNoAccess };
+  const writeError = await diaryWriteError(session.tenantId, PORTAL_DIARY_TEXT.errorSave);
+  if (writeError) return { ok: false, error: writeError };
   const { patient } = session;
   const tenant = { tenantId: session.tenantId };
 
@@ -54,6 +65,8 @@ export async function deleteDiaryEntryAction(id: string): Promise<DiaryDeleteRes
   const session = await getPortalSession();
   if (!session) return { ok: false, error: PORTAL_DIARY_TEXT.errorNoAccess };
   if (typeof id !== "string" || !id) return { ok: false };
+  const writeError = await diaryWriteError(session.tenantId, PORTAL_DIARY_TEXT.deleteError);
+  if (writeError) return { ok: false, error: writeError };
   const tenant = { tenantId: session.tenantId };
 
   try {

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   jar: new Map<string, string>(),
   set: vi.fn(),
   findFirst: vi.fn(),
+  getTenantAccess: vi.fn(),
   findUnique: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -17,7 +18,10 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("@nutri-bot/db", () => ({ prisma: { patient: { findFirst: mocks.findFirst, findUnique: mocks.findUnique } } }));
 // El token real (sin base): así el test cubre la firma de punta a punta.
-vi.mock("@nutri-bot/db/domain", async () => await import("../../../../packages/db/domain/patientAuth"));
+vi.mock("@nutri-bot/db/domain", async () => ({
+  ...await import("../../../../packages/db/domain/patientAuth"),
+  getTenantAccess: mocks.getTenantAccess,
+}));
 
 import { createPatientToken, verifyPatientToken } from "../../../../packages/db/domain/patientAuth";
 import { getPortalPatient, getPortalSession, setPatientSessionCookie } from "./patient-session";
@@ -39,6 +43,20 @@ describe("patient-session (portal)", () => {
     expect(name).toBe("patient_session");
     expect(verifyPatientToken(token)).toEqual(CLAIMS);
     expect(options).toMatchObject({ httpOnly: true, sameSite: "lax", path: "/portal", maxAge: 60 * 60 * 24 * 30 });
+  });
+
+  it("la suspensión no impide adquirir la sesión ni usarla para leer", async () => {
+    const patient = { id: CLAIMS.patientId, tenantId: CLAIMS.tenantId };
+    mocks.findFirst.mockResolvedValue(patient);
+    mocks.getTenantAccess.mockResolvedValue({ mode: "read_only", reason: "suspended" });
+
+    await setPatientSessionCookie(CLAIMS);
+    expect(mocks.set).toHaveBeenCalledTimes(1);
+    const [name, token] = mocks.set.mock.calls[0]!;
+    mocks.jar.set(name, token);
+    expect(await getPortalSession()).toEqual({ patient, tenantId: CLAIMS.tenantId });
+    expect(await getPortalPatient()).toBe(patient);
+    expect(mocks.getTenantAccess).not.toHaveBeenCalled();
   });
 
   it("sin cookie → null, sin consultar la base", async () => {

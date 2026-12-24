@@ -32,4 +32,5 @@ export * from "./planTemplateImport";
 export * from "./tenantAccess";
 export * from "./tenantScope";
 export * from "./subscriptions";
+export * from "./tenant-license-notices";
 export { SubscriptionBillingUnavailableError, type ArziumMercadoPagoGateway } from "./subscriptionsGateway";

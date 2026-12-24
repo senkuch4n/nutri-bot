@@ -63,3 +63,5 @@ export * from "./onboarding-access";
 export * from "./access-text";
 export * from "./team-text";
 export * from "./subscription-billing";
+export * from "./tenant-license";
+export * from "./tenant-license-notices";

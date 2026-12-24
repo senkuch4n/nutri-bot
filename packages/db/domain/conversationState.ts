@@ -92,13 +92,14 @@ function bindConversationStateTo(tx: Prisma.TransactionClient, binding: Scheduli
   const { tenantId } = binding.scope;
   return {
     ...binding,
-    resetRescheduledAttendance(patientJid: string, apptId: string) {
+    resetRescheduledAttendance(patientJid: string, apptId: string, updatedAt?: Date) {
       return tx.conversationState.updateMany({
         where: {
           patientJid,
           tenantId,
           step: "CONFIRM_ATTENDANCE",
           context: { path: ["apptId"], equals: apptId },
+          ...(updatedAt ? { updatedAt } : {}),
         },
         data: { step: "DORMANT", context: {} },
       });

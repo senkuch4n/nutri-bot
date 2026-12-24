@@ -20,7 +20,12 @@ function expectDeliveryLock(call: number, tenantId: string, messageId: string) {
   expect(deliveryDb.queryRaw.mock.calls[call - 1]?.[0].join("?")).toMatch(/pg_try_advisory_xact_lock\(hashtextextended\(\?::text, 0\)\)/);
 }
 vi.mock("@nutri-bot/db/domain/legacySchedulingScope", () => ({ resolveLegacySchedulingScope: outbox.resolveScope }));
+const license = vi.hoisted(() => ({ access: vi.fn(), prepare: vi.fn() }));
+const sweepLicenseNotices = vi.hoisted(() => vi.fn());
 vi.mock("@nutri-bot/db/domain", () => ({
+  runTenantLicenseNoticeEmails: sweepLicenseNotices,
+  getTenantAccess: (...args: unknown[]) => license.access(...args) ?? { mode: "full", reason: "not_enrolled" },
+  prepareQueuedReminder: license.prepare,
   reconcilePendingPayments: mocks.reconcile, expireStalePendingPayments: mocks.expire,
   enqueueServiceReminders: mocks.serviceReminders,
   enqueuePrepInstructions: mocks.prep,
@@ -50,6 +55,40 @@ vi.mock("./logger", () => ({ logger: { info: mocks.info, warn: mocks.warn, error
 import { runGoogleCalendarSync, runServiceReminders, runStartupJobs, runSubscriptionReconciliation, runSubscriptionRefundCheck, startCron, startOutboxConsumer } from "./workers";
 import { sendDocument, sendText } from "./whatsapp";
 import { OUTBOX_INCLUDE } from "./outbound-payload";
+
+describe("license notice cron (HU-030)", () => {
+  it("runs the DB sweep without a WhatsApp tenant or transport", async () => {
+    vi.resetAllMocks();
+    vi.stubEnv("AUTH_URL", "https://panel.example.test");
+    vi.stubEnv("ARZIUM_RESEND_API_KEY", "test-key");
+    vi.stubEnv("ARZIUM_LICENSE_NOTICE_FROM", "test@example.test");
+    const request = vi.fn().mockRejectedValue(new Error("Live provider not allowed"));
+    vi.stubGlobal("fetch", request);
+    vi.useFakeTimers();
+    const at = new Date("2026-12-06T06:00:00Z");
+    vi.setSystemTime(at);
+    try {
+      sweepLicenseNotices.mockResolvedValue({ nextCursor: null });
+      startCron();
+      const jobs = mocks.schedule.mock.calls.filter(([expr]) => expr === "*/2 * * * *");
+      expect(jobs).toHaveLength(1);
+      await jobs[0]![1]();
+      expect(sweepLicenseNotices).toHaveBeenCalledTimes(1);
+      expect(sweepLicenseNotices).toHaveBeenCalledWith(at, expect.any(Function), {
+        regularizationLink: "https://panel.example.test/ajustes/suscripcion",
+      });
+      expect(botStatus.findMany).not.toHaveBeenCalled();
+      expect(outbox.resolveScope).not.toHaveBeenCalled();
+      expect(sendText).not.toHaveBeenCalled();
+      expect(sendDocument).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("outbox bound to a WhatsApp connection", () => {
   it("fails closed when the bound tenant has no primary agenda, without looking up the legacy installation", async () => {
@@ -112,6 +151,81 @@ describe("outbox bound to a WhatsApp connection", () => {
         data: expect.objectContaining({ status: "SENT" }),
       })]]);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("licensed outbox dispatch", () => {
+  it.each(["suspended", "unavailable"])("keeps A pending (%s) while B sends, then retires only A's stale reminder", async (state) => {
+    vi.resetAllMocks();
+    vi.useFakeTimers();
+    const now = new Date("2026-10-15T13:00:00Z");
+    vi.setSystemTime(now);
+    mockDeliveryTransaction();
+    agenda.findFirst.mockImplementation(async ({ where }) => ({ id: `${where.tenantId}-agenda`, tenantId: where.tenantId }));
+    const rows = {
+      a: { id: "a", tenantId: "a", attempts: 0, kind: "REMINDER", body: "old", toJid: "same" },
+      b: { id: "b", tenantId: "b", attempts: 0, kind: "MANUAL", body: "B", toJid: "same" },
+    };
+    let suspended = true;
+    license.access.mockImplementation(async (tenantId: string) => {
+      if (tenantId === "a" && suspended) {
+        if (state === "unavailable") throw new Error("lookup failed");
+        return { mode: "read_only", reason: "suspended" };
+      }
+      return { mode: "full", reason: "paid" };
+    });
+    license.prepare.mockResolvedValue(null);
+    outbox.findMany.mockImplementation(async ({ where }) => {
+      const tenantId = where.OR[0].tenantId as keyof typeof rows;
+      return [{ id: rows[tenantId].id }];
+    });
+    outbox.findFirst.mockImplementation(async ({ where }) => rows[where.id as keyof typeof rows]);
+    outbox.updateMany.mockResolvedValue({ count: 1 });
+    const a = vi.fn();
+    const b = vi.fn();
+    const stopA = startOutboxConsumer({ tenantId: "a", sendText: a, sendDocument: a });
+    const stopB = startOutboxConsumer({ tenantId: "b", sendText: b, sendDocument: b });
+    try {
+      await vi.advanceTimersByTimeAsync(4800);
+      expect(a).not.toHaveBeenCalled();
+      expect(b.mock.calls).toEqual([["same", "B"]]);
+      expect(outbox.updateMany.mock.calls).toEqual([[expect.objectContaining({ where: expect.objectContaining({ id: "b" }), data: expect.objectContaining({ status: "SENT" }) })]]);
+      expect(license.prepare).not.toHaveBeenCalled();
+      stopB();
+      suspended = false;
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(a).not.toHaveBeenCalled();
+      expect(license.access).toHaveBeenCalledWith("a", new Date(now.getTime() + 8000), expect.objectContaining({ outboundMessage: expect.anything() }));
+      expect(license.prepare).toHaveBeenCalledWith(expect.anything(), { tenantId: "a" }, rows.a, expect.any(Date));
+      expect(outbox.updateMany).toHaveBeenLastCalledWith({
+        where: expect.objectContaining({ id: "a", attempts: 0, status: "PENDING", OR: expect.arrayContaining([{ tenantId: "a" }]) }),
+        data: expect.objectContaining({ status: "FAILED" }),
+      });
+      expect(outbox.updateMany.mock.lastCall?.[0].data).not.toHaveProperty("attempts");
+
+      const current = { ...rows.a, id: "a-current", kind: "CONFIRMATION_REQUEST" };
+      outbox.findMany.mockResolvedValueOnce([{ id: current.id }]);
+      outbox.findFirst.mockResolvedValueOnce(current);
+      license.prepare.mockResolvedValueOnce({ body: "Current confirmation" });
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(a.mock.calls).toEqual([["same", "Current confirmation"]]);
+
+      outbox.findMany.mockResolvedValueOnce([{ id: "a-prep" }]);
+      outbox.findFirst.mockResolvedValueOnce({ ...rows.a, id: "a-prep", kind: "PREP_INSTRUCTIONS" });
+      license.prepare.mockResolvedValueOnce(null);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(a).toHaveBeenCalledTimes(1);
+      expect(outbox.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }));
+      outbox.updateMany.mock.calls.pop();
+      expect(outbox.updateMany).toHaveBeenLastCalledWith({
+        where: expect.objectContaining({ id: current.id, status: "PENDING", OR: expect.arrayContaining([{ tenantId: "a" }]) }),
+        data: expect.objectContaining({ status: "SENT", attempts: { increment: 1 } }),
+      });
+    } finally {
+      stopA();
+      stopB();
       vi.useRealTimers();
     }
   });
@@ -579,7 +693,7 @@ describe("WhatsApp-intent sweeps", () => {
   const schedules = [
     { name: "reminders", index: 1, expression: "*/5 * * * *", run: mocks.serviceReminders, result: { reminders: 0, confirmations: 0 } },
     { name: "prep", index: 2, expression: "*/15 * * * *", run: mocks.prep, result: 0 },
-    { name: "digest", index: 9, expression: "* * * * *", run: mocks.digest, result: { digested: 0, outboundId: null } },
+    { name: "digest", index: 10, expression: "* * * * *", run: mocks.digest, result: { digested: 0, outboundId: null } },
   ];
 
   beforeEach(() => {
@@ -603,6 +717,25 @@ describe("WhatsApp-intent sweeps", () => {
     });
     mocks.subs.mockResolvedValue({ processed: 0, failed: 0, skipped: 0 });
     for (const { run, result } of schedules) run.mockResolvedValue(result);
+  });
+
+  it.each(["suspended", "unavailable"])("reminder/confirmation generation skips only A when %s", async (state) => {
+    license.access.mockImplementation(async (tenantId: string) => {
+      if (tenantId === "b") return { mode: "full", reason: "not_enrolled" };
+      if (state === "unavailable") throw new Error("lookup failed");
+      return { mode: "read_only", reason: "suspended" };
+    });
+    await runServiceReminders();
+    expect(license.access.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
+    expect(mocks.serviceReminders.mock.calls).toEqual([[b]]);
+  });
+
+  it("does not queue preparation instructions while suspended", async () => {
+    license.access.mockImplementation(async (tenantId: string) =>
+      tenantId === "b" ? { mode: "full", reason: "not_enrolled" } : { mode: "read_only", reason: "suspended" });
+    startCron();
+    await mocks.schedule.mock.calls[2]![1]();
+    expect(mocks.prep.mock.calls).toEqual([[b]]);
   });
 
   it.each(schedules)("$name isolates failures, deduplicates discovery and retries on a later tick", async ({ index, expression, run }) => {

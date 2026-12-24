@@ -3,7 +3,7 @@
 // El falso createPreapproval IGNORA la idempotency key (cada llamada crea otra, como MP en S4): ningún test
 // puede pasar apoyándose en ella.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { formatPrice } from "@nutri-bot/core";
+import { addBillingPeriod, formatPrice } from "@nutri-bot/core";
 
 type Row = Record<string, any>;
 
@@ -170,10 +170,13 @@ vi.mock("../index", () => ({ prisma: mocks.prisma, Prisma: {} }));
 import {
   CHECKOUT_CREATE_LEASE_MS,
   cancelTenantSubscription,
+  getTenantAccess,
   getTenantSubscriptionGate,
   getTenantSubscriptionView,
   handleSubscriptionWebhook,
   hasVerifiedSubscriptionAuthorization,
+  hasVerifiedTenantEnrollment,
+  readTenantLicenseFacts,
   reconcileOpenSubscriptions,
   refreshTenantSubscription,
   resumePendingCheckout,
@@ -195,7 +198,8 @@ const ENV = {
   AUTH_URL: "https://numa.example.test",
   NODE_ENV: "test",
 };
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 const A = { tenantId: "tenant-a" };
 const B = { tenantId: "tenant-b" };
 const OWNER_A = { userId: "owner-a" };
@@ -1133,6 +1137,65 @@ describe("getTenantSubscriptionGate / hasVerifiedSubscriptionAuthorization (anex
     expect(await getTenantSubscriptionGate("tenant-a", deps())).toBe("pending");
   });
 
+  it("un checkout sin autorizar, abierto o abandonado, no suspende al consultorio exento", async () => {
+    const notEnrolled = { mode: "full", reason: "not_enrolled" };
+    await startA();
+    expect(subsOf("tenant-a")).toMatchObject([{ status: "PENDING", authorizedAt: null }]);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(notEnrolled);
+    // The provider cancels the abandoned checkout but no replacement is created.
+    mp.getPreapproval.mockClear();
+    await mp.cancelPreapproval(subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId);
+    await syncSubscriptionByPreapprovalId(subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    expect(subsOf("tenant-a")).toMatchObject([{ status: "CANCELED", authorizedAt: null }]);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(notEnrolled);
+  });
+
+  it("cancelar durante la prueba conserva el acceso hasta su fin, también con un checkout nuevo", async () => {
+    await startA();
+    const preapprovalId = subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId;
+    mp.authorize(preapprovalId);
+    await syncSubscriptionByPreapprovalId(preapprovalId, "WEBHOOK", {}, deps());
+    const endsAt = subsOf("tenant-a")[0]!.trialEndsAt as Date;
+    const trial = { mode: "full", reason: "trial", endsAt };
+    expect(await cancelTenantSubscription(A, OWNER_A, deps())).toEqual({ ok: true });
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(trial);
+    advance(DAY);
+    expect(await startA()).toMatchObject({ ok: true });
+    expect(subsOf("tenant-a").map((s) => s.status).sort()).toEqual(["CANCELED", "PENDING"]);
+    expect(await getTenantAccess("tenant-a", new Date(+endsAt - 1))).toEqual(trial);
+    expect(await getTenantAccess("tenant-a", endsAt)).toEqual({ mode: "read_only", reason: "suspended" });
+  });
+
+  it("un checkout nuevo no levanta la suspensión de un consultorio ya incorporado", async () => {
+    await startA();
+    const preapprovalId = subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId;
+    mp.authorize(preapprovalId);
+    await syncSubscriptionByPreapprovalId(preapprovalId, "WEBHOOK", {}, deps());
+    advance(8 * DAY);
+    const suspended = { mode: "read_only", reason: "suspended" };
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(suspended);
+    await cancelTenantSubscription(A, OWNER_A, deps());
+    expect(await startA()).toMatchObject({ ok: true });
+    expect(subsOf("tenant-a").map((s) => s.status).sort()).toEqual(["CANCELED", "PENDING"]);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(suspended);
+  });
+
+  it("conserva el alta verificada tras cancelar, sin contar un checkout ni otro consultorio", async () => {
+    await startA();
+    const preapprovalId = subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId;
+    mp.authorize(preapprovalId);
+    await expect(hasVerifiedTenantEnrollment("tenant-a")).resolves.toBe(false);
+    await syncSubscriptionByPreapprovalId(preapprovalId, "WEBHOOK", {}, deps());
+    await cancelTenantSubscription(A, OWNER_A, deps());
+    const before = structuredClone(subsOf("tenant-a"));
+    mp.getPreapproval.mockClear();
+    expect(await getTenantSubscriptionGate("tenant-a", deps())).toBe("pending");
+    await expect(hasVerifiedTenantEnrollment("tenant-a")).resolves.toBe(true);
+    await expect(hasVerifiedTenantEnrollment("tenant-b")).resolves.toBe(false);
+    expect(subsOf("tenant-a")).toEqual(before);
+    expect(mp.getPreapproval).not.toHaveBeenCalled();
+  });
+
   it("la vuelta ?mp=volver no la cambia: sin sync, autorizar en MP no alcanza", async () => {
     await startA();
     mp.authorize(subsOf("tenant-a")[0]!.mercadoPagoPreapprovalId); // la persona autorizó y volvió
@@ -1293,6 +1356,138 @@ describe("cobros (HU-029c)", () => {
     expect(retry.status).toBe("APPROVED");
     expect(retry.periodStart).toEqual(paid); // encadena al anterior, no a la fecha de aprobación
     expect(row).toMatchObject({ status: "ACTIVE", paidUntil: retry.periodEnd });
+  });
+
+  it("keeps the verified renewal deadline through retries and reopens only the paid clinic", async () => {
+    const row = await trialingA();
+    invoice(row, "1001");
+    expect(await sync("1001")).toBe("applied");
+    advance((row.paidUntil as Date).getTime() - clock.getTime());
+    const rejectedAt = new Date(clock);
+    const endsAt = new Date(rejectedAt.getTime() + 2 * DAY);
+    const originalDebit = { debit_date: rejectedAt.toISOString() };
+    const failure = { status: "rejected", status_detail: "cc_rejected_insufficient_amount" };
+    invoice(row, "1002", originalDebit, failure);
+    expect(await sync("1002")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "grace", endsAt });
+
+    advance(DAY);
+    expect(await sync("1002")).toBe("unchanged");
+    invoice(row, "1003", {}, failure);
+    expect(await sync("1003")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "grace", endsAt });
+    advance(DAY);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "read_only", reason: "suspended" });
+    expect(await getTenantAccess("tenant-b", clock)).toEqual({ mode: "full", reason: "not_enrolled" });
+
+    invoice(row, "1003");
+    expect(await sync("1003")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toMatchObject({ mode: "full", reason: "paid" });
+    expect(await sync("1002")).toBe("unchanged");
+    expect(await getTenantAccess("tenant-a", clock)).toMatchObject({ mode: "full", reason: "paid" });
+  });
+
+  const DECLINED = { status: "rejected", status_detail: "cc_rejected_insufficient_amount" };
+  const SUSPENDED = { mode: "read_only", reason: "suspended" };
+  /** Consultorio cuya prueba terminó hace `ms`, sin ningún cobro. */
+  async function trialEndedA(ms: number) {
+    const row = await trialingA();
+    const trialEnd = row.trialEndsAt as Date;
+    advance(+trialEnd + ms - clock.getTime());
+    return { row, trialEnd };
+  }
+
+  it("first charge: 24 hours to confirm it, then 48 hours of grace from its verified rejection", async () => {
+    const { row, trialEnd } = await trialEndedA(HOUR);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "confirming", endsAt: new Date(+trialEnd + DAY) });
+    invoice(row, "1001", { debit_date: trialEnd.toISOString() }, DECLINED);
+    expect(await sync("1001")).toBe("applied");
+    const grace = { mode: "full", reason: "grace", endsAt: new Date(+clock + 2 * DAY) };
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(grace);
+
+    // A retry that moves the debit date, or a new charge, does not restart or remove the grace.
+    advance(DAY + 2 * HOUR);
+    invoice(row, "1001", { status: "recycling", retry_attempt: 1 }, null);
+    await sync("1001");
+    invoice(row, "1002", {}, DECLINED);
+    await sync("1002");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(grace);
+    expect(await getTenantAccess("tenant-a", grace.endsAt)).toEqual(SUSPENDED);
+  });
+
+  it("a declined card does not give grace back to a clinic that subscribes while suspended", async () => {
+    const { row } = await trialEndedA(5 * DAY);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    await cancelTenantSubscription(A, OWNER_A, deps());
+    await startA();
+    const replacement = subsOf("tenant-a").find((s) => s.id !== row.id)!;
+    mp.authorize(replacement.mercadoPagoPreapprovalId);
+    await syncSubscriptionByPreapprovalId(replacement.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    expect(replacement).toMatchObject({ trialEndsAt: null });
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    invoice(replacement, "2001", {}, DECLINED);
+    expect(await sync("2001")).toBe("applied");
+    expect(replacement.renewalRejectedAt ?? null).toBeNull();
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    invoice(replacement, "2002");
+    expect(await sync("2002")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toMatchObject({ mode: "full", reason: "paid" });
+  });
+
+  it("subscribing minutes after a canceled trial ended gives neither margin nor grace", async () => {
+    const row = await trialingA();
+    await cancelTenantSubscription(A, OWNER_A, deps());
+    advance(+(row.trialEndsAt as Date) + HOUR - clock.getTime());
+    await startA();
+    const replacement = subsOf("tenant-a").find((s) => s.id !== row.id)!;
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    mp.authorize(replacement.mercadoPagoPreapprovalId);
+    await syncSubscriptionByPreapprovalId(replacement.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    invoice(replacement, "2001", {}, DECLINED);
+    await sync("2001");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+  });
+
+  it("a full refund of the only payment suspends at the refund, without margin", async () => {
+    const { row, trialEnd } = await trialEndedA(HOUR);
+    invoice(row, "1001", { debit_date: trialEnd.toISOString() });
+    await sync("1001");
+    advance(HOUR);
+    mp.getPayment.mockResolvedValueOnce({
+      id: Number(PAY("1001")), status: "refunded", transaction_amount: 60000, transaction_amount_refunded: 60000,
+    });
+    expect(await syncSubscriptionPayment(PAY("1001"), "WEBHOOK", {}, deps())).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    expect(await readTenantLicenseFacts("tenant-a")).toMatchObject({ paidUntil: null, coverageRevokedAt: clock });
+  });
+
+  it("a late approval of an earlier charge closes an older rejection: the next period keeps its margin and grace", async () => {
+    const row = await trialingA();
+    const earlierDebit = (row.trialEndsAt as Date).toISOString();
+    advance(29 * DAY + 7 * DAY);
+    invoice(row, "1002", {}, DECLINED);
+    expect(await sync("1002")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+
+    advance(DAY);
+    invoice(row, "1001", { debit_date: earlierDebit });
+    expect(await sync("1001")).toBe("applied");
+    const paidUntil = row.paidUntil as Date;
+    expect(paidUntil).toEqual(addBillingPeriod(clock, 1, "MONTHS"));
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "paid", endsAt: paidUntil });
+    expect(await sync("1002")).toBe("unchanged");
+
+    advance(paidUntil.getTime() - clock.getTime());
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({
+      mode: "full", reason: "confirming", endsAt: new Date(paidUntil.getTime() + DAY),
+    });
+    advance(HOUR);
+    invoice(row, "1003", {}, DECLINED);
+    expect(await sync("1003")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual({
+      mode: "full", reason: "grace", endsAt: new Date(clock.getTime() + 2 * DAY),
+    });
   });
 
   it("status desconocido → IGNORED unknown_status con console.warn de los dos strings y nada más", async () => {
@@ -1478,6 +1673,147 @@ describe("cobros (HU-029c)", () => {
       expect(dump).not.toContain("comprador@example.test");
       expect(dump).not.toContain("1234");
     });
+  });
+
+  describe("cobro confirmado tarde (X11, 2026-12-23): el mes cuenta desde que se cobra", () => {
+    const at = (iso: string) => new Date(iso);
+    const chargeOf = (row: Row, id: string) => chargesOf(row.id).find((c) => c.mercadoPagoAuthorizedPaymentId === id)!;
+    const periodOf = (row: Row, id: string) => [chargeOf(row, id).periodStart, chargeOf(row, id).periodEnd];
+    const rejected = { status: "rejected", status_detail: "cc_rejected_insufficient_amount" };
+    /** Prueba hasta el 8 abr 12:00 y 1001 aprobado ese día: pagado hasta el 8 may 12:00. */
+    async function paidFirstMonth() {
+      const row = await trialingA();
+      advance(7 * DAY);
+      invoice(row, "1001");
+      await sync("1001");
+      expect(row.paidUntil).toEqual(at("2027-05-08T12:00:00Z"));
+      return row;
+    }
+    /** ... y 1002 (8 may 12:00) rechazado. */
+    async function unpaidMonth() {
+      const row = await paidFirstMonth();
+      advance(30 * DAY);
+      invoice(row, "1002", {}, rejected);
+      await sync("1002");
+      expect(row).toMatchObject({ status: "PAST_DUE", paidUntil: at("2027-05-08T12:00:00Z") });
+      return row;
+    }
+    /** ... y 1003 (débito 8 jun 12:00) confirmado 5 minutos después. */
+    async function paidAfterUnpaidMonth() {
+      const row = await unpaidMonth();
+      advance(31 * DAY);
+      invoice(row, "1003");
+      advance(5 * 60_000);
+      expect(await sync("1003")).toBe("applied");
+      return row;
+    }
+
+    it("reintento aprobado 4 días después: un mes completo desde la aprobación", async () => {
+      const row = await unpaidMonth();
+      advance(4 * DAY);
+      invoice(row, "1002", { debit_date: "2027-05-08T12:00:00.000Z", retry_attempt: 1 });
+      expect(await sync("1002")).toBe("applied");
+      expect(chargeOf(row, "1002")).toMatchObject({ status: "APPROVED", approvedAt: clock });
+      expect(periodOf(row, "1002")).toEqual([at("2027-05-12T12:00:00Z"), at("2027-06-12T12:00:00Z")]);
+      expect(row).toMatchObject({ status: "ACTIVE", paidUntil: at("2027-06-12T12:00:00Z") });
+    });
+
+    it("mes salteado: el cobro siguiente da un mes desde la aprobación y deja paidUntil en el futuro", async () => {
+      const row = await paidAfterUnpaidMonth();
+      expect(periodOf(row, "1003")).toEqual([clock, at("2027-07-08T12:05:00Z")]);
+      expect(row).toMatchObject({ status: "ACTIVE", paidUntil: at("2027-07-08T12:05:00Z") });
+    });
+
+    it("Mercado Pago corre el día de cobro 5 días: solo ese mes arranca más tarde, no queda un hueco todos los meses", async () => {
+      const row = await paidFirstMonth();
+      const confirmed = { "1002": "2027-05-13T12:00:00Z", "1003": "2027-06-13T15:00:00Z", "1004": "2027-07-13T09:00:00Z", "1005": "2027-08-13T14:00:00Z" };
+      for (const [id, iso] of Object.entries(confirmed)) {
+        advance(at(iso).getTime() - clock.getTime());
+        invoice(row, id);
+        expect(await sync(id)).toBe("applied");
+      }
+      expect(Object.keys(confirmed).map((id) => periodOf(row, id))).toEqual([
+        [at("2027-05-13T12:00:00Z"), at("2027-06-13T12:00:00Z")],
+        [at("2027-06-13T12:00:00Z"), at("2027-07-13T12:00:00Z")],
+        [at("2027-07-13T12:00:00Z"), at("2027-08-13T12:00:00Z")],
+        [at("2027-08-13T12:00:00Z"), at("2027-09-13T12:00:00Z")],
+      ]);
+      expect(row.paidUntil).toEqual(at("2027-09-13T12:00:00Z"));
+    });
+
+    it.each([
+      ["la más vieja primero", ["1002", "1003"]],
+      ["la más nueva primero", ["1003", "1002"]],
+    ] as const)("dos cuotas viejas confirmadas juntas (%s): dos meses completos desde la confirmación", async (_, order) => {
+      const row = await paidFirstMonth();
+      invoice(row, "1002", { debit_date: "2027-05-08T12:00:00.000Z" });
+      invoice(row, "1003", { debit_date: "2027-06-08T12:00:00.000Z" });
+      mp.searchAuthorizedPayments.mockImplementation(async () => order.map((id) => structuredClone(mp.invoices.get(id)!)));
+      advance(63 * DAY);
+      expect(await reconcileOpenSubscriptions(undefined, deps())).toEqual({ processed: 1, failed: 0, skipped: 0 });
+      expect(order.map((id) => periodOf(row, id))).toEqual([
+        [at("2027-06-10T12:00:00Z"), at("2027-07-10T12:00:00Z")],
+        [at("2027-07-10T12:00:00Z"), at("2027-08-10T12:00:00Z")],
+      ]);
+      expect(row).toMatchObject({ status: "ACTIVE", paidUntil: at("2027-08-10T12:00:00Z") });
+    });
+
+    it("repetir el mismo cobro no cambia nada", async () => {
+      const row = await paidAfterUnpaidMonth();
+      const before = structuredClone({ row, charges: chargesOf(row.id).map((c) => ({ ...c, lastSyncedAt: null })) });
+      advance(20 * DAY);
+      expect(await sync("1003")).toBe("unchanged");
+      expect(await sync("1003", "RECONCILIATION")).toBe("unchanged");
+      expect({ row, charges: chargesOf(row.id).map((c) => ({ ...c, lastSyncedAt: null })) }).toEqual(before);
+    });
+
+    it("la cuota anterior aprobada después de la posterior no acorta paidUntil: suma su mes al final", async () => {
+      const row = await paidAfterUnpaidMonth();
+      advance(DAY);
+      invoice(row, "1002", { debit_date: "2027-05-08T12:00:00.000Z", retry_attempt: 1 });
+      expect(await sync("1002")).toBe("applied");
+      expect(periodOf(row, "1003")).toEqual([at("2027-06-08T12:05:00Z"), at("2027-07-08T12:05:00Z")]);
+      expect(periodOf(row, "1002")).toEqual([at("2027-07-08T12:05:00Z"), at("2027-08-08T12:05:00Z")]);
+      expect(row).toMatchObject({ status: "ACTIVE", paidUntil: at("2027-08-08T12:05:00Z") });
+    });
+
+    it("devolución total del cobro nuevo: paidUntil vuelve al anterior y el período se conserva", async () => {
+      const row = await paidAfterUnpaidMonth();
+      mp.payments.set(PAY("1003"), { id: Number(PAY("1003")), status: "refunded", transaction_amount: 60000, transaction_amount_refunded: 60000 });
+      expect(await syncSubscriptionPayment(PAY("1003"), "WEBHOOK", {}, deps())).toBe("applied");
+      expect(chargeOf(row, "1003").status).toBe("REFUNDED");
+      expect(periodOf(row, "1003")).toEqual([at("2027-06-08T12:05:00Z"), at("2027-07-08T12:05:00Z")]);
+      expect(row.paidUntil).toEqual(at("2027-05-08T12:00:00Z"));
+    });
+
+    it("un cobro devuelto no sirve de ancla", async () => {
+      const row = await paidFirstMonth();
+      mp.payments.set(PAY("1001"), { id: Number(PAY("1001")), status: "refunded", transaction_amount: 60000, transaction_amount_refunded: 60000 });
+      await syncSubscriptionPayment(PAY("1001"), "WEBHOOK", {}, deps());
+      advance(30 * DAY + 5 * 60_000);
+      invoice(row, "1002");
+      await sync("1002");
+      expect(periodOf(row, "1002")).toEqual([clock, at("2027-06-08T12:05:00Z")]);
+    });
+  });
+
+  it.each([
+    ["el último día de cada mes", 31],
+    ["el 28 después de febrero", 28],
+  ])("ciclo del 31 durante un año, Mercado Pago cobra %s: lo pago nunca vence antes del débito siguiente", async (_, day) => {
+    advance(Date.UTC(2027, 0, 24, 12) - clock.getTime()); // la prueba de 7 días termina el 31 ene 12:00
+    const row = await trialingA();
+    const behind: number[] = [];
+    for (let month = 0; month <= 12; month++) {
+      const lastDay = new Date(Date.UTC(2027, month + 1, 0)).getUTCDate();
+      const debit = Date.UTC(2027, month, month < 2 ? lastDay : Math.min(day, lastDay), 12);
+      advance(debit + 5 * 60_000 - clock.getTime()); // cobro en fecha, confirmado 5 minutos después
+      if (month > 0) behind.push(clock.getTime() - row.paidUntil.getTime());
+      invoice(row, `${4000 + month}`, { debit_date: new Date(debit).toISOString() });
+      expect(await sync(`${4000 + month}`)).toBe("applied");
+    }
+    expect(Math.max(...behind)).toBe(5 * 60_000); // solo la demora de confirmar, muy por debajo de las 24 h
+    expect(row).toMatchObject({ status: "ACTIVE", paidUntil: new Date("2028-02-29T12:00:00Z") });
   });
 
   describe("webhook y conciliación", () => {

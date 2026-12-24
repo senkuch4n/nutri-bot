@@ -1,3 +1,4 @@
+import { getLicenseNoticeBanner } from "@/components/shell/license-notice-banner";
 import { PanelShell } from "@/components/shell/panel-shell";
 import { SupportModeBanner } from "@/components/shell/support-mode-banner";
 import { getSupportBannerData } from "@/lib/shell";
@@ -7,9 +8,13 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   // HU-025: sin contexto de consultorio (sin sesión, sin membresía, revocada) → /inicio.
   const ctx = await requirePageContext();
   // 025d (9.3): en modo soporte, la franja arriba de todo el panel.
-  const support = await getSupportBannerData(ctx);
+  const [support, licenseNotice] = await Promise.all([getSupportBannerData(ctx), getLicenseNoticeBanner(ctx)]);
   return (
-    <PanelShell tenantId={ctx.tenantId} supportBanner={support ? <SupportModeBanner {...support} /> : undefined}>
+    <PanelShell
+      tenantId={ctx.tenantId}
+      supportBanner={support ? <SupportModeBanner {...support} /> : undefined}
+      licenseNotice={licenseNotice}
+    >
       {children}
     </PanelShell>
   );

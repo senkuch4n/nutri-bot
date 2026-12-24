@@ -2,7 +2,7 @@ import { messages } from "@nutri-bot/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  createAppointment: vi.fn(), checkout: vi.fn(), patient: vi.fn(), error: vi.fn(),
+  createAppointment: vi.fn(), checkout: vi.fn(), patient: vi.fn(), error: vi.fn(), access: vi.fn(),
   available: vi.fn(), notifyMissing: vi.fn(), scopedPatient: vi.fn(), token: vi.fn(), cancelable: vi.fn(), tenantProfessional: vi.fn(),
   MercadoPagoUnavailableError: class MercadoPagoUnavailableError extends Error {},
   prisma: { agenda: { findUnique: vi.fn(), findFirst: vi.fn() }, service: { findUniqueOrThrow: vi.fn() }, conversationState: { findUnique: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() }, patient: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() }, outboundMessage: { create: vi.fn() } },
@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@nutri-bot/db", () => ({ prisma: mocks.prisma }));
 vi.mock("../../../packages/db/index", () => ({ prisma: mocks.prisma }));
 vi.mock("@nutri-bot/db/domain", () => ({
-  createAppointment: mocks.createAppointment, createDepositCheckout: mocks.checkout,
+  createAppointment: mocks.createAppointment, createDepositCheckout: mocks.checkout, getTenantAccess: mocks.access,
   getTenantProfessional: mocks.tenantProfessional, findOrCreatePatientByJid: mocks.patient,
   findPatientByJidOrThrow: mocks.scopedPatient, createPatientToken: mocks.token,
   SlotUnavailableError: class extends Error {},
@@ -34,6 +34,7 @@ describe("WhatsApp booking confirmation without Baileys", () => {
   const startsAt = new Date("2026-10-05T15:00:00Z");
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.access.mockResolvedValue({ mode: "full", reason: "not_enrolled" });
     mocks.prisma.agenda.findUnique.mockResolvedValue({ professional: { phoneJid: "bound-alert" } });
     mocks.prisma.agenda.findFirst.mockResolvedValue({ id: "legacy-agenda", tenantId: "legacy-tenant", professionalId: 1, professional: { phoneJid: "bound-alert" } });
     mocks.tenantProfessional.mockResolvedValue({ timezone: "America/Argentina/Buenos_Aires", currency: "ARS", botPaused: false, botAiEnabled: false });
@@ -42,6 +43,16 @@ describe("WhatsApp booking confirmation without Baileys", () => {
     state.findUnique.mockResolvedValue({ step: "BOOK_CONFIRM", context: { serviceId: "service", startsAt: startsAt.toISOString() }, updatedAt: new Date() });
     state.createMany.mockResolvedValue({ count: 0 });
     state.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it("does not process a booking confirmation for a suspended tenant", async () => {
+    mocks.access.mockResolvedValue({ mode: "read_only", reason: "suspended" });
+    const send = vi.fn();
+    await handleIncoming("fake-patient", "sí", send, {}, owner);
+    for (const mock of [mocks.patient, state.findUnique, state.createMany, state.updateMany,
+      mocks.createAppointment, mocks.checkout, mocks.prisma.outboundMessage.create, send]) {
+      expect(mock).not.toHaveBeenCalled();
+    }
   });
 
   it("preserves first contact without a preexisting Patient and keeps the raw session JID", async () => {
