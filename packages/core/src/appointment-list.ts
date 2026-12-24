@@ -1,11 +1,11 @@
 // HU-021 (SDD 5.1). Lista de turnos del panel (/turnos): estado visible de cada fila, lo registrado
 // como pagado, filtros, URL y tarjetas. Todo puro: el cliente lo deriva en memoria sobre el mes.
-import { firstName, patientDisplayName } from "./agenda";
+import { calendarDayPanelTitle, firstName, patientDisplayName } from "./agenda";
 import { DEPOSIT_AUTO_CANCEL_REASONS } from "./deposits";
 import { formatPrice } from "./format";
-import { matchesPatientQuery } from "./patient-directory";
+import { matchesPatientQuery, patientInitials } from "./patient-directory";
 import type { AppointmentStatusLike } from "./patient-summary";
-import { formatInTimeZone } from "./time";
+import { dayKeyInTz, formatInTimeZone } from "./time";
 import { normalize } from "./wake";
 import { classifyWhatsappJid } from "./whatsapp-contact";
 
@@ -117,6 +117,8 @@ export interface AppointmentListRow {
   patientId: string;
   /** patientDisplayName(patient). */
   patientLabel: string;
+  /** Para el avatar; "?" si todavía no tiene nombre. */
+  initials: string;
   /** firstName(patient.name) ?? patientLabel (para el toast de "Vino"). */
   patientShortName: string;
   patientArchived: boolean;
@@ -168,6 +170,7 @@ export function buildAppointmentListRows(
       statusNote: rowStatus === "deposit_unpaid" ? APPOINTMENT_LIST_TEXT.depositUnpaidNote : null,
       patientId: a.patient.id,
       patientLabel,
+      initials: patientInitials(name) || "?",
       patientShortName: firstName(a.patient.name) ?? patientLabel,
       patientArchived: a.patient.archived,
       searchName: normalize(name ?? ""),
@@ -286,29 +289,88 @@ export function matchesAppointmentFilters(row: AppointmentListRow, f: Appointmen
   return matchesPatientQuery(row, f.query);
 }
 
-export interface AppointmentListCards {
-  total: number;
-  pending: number;
-  completed: number;
-  cancelled: number;
-  unclosed: number;
+const STATUS_FILTERS: readonly AppointmentStatusFilter[] = [
+  "all",
+  "upcoming",
+  "unclosed",
+  "completed",
+  "no_show",
+  "cancelled",
+  "awaiting_deposit",
+];
+
+/** Los totales de las tarjetas, que filtran por estado: cuántas filas muestra la lista con cada uno, con el
+ *  buscador, el pago y el servicio elegidos. */
+export function countAppointmentsByStatus(
+  rows: readonly AppointmentListRow[],
+  f: AppointmentListFilters,
+): Record<AppointmentStatusFilter, number> {
+  const count = (status: AppointmentStatusFilter) =>
+    rows.filter((row) => matchesAppointmentFilters(row, { ...f, status })).length;
+  return Object.fromEntries(STATUS_FILTERS.map((status) => [status, count(status)])) as Record<AppointmentStatusFilter, number>;
 }
 
-/** T12, sobre las filas ya filtradas. */
-export function countAppointmentCards(
-  rows: readonly Pick<AppointmentListRow, "rowStatus">[],
-): AppointmentListCards {
-  const cards: AppointmentListCards = { total: 0, pending: 0, completed: 0, cancelled: 0, unclosed: 0 };
-  for (const { rowStatus } of rows) {
-    if (rowStatus === "upcoming" || rowStatus === "unclosed" || rowStatus === "completed" || rowStatus === "no_show") {
-      cards.total += 1;
+export interface AppointmentDayGroup {
+  /** "yyyy-MM-dd" en la zona de la profesional. */
+  dayKey: string;
+  /** "24". */
+  day: string;
+  /** "Jue". */
+  weekday: string;
+  /** "Jueves, 24 de diciembre". */
+  label: string;
+  isToday: boolean;
+  rows: AppointmentListRow[];
+}
+
+/** Las filas (ya ordenadas por inicio) agrupadas por día; los días sin turnos no aparecen. */
+export function groupAppointmentRowsByDay(
+  rows: readonly AppointmentListRow[],
+  tz: string,
+  todayKey: string,
+): AppointmentDayGroup[] {
+  const groups: AppointmentDayGroup[] = [];
+  for (const row of rows) {
+    const dayKey = dayKeyInTz(row.startsAt, tz);
+    const last = groups.at(-1);
+    if (last?.dayKey === dayKey) {
+      last.rows.push(row);
+      continue;
     }
-    if (rowStatus === "upcoming") cards.pending += 1;
-    if (rowStatus === "unclosed") cards.unclosed += 1;
-    if (rowStatus === "completed") cards.completed += 1;
-    if (rowStatus === "cancelled") cards.cancelled += 1;
+    const label = calendarDayPanelTitle(dayKey, todayKey);
+    groups.push({
+      dayKey,
+      day: String(Number(dayKey.slice(8))),
+      weekday: label.slice(0, 3),
+      label,
+      isToday: dayKey === todayKey,
+      rows: [row],
+    });
   }
-  return cards;
+  return groups;
+}
+
+/** Páginas de días completos: cada una junta días hasta `size` turnos. Un día nunca se corta, aunque solo él lo supere. */
+export function paginateAppointmentDays(days: readonly AppointmentDayGroup[], size: number): AppointmentDayGroup[][] {
+  const pages: AppointmentDayGroup[][] = [];
+  let count = 0;
+  for (const day of days) {
+    const page = pages.at(-1);
+    if (page && count + day.rows.length <= size) {
+      page.push(day);
+      count += day.rows.length;
+    } else {
+      pages.push([day]);
+      count = day.rows.length;
+    }
+  }
+  return pages;
+}
+
+/** Página (desde 1) con la que abre el mes en curso: la de hoy o del próximo día con turnos; si ya pasaron todos, la última. */
+export function appointmentPageForToday(pages: readonly AppointmentDayGroup[][], todayKey: string): number {
+  const index = pages.findIndex((page) => page.some((day) => day.dayKey >= todayKey));
+  return index === -1 ? Math.max(1, pages.length) : index + 1;
 }
 
 export const APPOINTMENT_LIST_TEXT = {
@@ -330,11 +392,11 @@ export const APPOINTMENT_LIST_TEXT = {
   },
   depositUnpaidNote: "Seña sin pagar",
   cards: {
-    total: "Totales",
-    pending: "Pendientes",
-    completed: "Completadas",
-    cancelled: "Canceladas",
-    unclosed: (n: number) => `${n} sin cerrar`,
+    all: "Total",
+    upcoming: "Pendientes",
+    unclosed: "Sin cerrar",
+    completed: "Completados",
+    cancelled: "Cancelados",
   },
   payment: {
     paid: "Pago completado",

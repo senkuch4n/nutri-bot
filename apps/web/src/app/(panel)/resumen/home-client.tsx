@@ -31,7 +31,7 @@ import { appointmentCancelKey, useScheduleAppointmentCancel } from "../appointme
 import { AppointmentPaymentModal } from "../appointment-payment-modal";
 import { NewAppointmentModal, type ServiceOption } from "../new-appointment-modal";
 import { AppointmentDetailDialog } from "../turnos/appointment-detail-dialog";
-import { StatusPill } from "../turnos/appointments-table";
+import { StatusPill } from "../turnos/appointment-status-pill";
 import { toListInput, toSelectedAppointment } from "../turnos/appointment-dto";
 import type { TurnosAppointment } from "../turnos/data";
 

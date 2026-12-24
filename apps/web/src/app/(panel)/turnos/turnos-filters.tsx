@@ -18,7 +18,8 @@ import { Button, Input, Select } from "@/components/ui";
 
 const T = APPOINTMENT_LIST_TEXT;
 
-const STATUS_OPTIONS: AppointmentStatusFilter[] = [
+/** En este orden también se decide de qué lado entra la lista al cambiar de estado. */
+export const STATUS_OPTIONS: AppointmentStatusFilter[] = [
   "all",
   "upcoming",
   "unclosed",
