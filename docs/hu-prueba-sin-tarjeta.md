@@ -431,6 +431,12 @@ Feature: Consultorios existentes y promociones
     When su titular elige el plan mensual público
     Then no se le ofrecen días gratis y el primer cobro se hace al autorizar
 
+  Scenario: Un exento deja de serlo con su primer pago
+    Given un consultorio exento al que ya se le verificó un cobro
+    When ese pago se devuelve por completo
+    Then queda en solo lectura, como cualquier consultorio sin un pago vigente
+    And no vuelve a ser exento, tampoco si cancela
+
   Scenario: No se extiende con la suscripción autorizada (D7)
     Given la titular de A ya autorizó la suscripción durante la prueba
     When Arzium intenta extender la prueba de A
@@ -471,7 +477,7 @@ Nombres orientativos; el modelo exacto lo define el architect.
 | Fin de la prueba | sí | Los 30 días: corte, avisos, contador y base de la fecha del primer cobro (D4). No cambia al suscribirse, cancelar, reintentar ni habilitar el cobro. |
 | Fecha límite (se calcula, no hace falta guardarla) | sí (D3) | La más tardía entre el fin de la prueba y la última habilitación del cobro + 72 horas. Si es posterior al fin de la prueba, la reemplaza en el corte, la franja y los avisos, **no** en la fecha del primer cobro. |
 | Desde cuándo se puede cobrar | si se suscribe con prueba o días pagos | Fin de lo que ya tenía al abrir el checkout (D4 y D11). El primer cobro no puede ser anterior. |
-| Condición de exento | sí para los existentes | Los distingue de un consultorio nuevo sin prueba. No se deduce de "no tiene suscripción". |
+| Condición de exento | sí para los existentes | Los distingue de un consultorio nuevo sin prueba. No se deduce de "no tiene suscripción". Termina para siempre con el primer cobro verificado o la primera promoción. |
 | Extensión: fecha anterior, nueva, quién, cuándo y motivo | si se extiende (D7) | Auditoría. |
 | Momento de la última habilitación del cobro global | sí (D3) | Calcular la fecha límite. |
 | Avisos enviados | sí | Los de la HU-030, también para consultorios que todavía no tienen suscripción. |
@@ -582,9 +588,10 @@ cobro." (Se observó en sandbox, S9.)
 | 72, 48 y 24 h de quien canceló (d) | El de la HU-030 | El de la HU-030 y "Termina el {fecha} a las {hora}." |
 
 Los de 72, 48 y 24 horas no van a quien tiene la suscripción activa y al día (D10), ni a quien volvió a
-suscribirse con días pagos (D11). El de suspensión sale una sola vez por suspensión: autorizar, cancelar o volver a
-suscribirse no lo repiten. Si se espera el primer cobro, sale recién a las 24 horas de autorizar (a). El de un primer
-cobro rechazado sale una vez por cobro, sin repetirse en los reintentos ni salir junto con el de suspensión.
+suscribirse con días pagos (D11). El de suspensión sale una sola vez por suspensión: no lo repiten autorizar, cancelar,
+volver a suscribirse ni la devolución de un mes que ya había terminado. Si se espera el primer cobro, sale recién a las
+24 horas de autorizar (a). El de un primer cobro rechazado sale una vez por cobro, sin repetirse en los reintentos ni
+salir junto con el de suspensión.
 
 ### 4.5 WhatsApp y pacientes
 
@@ -737,7 +744,8 @@ A quien se suscribe ya suspendido y le rechazan el primer cobro se le avisa por 
 **D6. Los 7 días y las promociones.** El plan público queda sin días gratis para todos, incluidos los
 exentos que decidan suscribirse. `allowTrial` se conserva como excepción que Arzium asigna a mano, con
 tarjeta y siempre después de la prueba de Numa. **Consecuencia:** un exento que se suscribe paga al
-autorizar, salvo promoción. Las suscripciones ya autorizadas con 7 días no cambian.
+autorizar, salvo promoción, y con ese primer cobro deja de ser exento para siempre, aunque después se le devuelva. Las
+suscripciones ya autorizadas con 7 días no cambian.
 
 **D7. Extender una prueba.** Arzium puede hacerlo por script, con motivo y registro, también si ya
 venció, y solo si no hay una suscripción autorizada. **Consecuencia:** lo hace alguien con acceso al
