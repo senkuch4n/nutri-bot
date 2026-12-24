@@ -1415,14 +1415,15 @@ describe("cobros (HU-029c)", () => {
     expect(await getTenantAccess("tenant-a", grace.endsAt)).toEqual(SUSPENDED);
   });
 
-  it.each<[string, boolean, (debit_date: string) => [Row, Row | null]]>([
+  it.each<[string, boolean, (debit_date: string) => [Row, Row | null], boolean?]>([
     ["reports its debit date", false, (debit_date) => [{ debit_date }, DECLINED]],
     ["comes without the date of an already scheduled charge", true, () => [{ debit_date: undefined }, DECLINED]],
     ["is already a retry, with another date, of a charge known since it was scheduled", true, () => [{ status: "recycling", retry_attempt: 1 }, null]],
-  ])("a rejection verified 30 hours late keeps its 48 hours when a retry moves the debit date (it %s)", async (_name, scheduled, rejection) => {
+    ["has no date, like the charge we knew since it was scheduled", true, () => [{ debit_date: undefined }, DECLINED], true],
+  ])("a rejection verified 30 hours late keeps its 48 hours when a retry moves the debit date (it %s)", async (_name, scheduled, rejection, undated) => {
     const { row, trialEnd } = await trialEndedA(HOUR);
     if (scheduled) {
-      invoice(row, "1001", { debit_date: trialEnd.toISOString(), status: "scheduled" }, null);
+      invoice(row, "1001", { debit_date: undated ? undefined : trialEnd.toISOString(), status: "scheduled" }, null);
       expect(await sync("1001")).toBe("applied");
     }
     advance(DAY + 5 * HOUR);

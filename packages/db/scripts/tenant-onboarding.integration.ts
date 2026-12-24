@@ -356,6 +356,14 @@ test("Trial: a Google account that used one, of Numa or of Mercado Pago, gets it
   }
 });
 
+test("Trial: a Mercado Pago trial of the clinic counts even if another person authorized it", async () => {
+  const { userId, clinic: { tenantId } } = await createProvisioningFixture("hu036-clinic-mp", "Consultorio con prueba MP");
+  const other = await createVerifiedIdentity("hu036-clinic-mp-other", "hu036-clinic-mp-other@example.test");
+  await prisma.tenantSubscription.create({ data: { ...trialSubscription(other, tenantId, "hu036-clinic-mp"), authorizedAt: now } });
+  await complete(userId, tenantId, later);
+  assert.deepEqual(await trialOf(tenantId), { tenantId, usedByUserId: null, startedAt: later, endsAt: later });
+});
+
 test("Trial: the database itself refuses a second trial, a backwards window and an invalid extension or deferral", async () => {
   const { userId, clinic: { tenantId } } = await createProvisioningFixture("hu036-trial-checks", "Consultorio con prueba");
   const other = await createProvisioningFixture("hu036-trial-none", "Consultorio sin prueba");
@@ -377,11 +385,11 @@ test("Trial: the database itself refuses a second trial, a backwards window and 
 });
 
 test("Backfill: clinics registered before the trial are exempt; an unfinished one starts its trial when it completes", async () => {
-  const before = ["before-registered", "before-unfinished", "legacy-tenant"];
+  const before = ["before-registered", "before-secondary", "before-unfinished", "legacy-tenant"];
   const exempt = () => prisma.tenant.findMany({ where: { billingExemptAt: { not: null } }, orderBy: { id: "asc" }, select: { id: true } });
   assert.deepEqual(await exempt(), [{ id: "before-registered" }, { id: "legacy-tenant" }]);
   assert.equal(await prisma.tenantTrial.count({ where: { tenantId: { in: before } } }), 0);
-  assert.deepEqual(await Promise.all(before.map(hasOwnPanelAccess)), [true, false, true]);
+  assert.deepEqual(await Promise.all(before.map(hasOwnPanelAccess)), [true, false, false, true]);
 
   // Sending the form again does not turn an exempt clinic into one on trial.
   await complete("owner-registered", "before-registered", later);

@@ -96,6 +96,7 @@ describe("resolveNumaTrialStage", () => {
     ["4: rechazado sin las 48 horas, en solo lectura", lateDeclined, {}, after(31), none],
     ["5: sin prueba de Numa", null, { trial: null, billingEnabledAt: after(-1) }, end, none],
     ["5: ya pagó y canceló", { ...paid, status: "CANCELED", paidUntil: end }, switchedOn, after(13), none],
+    ["5: devuelto y cancelado, con las 72 horas", { ...refunded, status: "CANCELED", canceledAt: after(-1) }, switchedOn, after(13), none],
     ["5: rechazo de una renovación, no del primer cobro", { ...paid, status: "PAST_DUE", paidUntil: end, renewalRejectedAt: after(1) }, switchedOn, after(13), none],
     ["5: activa, sin un pago vigente", { ...paid, paidUntil: null }, switchedOn, after(13), none],
     ["5: ya pagó y se lo devolvieron", refunded, {}, after(101), none],

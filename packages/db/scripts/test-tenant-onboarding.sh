@@ -47,8 +47,9 @@ export DATABASE_URL="postgresql://postgres:$pass@$binding/tenant_onboarding"
 export HOME="$scratch/home" TMPDIR="$scratch/tmp" NO_UPDATE_NOTIFIER=1
 export PRISMA_HIDE_UPDATE_MESSAGE=1 TENANT_ONBOARDING_DISPOSABLE=1
 "$prisma_cli" migrate deploy --schema "$scratch/pre/schema.prisma"
-# Clinics from before the trial, next to the legacy-tenant created by its own migration: one registered and one
-# whose owner has not finished the form. Plain SQL: the Prisma client already expects the new columns.
+# Clinics from before the trial, next to the legacy-tenant created by its own migration: one registered, one whose
+# owner has not finished the form and one with only a secondary agenda, which is not a complete registration either.
+# Plain SQL: the Prisma client already expects the new columns.
 docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d tenant_onboarding <<'SQL'
 INSERT INTO "Tenant" (id, name, "timeZone") VALUES
   ('before-registered', 'Consultorio previo', 'America/Argentina/Buenos_Aires'),
@@ -61,6 +62,10 @@ INSERT INTO "TenantMembership" ("tenantId", "userId", role) VALUES
 INSERT INTO "Professional" (id, "tenantId", name, email, timezone, "updatedAt")
 VALUES (100, 'before-registered', 'Profesional previa', 'before-registered@example.test', 'America/Argentina/Buenos_Aires', now());
 INSERT INTO "Agenda" (id, "tenantId", "professionalId", "isPrimary") VALUES ('before-agenda', 'before-registered', 100, true);
+INSERT INTO "Tenant" (id, name, "timeZone") VALUES ('before-secondary', 'Solo agenda secundaria', 'America/Argentina/Buenos_Aires');
+INSERT INTO "Professional" (id, "tenantId", name, email, timezone, "updatedAt")
+VALUES (101, 'before-secondary', 'Secundaria', 'secondary@example.test', 'America/Argentina/Buenos_Aires', now());
+INSERT INTO "Agenda" (id, "tenantId", "professionalId", "isPrimary") VALUES ('before-secondary-agenda', 'before-secondary', 101, false);
 SQL
 "$prisma_cli" migrate deploy --schema "$scratch/prisma/schema.prisma"
 "$tsx_cli" --test "$root/packages/db/scripts/tenant-onboarding.integration.ts"

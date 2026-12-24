@@ -93,6 +93,7 @@ describe("startTenantTrial", () => {
   it.each([
     ["Numa", { trials: [trial({ tenantId: "clinic-b" })] }],
     ["Mercado Pago", { subs: [mpTrial()] }],
+    ["Mercado Pago con otra persona, en el mismo consultorio,", { subs: [mpTrial({ tenantId: "clinic-a", startedByUserId: "eva" })] }],
   ])("ya usó la de %s → queda como una prueba vencida, sin titular (N2)", async (_name, rows) => {
     Object.assign(db, rows);
     await startTenantTrial(tx, { ...ANA, now });
