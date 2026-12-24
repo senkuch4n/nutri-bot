@@ -15,8 +15,8 @@ Full requirements: `docs/hu-prueba-sin-tarjeta.md` (D1–D11 and scenarios). Des
 
 ## Tasks
 
-- T1 — S1, S5 | C1: schema, start of the trial, retry that moved the debit date | writer + independent verification | PR 1, pending.
-- T2 — S1–S5, S7 | C2: pure policy | writer + independent verification | PR 1, pending.
+- T1 — S1, S5 | C1: schema, start of the trial, retry that moved the debit date | writer + independent verification | PR 1, checks passed; `ce6b4f8`; independent verification with T2.
+- T2 — S1–S5, S7 | C2: pure policy | writer + independent verification | PR 1, checks passed; `0f4bece` (`8255208` completes T1); independent verification running.
 - T3 — S1, S2, S4 | C3: facts, billing switch, panel gate | writer + independent verification | PR 2, pending.
 - T4 — S3 | C4: checkout aligned with the trial | writer + independent verification | PR 2, pending.
 - T5 — S2, S4, S7 | C5: notices, including the email for a rejected first charge | writer + independent verification | PR 3, pending.
@@ -31,3 +31,5 @@ Full requirements: `docs/hu-prueba-sin-tarjeta.md` (D1–D11 and scenarios). Des
 - L2 — 2026-12-22/23: D1–D11 and P1–P10 validated by the user, one by one (HU section 8, SDD section 10).
 - L3 — 2026-12-23: HU-030 merged as `1008e68`. Its review and browser walkthrough left defects a–e to this story (SDD section 0); the message of each refused action went to HU-038.
 - L4 — 2026-12-23: delivery as five pull requests to `develop`, each reviewed by imleticio and publishable with billing off.
+- L5 — 2026-12-24, T1 `ce6b4f8`: 3379 core and db tests, four typechecks, and the onboarding (14/14), subscriptions (10/10) and license probes against disposable Postgres, rerun by the parent. A registration finished by the old code between `migrate` and `up -d` gets neither trial nor exemption: deploy with sign-up closed (SDD section 9).
+- L6 — 2026-12-24, T2 `0f4bece`: 3490 core and db tests, the 22 HU-030 policy tests unedited, 5000 generated cases against an oracle. Findings for the design: canceling after the deferred first charge date moves the suspension (C4); a canceled clinic that subscribes late with a rejected card reads as `trial_ended` (C3).
