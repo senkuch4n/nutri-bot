@@ -92,6 +92,15 @@ describe("Inicio", () => {
     expect(html).toContain("No hay turnos esperando la seña.");
   });
 
+  it("no muestra teléfonos: con nombre, ninguno; sin nombre, desenfocado", () => {
+    const unnamed = turno("x", "", `${D}12:30`, `${D}13:00`);
+    expect(render({ today: TODAY, next: LATER, awaiting: AWAITING })).not.toContain("0000");
+    const awaiting = [{ ...unnamed, status: "AWAITING_PAYMENT" as const }];
+    const html = render({ today: [unnamed], next: unnamed, awaiting });
+    expect(html.match(/blur-\[4px\]/g)).toHaveLength(3);
+    expect(html).not.toContain("555-0000");
+  });
+
   it("sin nada agendado", () => {
     expect(render()).toContain("Sin turnos próximos");
   });
