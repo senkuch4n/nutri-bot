@@ -1833,8 +1833,8 @@ model SubscriptionCharge {
   approvedAt                     DateTime?
   /// Primera observación verificada de REJECTED o RECYCLING, no la fecha del débito.
   firstVerifiedRejectedAt        DateTime?
-  /// HU-036 (defecto b): debitDate al verificarse el primer rechazo. Un reintento no la mueve. null = sin rechazo, o
-  /// rechazado antes de esta HU.
+  /// HU-036 (defecto b): la fecha de débito más temprana que se conocía del cobro al ver su primer rechazo. Después no
+  /// cambia, aunque un reintento corra debitDate. null = sin rechazo, o rechazado antes de esta HU.
   rejectedDebitDate              DateTime?
   /// Período que cubre. Se asigna UNA vez, al pasar a APPROVED; nunca se recalcula (X11).
   periodStart                    DateTime?

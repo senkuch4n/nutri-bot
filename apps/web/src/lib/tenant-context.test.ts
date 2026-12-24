@@ -50,6 +50,7 @@ vi.mock("@nutri-bot/db/domain", () => ({
   loadAccessFacts: mocks.loadAccessFacts,
   getTenantSubscriptionGate: mocks.getTenantSubscriptionGate,
   hasVerifiedTenantEnrollment: vi.fn().mockResolvedValue(false),
+  hasOwnPanelAccess: vi.fn().mockResolvedValue(false),
   recordSupportRequest: mocks.recordSupportRequest,
   TenantScopeError: mocks.TenantScopeError,
   resolvePrimaryAgenda: async (db: unknown, tenantId: string, select: unknown) => {

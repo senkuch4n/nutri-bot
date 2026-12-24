@@ -181,9 +181,9 @@ describe("precedence table (HU-036)", () => {
     ["authorized with the trial over, within the 72 hours", late, { ...switchedOn, firstChargePendingSince: after(30) }, after(67, -1), full("billing_deadline", after(67))],
     ["authorized with the trial over, after canceling an aligned one", alignedCanceled, { trial: numaTrial, firstChargePendingSince: after(30) }, after(30), readOnly],
     ["authorized with the trial over, charge rejected: no grace", { ...late, status: "PAST_DUE" }, { trial: numaTrial }, after(31), readOnly],
+    ["the same, after canceling an aligned one", alignedCanceled, { trial: numaTrial, firstChargeRejectedAt: after(31) }, after(31), readOnly],
     ["fully refunded with an active subscription", refunded, { trial: numaTrial }, end, readOnly],
     ["fully refunded and canceled: she did pay", { ...refunded, status: "CANCELED", canceledAt: after(-4) }, { trial: numaTrial }, end, readOnly],
-    ["exempt again after the refund of its only payment", refunded, { exempt: true }, end, full("exempt")],
     ["exempt with its first charge pending", late, { exempt: true, firstChargePendingSince: after(30) }, after(31), full("exempt")],
     ["exempt with its first charge rejected", { ...late, status: "PAST_DUE" }, { exempt: true }, after(31), full("exempt")],
     ["paid and canceled, no coverage left, billing off", paidThenCanceled, billingOff, after(24 * 90), full("billing_off")],
@@ -281,7 +281,7 @@ describe("generated comparison with the table (HU-036)", () => {
     const trialEnd = pick(null, around(), around()), billingEnabledAt = pick(null, after(-9_999), after(-9_999), past());
     const [paidUntil, trialEndsAt] = pick([null, null], [around(), null], [null, around()], [around(), around()]);
     const covered = +(paidUntil ?? 0) || +(trialEndsAt ?? 0), exempt = !trialEnd && !covered && pick(true, false);
-    const own = { exempt, billingEnabledAt, trial: trialEnd && { startedAt: after(-9_999), endsAt: trialEnd }, firstChargePendingSince: null };
+    const own = { ...NO_OWN_ACCESS, exempt, billingEnabledAt, trial: trialEnd && { startedAt: after(-9_999), endsAt: trialEnd } };
     if (!covered && pick(true, false)) return [pick(null, checkout), own];
 
     const authorizedAt = covered ? new Date(Math.min(+end, Math.max(+(paidUntil ?? 0), +(trialEndsAt ?? 0))) - pick(0, 24, 480) * HOUR) : past();
@@ -290,8 +290,9 @@ describe("generated comparison with the table (HU-036)", () => {
     const renewalRejectedAt = rejectedAt && canceledAt && canceledAt <= rejectedAt ? null : rejectedAt; // once canceled, none is recorded
     const status = canceledAt ? "CANCELED" : renewalRejectedAt ? "PAST_DUE" : paidUntil ? "ACTIVE" : trialEndsAt ? "TRIALING" : "PENDING";
     const coverageRevokedAt = covered ? pick(null, null, null, since()) : null;
-    const pending = status === "PENDING" ? authorizedAt : canceledAt && pick(null, past()); // canceled: another one, authorized later
-    return [{ enrolled: true, status, authorizedAt, canceledAt, trialEndsAt, paidUntil, renewalRejectedAt, coverageRevokedAt }, { ...own, firstChargePendingSince: pending }];
+    const open = status === "PENDING" ? authorizedAt : canceledAt && pick(null, past()); // canceled: another one, authorized later
+    const firstCharge = pick({ firstChargePendingSince: open }, { firstChargeRejectedAt: open });
+    return [{ enrolled: true, status, authorizedAt, canceledAt, trialEndsAt, paidUntil, renewalRejectedAt, coverageRevokedAt }, { ...own, ...firstCharge }];
   }
 
   /** The table of the SDD, row by row and with its letters, for what was known at `t`: mode, reason and end. */
@@ -299,7 +300,8 @@ describe("generated comparison with the table (HU-036)", () => {
     const until = (date?: Date | null) => (date ? +date : -Infinity), when = (date?: Date | null) => (date ? +date : Infinity);
     const P = until(facts?.paidUntil), F = until(facts?.trialEndsAt), T = until(own.trial?.endsAt), E = when(own.billingEnabledAt);
     const authorized = when(facts?.authorizedAt), canceled = when(facts?.canceledAt), rejected = when(facts?.renewalRejectedAt);
-    const revoked = when(facts?.coverageRevokedAt), another = canceled <= t ? when(own.firstChargePendingSince) : Infinity;
+    const revoked = when(facts?.coverageRevokedAt);
+    const another = canceled <= t ? Math.min(when(own.firstChargePendingSince), when(own.firstChargeRejectedAt)) : Infinity;
     const last = Math.max(P, F), awaited = authorized <= last && t < canceled && t < rejected && (t < revoked || revoked < last);
     const extensions: [string, number][] = [
       ["billing_deadline", Math.max(T, E + 72 * HOUR)],

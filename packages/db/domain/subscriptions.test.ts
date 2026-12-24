@@ -3,7 +3,7 @@
 // El falso createPreapproval IGNORA la idempotency key (cada llamada crea otra, como MP en S4): ningún test
 // puede pasar apoyándose en ella.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { addBillingPeriod, formatPrice } from "@nutri-bot/core";
+import { addBillingPeriod, formatPrice, resolveTenantLicense, tenantSuspendedAt } from "@nutri-bot/core";
 
 type Row = Record<string, any>;
 
@@ -13,6 +13,9 @@ const db = vi.hoisted(() => ({
   subs: [] as Row[],
   events: [] as Row[],
   charges: [] as Row[],
+  /** billingExemptAt y trial por consultorio; sin entrada, ninguno de los dos. */
+  tenants: {} as Record<string, Row>,
+  switches: [] as Row[],
   seq: 1,
   /** createdAt de las filas nuevas = el reloj del test (+ seq para desempatar). */
   clockMs: 0,
@@ -155,6 +158,23 @@ const mocks = vi.hoisted(() => {
         return { ...row };
       }),
     },
+    tenant: {
+      findUnique: vi.fn(async ({ where }: { where: Row }) => ({ billingExemptAt: null, trial: null, ...db.tenants[where.id] })),
+    },
+    subscriptionBillingSwitch: {
+      findUnique: vi.fn(async (args: Row) => project(db.switches.find((s) => matches(s, args.where)), args)),
+      createMany: vi.fn(async ({ data, skipDuplicates }: { data: Row[]; skipDuplicates?: boolean }) => {
+        const rows = data.filter((row) => !db.switches.some((s) => s.mode === row.mode));
+        if (!skipDuplicates && rows.length < data.length) throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+        db.switches.push(...rows.map((row) => ({ ...row })));
+        return { count: rows.length };
+      }),
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const rows = db.switches.filter((s) => matches(s, where));
+        for (const row of rows) Object.assign(row, data);
+        return { count: rows.length };
+      }),
+    },
     subscriptionEvent: {
       create: vi.fn(async ({ data }: { data: Row }) => {
         db.events.push({ ...data });
@@ -183,6 +203,7 @@ import {
   reconcileSubscriptionRefunds,
   startTenantSubscription,
   syncAuthorizedPayment,
+  syncSubscriptionBillingSwitch,
   syncSubscriptionByPreapprovalId,
   syncSubscriptionPayment,
 } from "./subscriptions";
@@ -332,6 +353,8 @@ beforeEach(() => {
   db.offers = [];
   db.subs = [];
   db.events = [];
+  db.tenants = {};
+  db.switches = [{ mode: "SANDBOX", enabledAt: new Date(0) }]; // cobro prendido hace mucho: rige la HU-030
   db.seq = 1;
   mp = fakeMercadoPago();
 });
@@ -1496,7 +1519,7 @@ describe("cobros (HU-029c)", () => {
     });
     expect(await syncSubscriptionPayment(PAY("1001"), "WEBHOOK", {}, deps())).toBe("applied");
     expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
-    expect(await readTenantLicenseFacts("tenant-a")).toMatchObject({ paidUntil: null, coverageRevokedAt: clock });
+    expect((await readTenantLicenseFacts("tenant-a")).subscription).toMatchObject({ paidUntil: null, coverageRevokedAt: clock });
   });
 
   it("a late approval of an earlier charge closes an older rejection: the next period keeps its margin and grace", async () => {
@@ -1988,6 +2011,223 @@ describe("cobros (HU-029c)", () => {
       await sync("1002");
       const view = await getTenantSubscriptionView(A, OWNER_A, deps());
       expect(view.pastDueReasonText).toBe("el medio de pago fue rechazado");
+    });
+  });
+
+  describe("prueba de Numa, exentos y cobro prendido (HU-036)", () => {
+    // Las horas de estos casos se cuentan desde el arranque. Salvo que diga otra cosa, ahí termina la prueba de Numa.
+    let start: Date;
+    const at = (hour: number, ms = 0) => new Date(+start + hour * HOUR + ms);
+    const hourOf = (date: Date) => (+date - +start) / HOUR;
+    const open = () => subsOf("tenant-a").find((s) => s.status !== "CANCELED")!;
+    const license = async () => (({ mode, reason }) => `${mode} ${reason}`)(await getTenantAccess("tenant-a", clock));
+    const own = async () => (await readTenantLicenseFacts("tenant-a")).own;
+    const trialEndsAt = (hour: number) => ({ trial: { startedAt: at(hour - 30 * 24), endsAt: at(hour) } });
+    let lastInvoice: number;
+    const charge = (payment?: Row) => {
+      invoice(open(), String(++lastInvoice), {}, payment);
+      return sync(String(lastInvoice));
+    };
+    const giveBack = (status: "refunded" | "charged_back") => {
+      const id = db.charges.filter((c) => c.status === "APPROVED").at(-1)!.mercadoPagoPaymentId as string;
+      mp.payments.set(id, { id: Number(id), status, transaction_amount: 60000, transaction_amount_refunded: 60000 });
+      return syncSubscriptionPayment(id, "WEBHOOK", {}, deps());
+    };
+    const EVENTS = {
+      authorize: async () => {
+        await startA();
+        mp.authorize(open().mercadoPagoPreapprovalId);
+        return syncSubscriptionByPreapprovalId(open().mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+      },
+      approve: () => charge(),
+      decline: () => charge(DECLINED),
+      /** Mercado Pago reintenta el último cobro rechazado y corre su fecha. */
+      retry: () => {
+        invoice(open(), String(lastInvoice), { status: "recycling", retry_attempt: 1 }, null);
+        return sync(String(lastInvoice));
+      },
+      cancel: () => cancelTenantSubscription(A, OWNER_A, deps()),
+      refund: () => giveBack("refunded"),
+      chargeback: () => giveBack("charged_back"),
+    };
+    type Path = [hour: number, event: keyof typeof EVENTS][];
+    let since: Date | null; // desde cuándo no opera, visto desde afuera
+    let suspensions: number[];
+
+    beforeEach(() => {
+      start = now();
+      since = null;
+      suspensions = [];
+      lastInvoice = 1000;
+      db.plans = [monthly({ trialLength: null, trialUnit: null })];
+      db.tenants["tenant-a"] = trialEndsAt(0);
+    });
+
+    /** Hora por hora con las funciones reales. Todos los límites caen en una hora justa, así que la primera hora en solo
+     *  lectura es el instante en que dejó de operar: esa es la fecha de la suspensión, y no cambia hasta que vuelva.
+     *  Devuelve las horas en que empezó cada una. */
+    async function live(until: number, path: Path = []) {
+      const look = async () => {
+        const { subscription, own } = await readTenantLicenseFacts("tenant-a");
+        const readOnly = resolveTenantLicense(subscription, clock, own).mode === "read_only";
+        if (readOnly && !since) suspensions.push(hourOf(since = now()));
+        if (!readOnly) since = null;
+        expect(tenantSuspendedAt(subscription, clock, own), `hora ${hourOf(clock)}`).toEqual(since);
+        // P6: con el cobro apagado, en el mismo estado, opera.
+        expect(resolveTenantLicense(subscription, clock, { ...own, billingEnabledAt: null }).mode).toBe("full");
+      };
+      for (; hourOf(clock) <= until; advance(HOUR)) {
+        await look();
+        for (const [, event] of path.filter(([hour]) => hour === hourOf(clock))) {
+          expect(await EVENTS[event](), `hora ${hourOf(clock)}: ${event}`).toEqual(event === "cancel" ? { ok: true } : "applied");
+          await look();
+        }
+      }
+      expect(mocks.prisma.subscriptionBillingSwitch.createMany).not.toHaveBeenCalled(); // solo lo escribe el bot
+      expect(mocks.prisma.subscriptionBillingSwitch.updateMany).not.toHaveBeenCalled();
+      return suspensions;
+    }
+
+    const NONE = { trial: null }, EXEMPT = { billingExemptAt: new Date(0) };
+    // Un mes pago a la hora 11 termina a la 731 (abril).
+    it.each<[string, Row, Path, number, number[], string]>([
+      ["autoriza y el cobro se verifica en una hora", {}, [[10, "authorize"], [11, "approve"]], 40, [0], "full paid"],
+      ["autoriza y cancela tres veces", {}, [[10, "authorize"], [12, "cancel"], [40, "authorize"], [70, "cancel"], [80, "authorize"], [81, "cancel"]], 120, [0], "read_only trial_ended"],
+      ["autoriza y el cobro no llega nunca", {}, [[10, "authorize"]], 60, [0], "read_only suspended"],
+      ["autoriza una hora antes del límite y se verifica dos horas después", { enabled: -24 }, [[47, "authorize"], [49, "approve"]], 60, [48], "full paid"],
+      ["lo mismo, y el cobro no llega nunca", { enabled: -24 }, [[47, "authorize"]], 100, [48], "read_only suspended"],
+      ["paga un mes, cancela, el mes termina y se lo devuelven", {}, [[10, "authorize"], [11, "approve"], [20, "cancel"], [760, "refund"]], 770, [0, 731], "read_only suspended"],
+      ["lo mismo con un contracargo", {}, [[10, "authorize"], [11, "approve"], [20, "cancel"], [760, "chargeback"]], 770, [0, 731], "read_only suspended"],
+      ["paga un mes, no cancela y se lo devuelven terminado, con el margen vencido", {}, [[10, "authorize"], [11, "approve"], [760, "refund"]], 770, [0, 755], "read_only suspended"],
+      ["lo mismo, dentro de las 24 horas de margen", {}, [[10, "authorize"], [11, "approve"], [740, "refund"]], 770, [0, 755], "read_only suspended"],
+      ["un reintento después de esa devolución no quita la gracia", {}, [[10, "authorize"], [11, "approve"], [733, "decline"], [735, "refund"], [745, "retry"]], 790, [0, 781], "read_only suspended"],
+      ["sin prueba ni exención: cancela, vuelve y se rechaza", NONE, [[10, "authorize"], [20, "cancel"], [30, "authorize"], [40, "decline"]], 60, [10], "read_only suspended"],
+      ["exento: autoriza, se rechaza, cancela y vuelve", { ...NONE, ...EXEMPT }, [[10, "authorize"], [11, "decline"], [20, "retry"], [30, "cancel"], [40, "authorize"]], 60, [], "full exempt"],
+      ["exento: paga y se lo devuelven con el mes en curso", { ...NONE, ...EXEMPT }, [[10, "authorize"], [11, "approve"], [100, "refund"]], 120, [100], "read_only suspended"],
+      ["exento: lo mismo con un contracargo, y cancela", { ...NONE, ...EXEMPT }, [[10, "authorize"], [11, "approve"], [100, "chargeback"], [110, "cancel"]], 120, [100], "read_only suspended"],
+      ["exento: paga, cancela y se lo devuelven terminado", { ...NONE, ...EXEMPT }, [[10, "authorize"], [11, "approve"], [20, "cancel"], [760, "refund"]], 770, [731], "read_only suspended"],
+    ])("recorrido: %s", async (_name, { enabled, ...tenant }, path, until, suspensions, final) => {
+      Object.assign(db.tenants["tenant-a"]!, tenant);
+      if (enabled) db.switches = [{ mode: "SANDBOX", enabledAt: at(enabled) }];
+      expect(await live(until, path)).toEqual(suspensions);
+      expect(await license()).toBe(final);
+    });
+
+    it("canceló con días gratis, volvió tarde y se rechazó: suspended, con la misma fecha y el primer rechazo", async () => {
+      db.tenants["tenant-a"] = trialEndsAt(48);
+      db.plans = [monthly()]; // 7 días gratis, una sola vez: terminan a la hora 168
+      expect(await live(169, [[0, "authorize"], [24, "cancel"]])).toEqual([168]);
+      expect(await license()).toBe("read_only trial_ended");
+
+      await live(180, [[175, "authorize"]]);
+      expect([await license(), (await own()).firstChargePendingSince]).toEqual(["read_only suspended", at(175)]);
+      // Ni un reintento ni otro cobro rechazado mueven la fecha.
+      await live(200, [[181, "decline"], [190, "retry"], [195, "decline"]]);
+      expect([await license(), await own()]).toMatchObject(["read_only suspended", { firstChargePendingSince: null, firstChargeRejectedAt: at(181) }]);
+      expect(await live(210, [[205, "cancel"]])).toEqual([168]);
+      expect([await license(), (await own()).firstChargeRejectedAt]).toEqual(["read_only trial_ended", null]);
+    });
+
+    it("firstChargeRejectedAt es nulo si el rechazo dio las 48 horas, si hubo un cobro aprobado o si espera el cobro", async () => {
+      await live(12, [[10, "authorize"], [11, "approve"]]);
+      expect(await own()).toMatchObject({ firstChargePendingSince: null, firstChargeRejectedAt: null });
+      await live(733, [[733, "decline"]]);
+      expect([await license(), (await own()).firstChargeRejectedAt]).toEqual(["full grace", null]);
+      await live(800, [[790, "decline"]]); // otra cuota, ya suspendida: pagó una vez, no es su primer cobro
+      expect([await license(), (await own()).firstChargeRejectedAt]).toEqual(["read_only suspended", null]);
+    });
+
+    it.each([
+      ["en prueba", () => trialEndsAt(48), { mode: "full", reason: "numa_trial" }, "read_only trial_ended"],
+      ["exento", () => EXEMPT, { mode: "full", reason: "exempt" }, "full exempt"],
+    ] as const)("%s: un checkout abierto o abandonado no cambia nada", async (_name, tenant, access, final) => {
+      db.tenants["tenant-a"] = tenant();
+      for (const step of [() => startA(), () => mp.cancelPreapproval(open().mercadoPagoPreapprovalId), () => startA()]) {
+        const before = await getTenantAccess("tenant-a", clock);
+        expect(before).toMatchObject(access);
+        await step();
+        const checkout = subsOf("tenant-a").find((s) => s.mercadoPagoStatus === "pending");
+        if (checkout) await syncSubscriptionByPreapprovalId(checkout.mercadoPagoPreapprovalId, "WEBHOOK", {}, deps());
+        expect(await getTenantAccess("tenant-a", clock)).toEqual(before);
+      }
+      expect(subsOf("tenant-a").map((s) => [s.status, s.authorizedAt])).toEqual([["CANCELED", null], ["PENDING", null]]);
+      advance(48 * HOUR);
+      expect(await license()).toBe(final);
+    });
+
+    it("un cobro verificado antes que su autorización da acceso: paid", async () => {
+      await startA();
+      await charge();
+      expect((await readTenantLicenseFacts("tenant-a")).subscription).toMatchObject({ enrolled: false, authorizedAt: null });
+      expect(await getTenantAccess("tenant-a", clock)).toEqual({ mode: "full", reason: "paid", endsAt: open().paidUntil });
+    });
+
+    it("la prueba termina en la hora justa, sin tocar a otro consultorio", async () => {
+      db.tenants["tenant-b"] = trialEndsAt(1);
+      expect(await getTenantAccess("tenant-a", at(0, -1))).toEqual({ mode: "full", reason: "numa_trial", endsAt: at(0) });
+      expect(await getTenantAccess("tenant-a", at(0))).toEqual({ mode: "read_only", reason: "trial_ended" });
+      expect(await getTenantAccess("tenant-b", at(0))).toEqual({ mode: "full", reason: "numa_trial", endsAt: at(1) });
+    });
+
+    describe("lecturas", () => {
+      // Abierta, rechazada y sin gracia: hace las cinco lecturas.
+      const READS = ["tenantSubscription.findMany", "tenant.findUnique", "subscriptionBillingSwitch.findUnique", "subscriptionCharge.findMany", "subscriptionCharge.findMany"];
+      const read = (name: string) => name.split(".").reduce((node, key) => node[key], mocks.prisma) as ReturnType<typeof vi.fn>;
+      beforeEach(async () => {
+        await EVENTS.authorize();
+        await EVENTS.decline();
+        vi.clearAllMocks();
+      });
+
+      it("todas van por la transacción recibida", async () => {
+        const seen: string[] = [];
+        const tx: Row = {};
+        for (const name of new Set(READS)) {
+          const [model, method] = name.split(".") as [string, string];
+          const original = read(name).getMockImplementation()!;
+          tx[model] = { [method]: (...args: unknown[]) => (seen.push(name), original(...args)) };
+        }
+        expect(await getTenantAccess("tenant-a", clock, tx as never)).toEqual({ mode: "read_only", reason: "suspended" });
+        expect(seen).toEqual(READS);
+        for (const name of READS) expect(read(name)).not.toHaveBeenCalled();
+      });
+
+      it.each(READS.map((name, i) => [i + 1, name] as const))("si falla la %i (%s), tira: no es exento, vencido ni cobro apagado", async (n, name) => {
+        db.tenants["tenant-a"] = EXEMPT;
+        if (n === 5) read(name).mockResolvedValueOnce([]);
+        read(name).mockRejectedValueOnce(new Error("db down"));
+        await expect(getTenantAccess("tenant-a", clock)).rejects.toThrow("db down");
+      });
+    });
+
+    describe("cobro prendido o apagado (D3)", () => {
+      const set = (env: Record<string, string | undefined>) => syncSubscriptionBillingSwitch({ env, now });
+
+      it("prenderlo guarda la hora una vez: ni un reinicio ni dos corridas a la vez la mueven", async () => {
+        db.switches = [];
+        expect(await license()).toBe("full billing_off");
+        expect((await Promise.all([set(ENV), set(ENV)])).sort()).toEqual(["enabled", "unchanged"]);
+        const deadline = { mode: "full", reason: "billing_deadline", endsAt: at(72) };
+        expect(await getTenantAccess("tenant-a", clock)).toEqual(deadline);
+        advance(71 * HOUR);
+        expect(await set(ENV)).toBe("unchanged");
+        expect(await getTenantAccess("tenant-a", at(72, -1))).toEqual(deadline);
+        expect(await getTenantAccess("tenant-a", at(72))).toEqual({ mode: "read_only", reason: "trial_ended" });
+      });
+
+      it.each([["apagado", {}], ["mal configurado", { ...ENV, ARZIUM_MERCADOPAGO_ACCESS_TOKEN: "" }]])("%s: opera quien estaba suspendido, y al prenderlo hay otras 72 horas", async (_name, env) => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        await EVENTS.authorize();
+        await EVENTS.decline();
+        expect(await license()).toBe("read_only suspended");
+        expect([await set(env), await set(env)]).toEqual(["disabled", "unchanged"]);
+        expect(await license()).toBe("full billing_off");
+        advance(100 * HOUR);
+        expect(await set(ENV)).toBe("enabled");
+        expect(await getTenantAccess("tenant-a", at(172, -1))).toEqual({ mode: "full", reason: "billing_deadline", endsAt: at(172) });
+        expect(await getTenantAccess("tenant-a", at(172))).toEqual({ mode: "read_only", reason: "suspended" });
+        warn.mockRestore();
+      });
     });
   });
 });

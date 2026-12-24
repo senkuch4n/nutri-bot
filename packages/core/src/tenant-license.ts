@@ -21,18 +21,20 @@ export type TenantLicenseFacts = {
 
 /** HU-036: what Numa knows about the clinic besides its subscription. */
 export type OwnAccessFacts = {
-  /** Marked as exempt AND still without verified coverage of a subscription. */
+  /** Marked as exempt AND never had verified coverage of a subscription (P2). */
   exempt: boolean;
   /** When billing was last switched on. null = off: nobody is cut (P6). Always present, with a trial or not. */
   billingEnabledAt: Date | null;
   trial: null | { startedAt: Date; endsAt: Date };
   /** Authorization of the open subscription that awaits its first charge without having a trial. null = none. */
   firstChargePendingSince: Date | null;
+  /** First verified rejection of the first charge of the open subscription, if it gave no 48 hours (P5, P10). null = none. */
+  firstChargeRejectedAt: Date | null;
 };
 
 /** Billing switched on long ago and nothing else: the rules of HU-030. */
 export const NO_OWN_ACCESS: OwnAccessFacts = {
-  exempt: false, billingEnabledAt: new Date(0), trial: null, firstChargePendingSince: null,
+  exempt: false, billingEnabledAt: new Date(0), trial: null, firstChargePendingSince: null, firstChargeRejectedAt: null,
 };
 
 export type TenantLicense =
@@ -97,8 +99,9 @@ export function resolveTenantLicense(
   if (at < deadline) return { mode: "full", reason: "billing_deadline", endsAt: deadline };
 
   if (!facts?.enrolled) return own.trial ? { mode: "read_only", reason: "trial_ended" } : { mode: "full", reason: "not_enrolled" };
-  // Another authorized subscription can be waiting for its first charge while `facts` still name the canceled one.
-  const leftWithoutPaying = facts.status === "CANCELED" && !facts.paidUntil && !facts.coverageRevokedAt && !own.firstChargePendingSince;
+  // Another subscription, authorized later, can have its first charge pending or rejected while `facts` still name the canceled one.
+  const leftWithoutPaying = facts.status === "CANCELED" && !facts.paidUntil && !facts.coverageRevokedAt &&
+    !own.firstChargePendingSince && !own.firstChargeRejectedAt;
   return { mode: "read_only", reason: own.trial && leftWithoutPaying ? "trial_ended" : "suspended" };
 }
 

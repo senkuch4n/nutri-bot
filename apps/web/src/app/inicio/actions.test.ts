@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   submit: vi.fn(),
   isPublicOnboardingEnabled: vi.fn(() => false),
   createOnboardingServer: vi.fn(),
+  panelGate: vi.fn(),
+  license: vi.fn(),
   revalidatePath: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw Object.assign(new Error("NEXT_REDIRECT"), { url });
@@ -15,7 +17,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/tenant-context", () => ({ ENABLED_TENANT_IDS: ["legacy-tenant"] }));
-vi.mock("@/lib/onboarding-subscription-gate", () => ({ getTenantSubscriptionGate: vi.fn() }));
+vi.mock("@/lib/onboarding-subscription-gate", () => ({ getPanelSubscriptionGate: mocks.panelGate }));
+vi.mock("@nutri-bot/db/domain", () => ({ getTenantAccess: mocks.license }));
 vi.mock("@/lib/onboarding-server", () => ({
   isPublicOnboardingEnabled: mocks.isPublicOnboardingEnabled,
   createOnboardingServer: mocks.createOnboardingServer,
@@ -43,6 +46,7 @@ describe("submitOnboardingClinicAction", () => {
     mocks.isPublicOnboardingEnabled.mockReturnValue(false);
     mocks.resolve.mockReset().mockResolvedValue({ kind: "denied", reason: "no_membership" });
     mocks.submit.mockReset().mockResolvedValue(undefined);
+    mocks.license.mockReset().mockResolvedValue({ mode: "full", reason: "numa_trial" });
     mocks.createOnboardingServer.mockImplementation((cfg: { onComplete: () => void }) => ({
       resolve: mocks.resolve,
       submit: async (fd: FormData, resumeTenantId?: string) => {
@@ -138,6 +142,30 @@ describe("submitOnboardingClinicAction", () => {
     expect(mocks.submit).toHaveBeenCalledWith(expect.any(FormData), undefined);
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/inicio");
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/");
+  });
+
+  // HU-036: con el cobro prendido, quien ya usó su prueba termina el registro en solo lectura.
+  describe.each([
+    ["alta nueva", { kind: "denied", reason: "no_membership" }],
+    ["registro retomado", { kind: "setup", tenantId: "c1", clinicName: "Consultorio Sur", timeZone: "America/Montevideo" }],
+  ])("%s: a dónde va al terminar", (_name, current) => {
+    beforeEach(() => {
+      mocks.isPublicOnboardingEnabled.mockReturnValue(true);
+      mocks.resolve.mockResolvedValueOnce(current)
+        .mockResolvedValueOnce({ kind: "operational", grant: { kind: "member", tenantId: "c1", role: "OWNER" } });
+    });
+
+    it.each([
+      ["en prueba", async () => ({ mode: "full", reason: "numa_trial" }), "/"],
+      ["en solo lectura", async () => ({ mode: "read_only", reason: "trial_ended" }), "/ajustes/suscripcion"],
+      ["si no se puede leer la licencia: el registro ya se guardó", async () => { throw new Error("db down"); }, "/"],
+    ])("%s", async (_state, license, url) => {
+      mocks.license.mockImplementation(license);
+      await expect(submitOnboardingClinicAction(null, form())).rejects.toMatchObject({ url });
+      expect(mocks.submit).toHaveBeenCalledOnce();
+      expect(mocks.license.mock.calls).toEqual([["c1", expect.any(Date)]]);
+      expect(mocks.createOnboardingServer).toHaveBeenCalledWith(expect.objectContaining({ getTenantSubscriptionGate: mocks.panelGate }));
+    });
   });
 
   it("redirects to /inicio when public onboarding is enabled and subscription stays pending", async () => {

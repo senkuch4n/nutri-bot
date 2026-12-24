@@ -1,19 +1,25 @@
 // HU-026: real server action and real API route enforcement through tenant-context.ts.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { resolveTenantLicense, TEAM_TEXT } from "@nutri-bot/core";
+import { NO_OWN_ACCESS, resolveTenantLicense, TEAM_TEXT } from "@nutri-bot/core";
 import type { TenantSubscriptionGate } from "./onboarding-subscription-access";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   license: vi.fn(),
   hasVerifiedTenantEnrollment: vi.fn(),
+  hasOwnPanelAccess: vi.fn(),
   loadAccessFacts: vi.fn(),
   loadOnboardedClinic: vi.fn(),
   getTenantSubscriptionGate: vi.fn<(_tenantId: string) => Promise<TenantSubscriptionGate>>(),
   resolvePrimaryAgenda: vi.fn(),
   removeTenantMember: vi.fn(),
   appointmentFindMany: vi.fn(),
+  botStatusUpdate: vi.fn(),
+  botStatusCreate: vi.fn(),
+  professionalUpdate: vi.fn(),
+  disconnectMercadoPago: vi.fn(),
+  disconnectGoogle: vi.fn(),
   revalidatePath: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw Object.assign(new Error("NEXT_REDIRECT"), { url });
@@ -27,12 +33,19 @@ vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/auth", () => ({ auth: (handler?: unknown) => handler ?? mocks.auth() }));
 vi.mock("@/lib/onboarding-server", () => ({ loadOnboardedClinic: mocks.loadOnboardedClinic }));
 vi.mock("@nutri-bot/db", () => ({
-  prisma: { appointment: { findMany: mocks.appointmentFindMany } },
+  prisma: {
+    appointment: { findMany: mocks.appointmentFindMany },
+    botStatus: { updateMany: mocks.botStatusUpdate, createMany: mocks.botStatusCreate },
+    professional: { update: mocks.professionalUpdate },
+  },
 }));
+vi.mock("@nutri-bot/db/domain/googleCalendar", () => ({ disconnectGoogleCalendar: mocks.disconnectGoogle }));
 vi.mock("@nutri-bot/db/domain", () => ({
   LEGACY_TENANT_ID: "legacy-tenant",
   getTenantSubscriptionGate: mocks.getTenantSubscriptionGate,
   hasVerifiedTenantEnrollment: mocks.hasVerifiedTenantEnrollment,
+  hasOwnPanelAccess: mocks.hasOwnPanelAccess,
+  disconnectMercadoPagoAccount: mocks.disconnectMercadoPago,
   getTenantAccess: mocks.license,
   loadAccessFacts: mocks.loadAccessFacts,
   removeTenantMember: mocks.removeTenantMember,
@@ -40,7 +53,9 @@ vi.mock("@nutri-bot/db/domain", () => ({
   resolvePrimaryAgenda: mocks.resolvePrimaryAgenda,
 }));
 
+import { disconnectGoogleAction, disconnectMercadoPagoAction, saveGeneralSettingsAction, setBotPausedAction } from "@/app/(panel)/ajustes/actions";
 import { removeTeamMemberAction } from "@/app/(panel)/ajustes/team-actions";
+import { connectWhatsAppAction, disconnectWhatsAppAction } from "@/app/(panel)/ajustes/whatsapp/actions";
 import { GET as getAppointments } from "@/app/api/appointments/route";
 
 import { panelGate } from "@/middleware";
@@ -63,6 +78,7 @@ describe("HU-026 real guard enforcement (panel action + API route)", () => {
     mocks.auth.mockResolvedValue(session);
     mocks.license.mockReset().mockResolvedValue({ mode: "full", reason: "not_enrolled" });
     mocks.hasVerifiedTenantEnrollment.mockResolvedValue(false);
+    mocks.hasOwnPanelAccess.mockResolvedValue(false);
     mocks.loadAccessFacts.mockResolvedValue(ownerFacts);
     mocks.loadOnboardedClinic.mockResolvedValue({ name: "Consultorio Sur", setupComplete: true, timeZone: "America/Montevideo" });
     mocks.getTenantSubscriptionGate.mockResolvedValue("pending");
@@ -149,6 +165,52 @@ describe("HU-026 real guard enforcement (panel action + API route)", () => {
       expect(mocks.license.mock.calls).toEqual([["clinic-new", now]]);
     } finally {
       warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  // HU-036: 1 ms antes del fin de la prueba y en el fin, con el cobro prendido y sin ninguna suscripción.
+  it.each([true, false])("con la prueba de Numa vigente=%s la puerta está abierta; vencida, solo lo que reduce acceso", async (running) => {
+    const endsAt = new Date("2030-01-01T03:00:00Z");
+    const now = new Date(endsAt.getTime() - (running ? 1 : 0));
+    mocks.hasOwnPanelAccess.mockResolvedValue(true);
+    mocks.license.mockImplementation(async (_tenantId, at) => resolveTenantLicense(null, at, {
+      ...NO_OWN_ACCESS, trial: { startedAt: new Date("2029-12-02T03:00:00Z"), endsAt },
+    }));
+    mocks.botStatusCreate.mockResolvedValue({ count: 1 });
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    try {
+      expect((await panelGate(request("/pacientes"))).headers.get("x-middleware-next")).toBe("1");
+      expect((await panelGate(request(appointmentsPath))).headers.get("x-middleware-next")).toBe("1");
+      expect(await requirePageContext()).toMatchObject({ tenantId: "clinic-new", agendaId: "agenda-new" });
+      expect((await getAppointments(request(appointmentsPath))).status).toBe(200);
+
+      const member = new FormData();
+      member.set("userId", "staff-1");
+      expect(await removeTeamMemberAction(null, member)).toEqual({ ok: true });
+      await disconnectWhatsAppAction();
+      await disconnectGoogleAction();
+      await disconnectMercadoPagoAction();
+      await setBotPausedAction(true);
+      for (const write of [mocks.removeTenantMember, mocks.botStatusUpdate, mocks.disconnectGoogle, mocks.disconnectMercadoPago, mocks.professionalUpdate]) {
+        expect(write).toHaveBeenCalledOnce();
+      }
+      expect(mocks.license).not.toHaveBeenCalled();
+
+      const settings = new FormData();
+      settings.set("timezone", "America/Montevideo");
+      settings.set("currency", "UYU");
+      const connect = connectWhatsAppAction();
+      if (running) {
+        await expect(connect).resolves.toBeUndefined();
+        expect(await saveGeneralSettingsAction({ ok: false }, settings)).toEqual({ ok: true });
+      } else {
+        await expect(connect).rejects.toMatchObject({ code: "read_only" });
+        expect(await saveGeneralSettingsAction({ ok: false }, settings)).toMatchObject({ ok: false });
+      }
+      expect(mocks.botStatusCreate).toHaveBeenCalledTimes(running ? 1 : 0);
+      expect(mocks.professionalUpdate).toHaveBeenCalledTimes(running ? 2 : 1);
+    } finally {
       vi.useRealTimers();
     }
   });

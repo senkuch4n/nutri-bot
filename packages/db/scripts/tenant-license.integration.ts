@@ -12,7 +12,10 @@ assert.ok(phase === "write" || phase === "restart");
 globalThis.fetch = async () => { throw new Error("Network fetch disabled in license probe"); };
 
 const { prisma } = await import("../index");
-const { getTenantAccess, syncAuthorizedPayment, syncSubscriptionPayment } = await import("../domain/subscriptions");
+const {
+  cancelTenantSubscription, getTenantAccess, startTenantSubscription, syncAuthorizedPayment, syncSubscriptionBillingSwitch,
+  syncSubscriptionByPreapprovalId, syncSubscriptionPayment,
+} = await import("../domain/subscriptions");
 const { listCurrentOwnerLicenseNotices, runTenantLicenseNoticeEmails } = await import("../domain/tenant-license-notices");
 const { checkReminderRetirement } = await import("./tenant-license-reminders.integration");
 type Gateway = import("../domain/subscriptionsGateway").ArziumMercadoPagoGateway;
@@ -141,6 +144,112 @@ function captureEmails(status: EmailResult["status"] = "accepted") {
   return { messages, send };
 }
 
+// HU-036 (D3). Without this row billing counts as off and nobody is ever suspended.
+const billingSince = new Date("2026-01-01T00:00:00Z");
+const switchBilling = (at: Date, enabled = "true") =>
+  syncSubscriptionBillingSwitch({ env: { ...env, ARZIUM_SUBSCRIPTIONS_ENABLED: enabled }, now: () => at });
+
+/** Two runs at once, as when the bot starts next to its own cron: one of them stores the instant. */
+async function switchOnTwice(at: Date) {
+  assert.deepEqual((await Promise.all([switchBilling(at), switchBilling(at)])).sort(), ["enabled", "unchanged"]);
+  assert.deepEqual(await prisma.subscriptionBillingSwitch.findMany(), [{ mode: "SANDBOX", enabledAt: at }]);
+}
+
+/** HU-036: a third clinic lives its trial of Numa, the billing switch and its first subscription. */
+async function checkTrial() {
+  const clinic = { tenantId: "license-probe-trial" };
+  const owner = { userId: "license-probe-trial" };
+  const later = (from: Date, hours: number, ms = 0) => new Date(+from + hours * 3_600_000 + ms);
+  const access = (at: Date) => getTenantAccess(clinic.tenantId, at);
+  const trialEnd = new Date("2027-02-01T15:40:00-03:00");
+  const trialEnded = { mode: "read_only", reason: "trial_ended" };
+  await prisma.subscriptionPlan.create({ data: {
+    id: "license-probe-plan", code: "license-probe", mode: "SANDBOX", name: "Without free days", amount: 60000, frequency: 1, frequencyUnit: "MONTHS",
+  } });
+  await prisma.user.create({ data: { id: owner.userId, email: "trial@example.test" } });
+  await prisma.tenant.create({ data: {
+    id: clinic.tenantId, trial: { create: { usedByUserId: owner.userId, startedAt: later(trialEnd, -30 * 24), endsAt: trialEnd } },
+  } });
+
+  let at = later(trialEnd, -24);
+  const preapprovals = new Map<string, Record<string, unknown>>();
+  const gateway: Gateway = {
+    async createPreapproval(body) {
+      const id = `trial-pre-${preapprovals.size}`;
+      preapprovals.set(id, { ...body, id, collector_id: 424242, init_point: `https://mp.example.test/${id}`, next_payment_date: at.toISOString() });
+      return preapprovals.get(id);
+    },
+    async getPreapproval(id) { return preapprovals.get(id); },
+    async cancelPreapproval(id) { preapprovals.get(id)!.status = "cancelled"; },
+    async searchPreapprovalsByReference() { return []; },
+    async getAuthorizedPayment(id) {
+      return {
+        id: Number(id), preapproval_id: `trial-pre-${preapprovals.size - 1}`, status: "processed", transaction_amount: 60000, currency_id: "ARS",
+        retry_attempt: 0, debit_date: at.toISOString(), payment: { id: Number(`9${id}`), status: "approved" },
+      };
+    },
+    searchAuthorizedPayments: unexpected, getPayment: unexpected,
+  };
+  const deps = { env, gateway, now: () => at };
+  const checkout = async () => {
+    const started = await startTenantSubscription(clinic, owner, { planId: "license-probe-plan", payerEmail: "payer@example.test" }, deps);
+    assert.equal(started.ok, true);
+    return `trial-pre-${preapprovals.size - 1}`;
+  };
+  const report = async (id: string, status: "authorized" | "cancelled") => {
+    preapprovals.get(id)!.status = status;
+    assert.equal(await syncSubscriptionByPreapprovalId(id, "WEBHOOK", {}, deps), "applied");
+  };
+
+  // It works without a card until the exact limit; opening and abandoning a checkout does not move it.
+  const running = { mode: "full", reason: "numa_trial", endsAt: trialEnd };
+  assert.deepEqual(await access(at), running);
+  const abandoned = await checkout();
+  assert.deepEqual(await access(at), running);
+  await report(abandoned, "cancelled");
+  assert.deepEqual(await access(before(trialEnd)), running);
+  assert.deepEqual(await access(trialEnd), trialEnded);
+  assert.deepEqual(await getTenantAccess(other, trialEnd), unrelated);
+  assert.deepEqual(await getTenantAccess(tenant, trialEnd), suspended);
+
+  // Billing off: nobody is cut. On again: 72 hours for everybody, from the instant it was switched on.
+  assert.equal(await switchBilling(trialEnd, "false"), "disabled");
+  for (const id of [clinic.tenantId, tenant, other]) {
+    assert.deepEqual(await getTenantAccess(id, later(trialEnd, 24 * 20)), { mode: "full", reason: "billing_off" });
+  }
+  await switchOnTwice(new Date("2027-03-01T10:00:00-03:00"));
+  const limit = new Date("2027-03-04T10:00:00-03:00");
+  assert.equal(await switchBilling(later(limit, -24)), "unchanged");
+  for (const id of [clinic.tenantId, tenant, other]) {
+    assert.deepEqual(await getTenantAccess(id, before(limit)), { mode: "full", reason: "billing_deadline", endsAt: limit });
+  }
+  assert.deepEqual(await access(limit), trialEnded);
+  assert.deepEqual(await getTenantAccess(tenant, limit), suspended);
+  assert.deepEqual(await getTenantAccess(other, limit), unrelated);
+
+  // Subscribing now gives access back with the verified charge, not before, and a whole month from it.
+  at = later(limit, 24);
+  await report(await checkout(), "authorized");
+  assert.deepEqual(await access(at), suspended);
+  at = later(at, 1);
+  assert.equal(await syncAuthorizedPayment("3001", "WEBHOOK", {}, deps), "applied");
+  const paidUntil = addBillingPeriod(at, 1, "MONTHS");
+  assert.deepEqual(await access(at), { mode: "full", reason: "paid", endsAt: paidUntil });
+
+  // She cancels and the month ends with billing off: she works until 72 hours after it is switched on.
+  assert.deepEqual(await cancelTenantSubscription(clinic, owner, deps), { ok: true });
+  assert.equal(await switchBilling(at, "false"), "disabled");
+  assert.deepEqual(await access(later(paidUntil, 24)), { mode: "full", reason: "billing_off" });
+  await switchOnTwice(later(paidUntil, 48));
+  assert.deepEqual(await access(later(paidUntil, 120, -1)), { mode: "full", reason: "billing_deadline", endsAt: later(paidUntil, 120) });
+  assert.deepEqual(await access(later(paidUntil, 120)), suspended);
+
+  assert.equal(await prisma.tenantTrial.count(), 1);
+  assert.equal(await prisma.tenantSubscription.count({ where: clinic }), 2);
+  await prisma.subscriptionBillingSwitch.update({ where: { mode: "SANDBOX" }, data: { enabledAt: billingSince } });
+  console.log("HU-036: trial, billing switch and 72 hours at their exact limits; the other two clinics unaffected");
+}
+
 function checkEmail(messages: Email[], subject: string) {
   assert.equal(messages.length, 1);
   const [email] = messages;
@@ -200,6 +309,7 @@ async function writeWarningNotices() {
 }
 
 async function write() {
+  await switchOnTwice(billingSince);
   await prisma.tenant.createMany({ data: [tenant, other].map((id) => ({ id, name: id, timeZone: "America/New_York" })) });
   await prisma.user.create({ data: { id: tenant, email: ownerAddress } });
   await prisma.tenantSubscription.create({ data: {
@@ -222,6 +332,7 @@ async function write() {
   await concurrentRetry();
   await checkDeadline();
   console.log(`S1/S4: two real row-lock waiters; retry preserved ${deadline.toISOString()} (writer PID ${process.pid})`);
+  await checkTrial();
 }
 
 async function restart() {

@@ -22,8 +22,10 @@ function expectDeliveryLock(call: number, tenantId: string, messageId: string) {
 vi.mock("@nutri-bot/db/domain/legacySchedulingScope", () => ({ resolveLegacySchedulingScope: outbox.resolveScope }));
 const license = vi.hoisted(() => ({ access: vi.fn(), prepare: vi.fn() }));
 const sweepLicenseNotices = vi.hoisted(() => vi.fn());
+const syncBillingSwitch = vi.hoisted(() => vi.fn());
 vi.mock("@nutri-bot/db/domain", () => ({
   runTenantLicenseNoticeEmails: sweepLicenseNotices,
+  syncSubscriptionBillingSwitch: syncBillingSwitch,
   getTenantAccess: (...args: unknown[]) => license.access(...args) ?? { mode: "full", reason: "not_enrolled" },
   prepareQueuedReminder: license.prepare,
   reconcilePendingPayments: mocks.reconcile, expireStalePendingPayments: mocks.expire,
@@ -52,7 +54,7 @@ vi.mock("./whatsapp", () => ({ sendDocument: vi.fn(), sendText: vi.fn() }));
 
 vi.mock("./env", () => ({ env: { pollIntervalMs: 4000 } }));
 vi.mock("./logger", () => ({ logger: { info: mocks.info, warn: mocks.warn, error: mocks.error } }));
-import { runGoogleCalendarSync, runServiceReminders, runStartupJobs, runSubscriptionReconciliation, runSubscriptionRefundCheck, startCron, startOutboxConsumer } from "./workers";
+import { runGoogleCalendarSync, runServiceReminders, runStartupJobs, runSubscriptionBillingSwitch, runSubscriptionReconciliation, runSubscriptionRefundCheck, startCron, startOutboxConsumer } from "./workers";
 import { sendDocument, sendText } from "./whatsapp";
 import { OUTBOX_INCLUDE } from "./outbound-payload";
 
@@ -86,6 +88,46 @@ describe("license notice cron (HU-030)", () => {
       vi.unstubAllEnvs();
       vi.unstubAllGlobals();
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("interruptor del cobro (HU-036)", () => {
+  beforeEach(() => vi.resetAllMocks());
+  const FAILED = [["Error registrando si el cobro está prendido"]];
+
+  it("loguea solo si cambió, y si falla no propaga ni muestra el error crudo", async () => {
+    syncBillingSwitch.mockResolvedValueOnce("unchanged").mockResolvedValueOnce("enabled").mockRejectedValueOnce(new Error("postgres://secret"));
+    for (let run = 0; run < 3; run++) await expect(runSubscriptionBillingSwitch()).resolves.toBeUndefined();
+    expect(syncBillingSwitch.mock.calls).toEqual([[], [], []]);
+    expect(mocks.info.mock.calls).toEqual([[{ result: "enabled" }, "Cobro de suscripciones"]]);
+    expect(mocks.error.mock.calls).toEqual(FAILED);
+  });
+
+  it("al arrancar es lo primero; si falla, el resto corre igual", async () => {
+    syncBillingSwitch.mockRejectedValue(new Error("db down"));
+    await runStartupJobs();
+    expect(mocks.error.mock.calls[0]).toEqual(FAILED[0]);
+    expect(syncBillingSwitch.mock.invocationCallOrder[0]).toBeLessThan(mocks.connected.mock.invocationCallOrder[0]!);
+    expect(mocks.subs).toHaveBeenCalledTimes(1);
+  });
+
+  it("cada 2 minutos corre antes que los avisos de licencia, y si falla los avisos salen igual", async () => {
+    vi.stubEnv("AUTH_URL", "https://panel.example.test");
+    vi.stubEnv("ARZIUM_RESEND_API_KEY", "test-key");
+    vi.stubEnv("ARZIUM_LICENSE_NOTICE_FROM", "test@example.test");
+    try {
+      sweepLicenseNotices.mockResolvedValue({ nextCursor: null });
+      syncBillingSwitch.mockRejectedValue(new Error("db down"));
+      startCron();
+      const [job, ...others] = mocks.schedule.mock.calls.filter(([expr]) => expr === "*/2 * * * *");
+      expect(others).toEqual([]);
+      await job![1]();
+      expect(mocks.error.mock.calls).toEqual(FAILED);
+      expect(sweepLicenseNotices).toHaveBeenCalledTimes(1);
+      expect(syncBillingSwitch.mock.invocationCallOrder[0]).toBeLessThan(sweepLicenseNotices.mock.invocationCallOrder[0]!);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

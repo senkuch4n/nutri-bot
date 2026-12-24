@@ -94,6 +94,8 @@ describe("resolveNumaTrialStage", () => {
     ["4: primer cobro rechazado, pasadas las 48 horas", rejected, {}, after(61), none],
     ["4: rechazado sin las 48 horas, dentro de las 72", lateDeclined, switchedOn, after(31), { kind: "charge_rejected", endsAt: after(67) }],
     ["4: rechazado sin las 48 horas, en solo lectura", lateDeclined, {}, after(31), none],
+    ["4: canceló, volvió y se rechazó, dentro de las 72 horas", canceled, { ...switchedOn, firstChargeRejectedAt: after(31) }, after(31), { kind: "charge_rejected", endsAt: after(67) }],
+    ["4: canceló, volvió y se rechazó, en solo lectura", canceled, { firstChargeRejectedAt: after(31) }, after(31), none],
     ["5: sin prueba de Numa", null, { trial: null, billingEnabledAt: after(-1) }, end, none],
     ["5: ya pagó y canceló", { ...paid, status: "CANCELED", paidUntil: end }, switchedOn, after(13), none],
     ["5: devuelto y cancelado, con las 72 horas", { ...refunded, status: "CANCELED", canceledAt: after(-1) }, switchedOn, after(13), none],

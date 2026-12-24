@@ -1,6 +1,6 @@
 import cron from "node-cron";
 import { prisma } from "@nutri-bot/db";
-import { getTenantAccess, prepareQueuedReminder, botAiRetentionCutoff, enqueueAfterHoursDigest, enqueuePrepInstructions, enqueueServiceReminders, clearExpiredConversationText, expireStalePendingPayments, listConnectedMercadoPagoTenants, listTenantsWithExpiredBotAiQuestions, listTenantsWithExpiredConversationText, listTenantsWithPendingMercadoPagoPayments, purgeExpiredBotAiQuestionsForTenant, reconcileOpenSubscriptions, reconcilePendingPayments, reconcileSubscriptionRefunds, refreshMercadoPagoAccountToken } from "@nutri-bot/db/domain";
+import { getTenantAccess, prepareQueuedReminder, botAiRetentionCutoff, enqueueAfterHoursDigest, enqueuePrepInstructions, enqueueServiceReminders, clearExpiredConversationText, expireStalePendingPayments, listConnectedMercadoPagoTenants, listTenantsWithExpiredBotAiQuestions, listTenantsWithExpiredConversationText, listTenantsWithPendingMercadoPagoPayments, purgeExpiredBotAiQuestionsForTenant, reconcileOpenSubscriptions, reconcilePendingPayments, reconcileSubscriptionRefunds, refreshMercadoPagoAccountToken, syncSubscriptionBillingSwitch } from "@nutri-bot/db/domain";
 import { listConnectedGoogleCalendarTenants, syncGoogleCalendar } from "@nutri-bot/db/domain/googleCalendar";
 import { outboxOwnershipWhere } from "@nutri-bot/db/domain/outbox";
 import { LEGACY_TENANT_ID } from "@nutri-bot/db/domain/tenantAccess";
@@ -197,8 +197,11 @@ export function startCron(): void {
   cron.schedule("*/10 * * * *", () => runSubscriptionReconciliation());
   // HU-029c: chequeo diario de devoluciones y contracargos de los cobros de la suscripción.
   cron.schedule("20 5 * * *", () => runSubscriptionRefundCheck());
-  // HU-030: avisos por email independientes de la sesión de WhatsApp.
-  cron.schedule("*/2 * * * *", runLicenseNotices);
+  // HU-036: primero, si el cobro está prendido. HU-030: avisos por email independientes de la sesión de WhatsApp.
+  cron.schedule("*/2 * * * *", async () => {
+    await runSubscriptionBillingSwitch();
+    await runLicenseNotices();
+  });
 
   // Privacidad (HU-012/HU-013): el texto del paciente no queda guardado en sesiones vencidas.
   cron.schedule("*/5 * * * *", () => runSessionTextCleanup());
@@ -260,6 +263,17 @@ export async function runMercadoPagoRefresh(): Promise<void> {
   }
 }
 
+/** HU-036 (D3): registra en la base si el cobro está prendido; la licencia de los consultorios lee solo eso. Sin
+ *  candado: dos corridas a la vez no mueven la hora. Nunca loguea el error crudo. */
+export async function runSubscriptionBillingSwitch(): Promise<void> {
+  try {
+    const result = await syncSubscriptionBillingSwitch();
+    if (result !== "unchanged") logger.info({ result }, "Cobro de suscripciones");
+  } catch {
+    logger.error("Error registrando si el cobro está prendido");
+  }
+}
+
 let subscriptionsRunning = false;
 /** HU-029: conciliación de suscripciones de Arzium (respaldo del webhook). No se solapa. Nunca loguea errores
  *  crudos de MP ni ids de recursos de MP (solo el id interno de la suscripción). Con el cobro apagado el
@@ -298,6 +312,7 @@ export async function runSubscriptionRefundCheck(): Promise<void> {
 
 /** Barre pendientes al arrancar, sin esperar al primer tick del cron. */
 export async function runStartupJobs(): Promise<void> {
+  await runSubscriptionBillingSwitch();
   await reconcilePayments();
   await runSubscriptionReconciliation();
   try {

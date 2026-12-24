@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { getTenantAccess } from "@nutri-bot/db/domain";
 import { createOnboardingServer, isPublicOnboardingEnabled } from "@/lib/onboarding-server";
-import { getTenantSubscriptionGate } from "@/lib/onboarding-subscription-gate";
+import { getPanelSubscriptionGate } from "@/lib/onboarding-subscription-gate";
 import { ENABLED_TENANT_IDS } from "@/lib/tenant-context";
 
 export type OnboardingSignupFormState = {
@@ -58,14 +59,22 @@ export async function submitOnboardingClinicAction(
 
   const server = createOnboardingServer({
     existingEnabledTenantIds: ENABLED_TENANT_IDS,
-    getTenantSubscriptionGate,
+    getTenantSubscriptionGate: getPanelSubscriptionGate,
     onComplete: () => {
       revalidatePath("/inicio");
       revalidatePath("/");
     },
   });
 
-  let target: "/" | "/inicio";
+  let target: "/" | "/inicio" | "/ajustes/suscripcion";
+  const afterSignup = async (): Promise<typeof target> => {
+    const next = await server.resolve();
+    if (next.kind !== "operational") return "/inicio";
+    // HU-036: quien ya usó su prueba queda en solo lectura y ve cómo suscribirse. El registro ya se guardó: si esta
+    // lectura falla, entra igual al panel en vez de leer que no se guardó.
+    const license = await getTenantAccess(next.grant.tenantId, new Date()).catch(() => null);
+    return license?.mode === "read_only" ? "/ajustes/suscripcion" : "/";
+  };
   try {
     const current = await server.resolve();
     switch (current.kind) {
@@ -79,8 +88,7 @@ export async function submitOnboardingClinicAction(
         values.name = current.clinicName;
         values.timeZone = current.timeZone;
         await server.submit(formData, current.tenantId);
-        const next = await server.resolve();
-        target = next.kind === "operational" ? "/" : "/inicio";
+        target = await afterSignup();
         break;
       }
       case "denied": {
@@ -95,8 +103,7 @@ export async function submitOnboardingClinicAction(
           return { error: "El alta de nuevos consultorios no está habilitada todavía.", values };
         }
         await server.submit(formData);
-        const next = await server.resolve();
-        target = next.kind === "operational" ? "/" : "/inicio";
+        target = await afterSignup();
         break;
       }
     }

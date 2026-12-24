@@ -56,7 +56,7 @@ export function resolveNumaTrialStage(facts: TenantLicenseFacts | null, own: Own
   if (!deadline) return running(false); // cobro apagado: no se pide la tarjeta
 
   const paid = Boolean(facts?.paidUntil || facts?.coverageRevokedAt);
-  if (facts?.status === "PAST_DUE" && !paid) {
+  if (own.firstChargeRejectedAt || (facts?.status === "PAST_DUE" && !paid)) {
     const endsAt = operates ? tenantAccessEndsAt(facts, at, own) : null;
     return endsAt ? { kind: "charge_rejected", endsAt } : none;
   }

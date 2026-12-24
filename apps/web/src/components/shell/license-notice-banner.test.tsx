@@ -6,11 +6,12 @@ import { PanelShell } from "./panel-shell";
 
 const mocks = vi.hoisted(() => ({
   page: vi.fn(), subscription: vi.fn(), access: vi.fn(), support: vi.fn(),
-  membership: vi.fn(), subscriptions: vi.fn(), charges: vi.fn(),
+  membership: vi.fn(), subscriptions: vi.fn(), charges: vi.fn(), tenant: vi.fn(), billing: vi.fn(),
 }));
 vi.mock("../../../../../packages/db/index", () => ({
   prisma: { tenantMembership: { findFirst: mocks.membership }, tenantSubscription: { findMany: mocks.subscriptions },
-    subscriptionCharge: { findMany: mocks.charges } },
+    subscriptionCharge: { findMany: mocks.charges }, tenant: { findUnique: mocks.tenant },
+    subscriptionBillingSwitch: { findUnique: mocks.billing } },
 }));
 vi.mock("@nutri-bot/db/domain", async () => ({
   listCurrentOwnerLicenseNotices: (await import("../../../../../packages/db/domain/tenant-license-notices")).listCurrentOwnerLicenseNotices,
@@ -60,6 +61,8 @@ beforeEach(() => {
   mocks.membership.mockImplementation(async ({ where }) =>
     where.tenantId === owner.tenantId && where.userId === owner.userId && where.role === "OWNER" ? owner : null);
   mocks.charges.mockResolvedValue([]);
+  mocks.tenant.mockResolvedValue({ billingExemptAt: null, trial: null });
+  mocks.billing.mockResolvedValue({ enabledAt: new Date(0) });
   mocks.subscriptions.mockImplementation(async ({ where }) => where.tenantId === owner.tenantId ? [paid] : []);
 });
 afterEach(() => vi.useRealTimers());

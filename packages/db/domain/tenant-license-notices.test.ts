@@ -6,6 +6,8 @@ const db = vi.hoisted(() => ({
   tenantMembership: { findFirst: vi.fn(), findMany: vi.fn() },
   tenantSubscription: { findMany: vi.fn() },
   subscriptionCharge: { findMany: vi.fn() },
+  tenant: { findUnique: vi.fn() },
+  subscriptionBillingSwitch: { findUnique: vi.fn() },
   tenantLicenseNoticeDelivery: { createMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
 }));
 vi.mock("../index", () => ({ prisma: db }));
@@ -31,6 +33,8 @@ beforeEach(() => {
   db.tenantMembership.findMany.mockResolvedValue([owner]);
   db.tenantSubscription.findMany.mockResolvedValue([current, history]);
   db.subscriptionCharge.findMany.mockResolvedValue([]);
+  db.tenant.findUnique.mockResolvedValue({ billingExemptAt: null, trial: null });
+  db.subscriptionBillingSwitch.findUnique.mockResolvedValue({ enabledAt: new Date(0) });
   db.tenantLicenseNoticeDelivery.createMany.mockImplementation(async ({ data }) => {
     const key = uniqueKey(data);
     if (deliveries.has(key)) return { count: 0 };

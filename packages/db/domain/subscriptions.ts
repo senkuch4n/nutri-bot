@@ -43,12 +43,14 @@ import {
   type BillingMode,
   type BillingPeriodUnit,
   type ChargeStatusValue,
+  type OwnAccessFacts,
   type PlanTerms,
   type PreapprovalSnapshot,
   type SubscriptionBillingConfig,
   type SubscriptionCancelOriginValue,
   type SubscriptionStatusValue,
   type TenantLicense,
+  type TenantLicenseFacts,
 } from "@nutri-bot/core";
 import { Prisma, prisma, type SubscriptionCharge, type SubscriptionPlan, type TenantSubscription } from "../index";
 import { createArziumMercadoPagoGateway, type ArziumMercadoPagoGateway, type ArziumPreapprovalCreate } from "./subscriptionsGateway";
@@ -1386,12 +1388,10 @@ async function applyAuthorizedPayment(
 async function applyRejectionGrace(tx: Tx, row: Row, charges: ChargeRow[]): Promise<boolean> {
   if (row.status === "CANCELED" || !row.authorizedAt) return false;
 
-  // Coverage is the clinic's: a replacement subscription can follow the period paid by the previous one.
-  const covered = await tx.tenantSubscription.findMany({
-    where: { tenantId: row.tenantId, mode: row.mode },
-    select: { paidUntil: true, trialEndsAt: true },
-  });
-  const coverageEnd = latestDate(covered.flatMap((sub) => [sub.paidUntil, sub.trialEndsAt]));
+  // Coverage is the clinic's, the same one its access uses: a replacement subscription can follow the period paid by the
+  // previous one.
+  const { subscription } = await readTenantLicenseFacts(row.tenantId, row.mode, tx);
+  const coverageEnd = latestDate([subscription?.paidUntil ?? null, subscription?.trialEndsAt ?? null]);
 
   // Debit order identifies the episode, but only a local verified observation sets its clock.
   const debitAt = (charge: ChargeRow) => charge.debitDate ?? charge.createdAt;
@@ -1630,8 +1630,20 @@ export async function hasVerifiedTenantEnrollment(tenantId: string): Promise<boo
 const latestDate = (dates: (Date | null)[]) =>
   dates.reduce<Date | null>((max, date) => (date && (!max || date > max) ? date : max), null);
 
-/** HU-030. Share the same verified local facts between access and notices. */
-export async function readTenantLicenseFacts(tenantId: string, mode = tenantLicenseMode(), db: Tx = prisma) {
+const earliestDate = (dates: (Date | null)[]) =>
+  dates.reduce<Date | null>((min, date) => (date && (!min || date < min) ? date : min), null);
+
+export type TenantLicenseRecord = {
+  /** Facts of the subscription in force. null = the clinic never opened a checkout. */
+  subscription: (TenantLicenseFacts & { id: string }) | null;
+  own: OwnAccessFacts;
+};
+
+/** HU-030. Share the same verified local facts between access and notices. A failed read propagates: it never means
+ *  exempt, expired or billing off. */
+export async function readTenantLicenseFacts(
+  tenantId: string, mode = tenantLicenseMode(), db: Tx = prisma,
+): Promise<TenantLicenseRecord> {
   const subscriptions = await db.tenantSubscription.findMany({
     where: { tenantId, mode },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -1639,18 +1651,12 @@ export async function readTenantLicenseFacts(tenantId: string, mode = tenantLice
       id: true, status: true, authorizedAt: true, canceledAt: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true,
     },
   });
+  const tenant = await db.tenant.findUnique({
+    where: { id: tenantId }, select: { billingExemptAt: true, trial: { select: { startedAt: true, endsAt: true } } },
+  });
+  const billing = await db.subscriptionBillingSwitch.findUnique({ where: { mode }, select: { enabledAt: true } });
   // Rows exist before the owner authorizes anything, and enrollment outlives cancellation.
   const authorized = subscriptions.filter((row) => row.authorizedAt !== null);
-  // A replacement checkout must not revoke a previously paid period or a verified trial.
-  const paidUntil = latestDate(subscriptions.map((row) => row.paidUntil));
-  const trialEndsAt = latestDate(subscriptions.map((row) => row.trialEndsAt));
-  const coverageEnd = latestDate([paidUntil, trialEndsAt]);
-  // Neither an unauthorized checkout nor one authorized after the coverage ended says anything about that
-  // coverage: the latter counts once its first charge is verified and moves the end.
-  const inForce = authorized.filter((row) => coverageEnd && row.authorizedAt! <= coverageEnd);
-  const current = inForce.find((row) => row.status !== "CANCELED") ?? inForce[0] ?? authorized[0] ?? subscriptions[0];
-  if (!current) return null;
-
   const refunded = authorized.length === 0 ? [] : await db.subscriptionCharge.findMany({
     where: { subscription: { tenantId, mode }, refundedAt: { not: null } },
     select: { refundedAt: true, periodEnd: true },
@@ -1658,13 +1664,62 @@ export async function readTenantLicenseFacts(tenantId: string, mode = tenantLice
   const coverageRevokedAt = latestDate(
     refunded.map(({ refundedAt, periodEnd }) => (refundedAt && periodEnd && refundedAt < periodEnd ? refundedAt : null)),
   );
-  return { ...current, paidUntil, trialEndsAt, coverageRevokedAt, enrolled: authorized.length > 0 };
+
+  // A replacement checkout must not revoke a previously paid period or a verified trial. A month refunded once it
+  // was over still counts (HU-036, N14): giving it back takes no access away and starts no other suspension.
+  const usedPeriods = refunded.map(({ refundedAt, periodEnd }) => (refundedAt && periodEnd && refundedAt >= periodEnd ? periodEnd : null));
+  const paidUntil = latestDate([...subscriptions.map((row) => row.paidUntil), ...usedPeriods]);
+  const trialEndsAt = latestDate(subscriptions.map((row) => row.trialEndsAt));
+  const coverageEnd = latestDate([paidUntil, trialEndsAt]);
+  // Neither an unauthorized checkout nor one authorized after the coverage ended says anything about that
+  // coverage: the latter counts once its first charge is verified and moves the end.
+  const inForce = authorized.filter((row) => coverageEnd && row.authorizedAt! <= coverageEnd);
+  const current = inForce.find((row) => row.status !== "CANCELED") ?? inForce[0] ?? authorized[0] ?? subscriptions[0];
+
+  const open = authorized.find((row) => row.status !== "CANCELED");
+  const awaitsFirstCharge = open?.status === "PENDING" || (open?.status === "TRIALING" && !open.trialEndsAt);
+  const charges = open?.status === "PAST_DUE" && !open.renewalRejectedAt ? await db.subscriptionCharge.findMany({
+    where: { subscriptionId: open.id }, select: { approvedAt: true, firstVerifiedRejectedAt: true },
+  }) : [];
+  const everApproved = charges.some((charge) => charge.approvedAt);
+  return {
+    subscription: current ? {
+      ...current, paidUntil, trialEndsAt, coverageRevokedAt, enrolled: authorized.length > 0,
+      // Without any coverage it only dates the suspension: authorizing again must not move it.
+      authorizedAt: coverageEnd ? current.authorizedAt : earliestDate(authorized.map((row) => row.authorizedAt)),
+    } : null,
+    own: {
+      // P2: the first verified coverage ends the exemption for good, also if its payment is refunded.
+      exempt: Boolean(tenant?.billingExemptAt) && !coverageEnd && refunded.length === 0,
+      billingEnabledAt: billing?.enabledAt ?? null,
+      trial: tenant?.trial ?? null,
+      firstChargePendingSince: open && awaitsFirstCharge ? open.authorizedAt : null,
+      firstChargeRejectedAt: everApproved ? null : earliestDate(charges.map((charge) => charge.firstVerifiedRejectedAt)),
+    },
+  };
 }
 
 /** HU-030. Use verified local facts even when billing credentials are unavailable. Pass the transaction
  *  when calling from one, so the lookup does not take a second connection. */
 export async function getTenantAccess(tenantId: string, at: Date, db: Tx = prisma): Promise<TenantLicense> {
-  return resolveTenantLicense(await readTenantLicenseFacts(tenantId, tenantLicenseMode(), db), at);
+  const { subscription, own } = await readTenantLicenseFacts(tenantId, tenantLicenseMode(), db);
+  return resolveTenantLicense(subscription, at, own);
+}
+
+/** HU-036 (D3): deja en la base si el cobro está prendido y desde cuándo. La licencia lee solo eso y la escribe solo el
+ *  bot, así web y bot no pueden discrepar. Mal configurado cuenta como apagado. Un reinicio o dos corridas a la vez no
+ *  mueven la hora; apagar y volver a prender, sí. */
+export async function syncSubscriptionBillingSwitch(deps?: SubscriptionDeps): Promise<"enabled" | "disabled" | "unchanged"> {
+  const mode = tenantLicenseMode();
+  const switches = prisma.subscriptionBillingSwitch;
+  if (billingConfig(deps?.env ?? process.env).status !== "enabled") {
+    const { count } = await switches.updateMany({ where: { mode, enabledAt: { not: null } }, data: { enabledAt: null } });
+    return count > 0 ? "disabled" : "unchanged";
+  }
+  const enabledAt = deps?.now?.() ?? new Date();
+  const created = await switches.createMany({ data: [{ mode, enabledAt }], skipDuplicates: true });
+  const { count } = created.count > 0 ? created : await switches.updateMany({ where: { mode, enabledAt: null }, data: { enabledAt } });
+  return count > 0 ? "enabled" : "unchanged";
 }
 
 /** HU-026 la consulta para decidir si un consultorio nuevo puede operar. Solo lectura.

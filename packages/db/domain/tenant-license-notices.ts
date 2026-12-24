@@ -36,8 +36,8 @@ export async function listCurrentOwnerLicenseNotices(tenantId: string, userId: s
     where: { tenantId, userId, role: "OWNER" }, select: { userId: true },
   });
   if (!owner) return [];
-  const facts = await readTenantLicenseFacts(tenantId);
-  return facts ? pickTenantLicenseNotices(facts, at) : [];
+  const { subscription } = await readTenantLicenseFacts(tenantId);
+  return subscription ? pickTenantLicenseNotices(subscription, at) : [];
 }
 
 /** Recompute only current notices, dedupe in Postgres, and never resend an unknown outcome. */
@@ -68,7 +68,7 @@ export async function runTenantLicenseNoticeEmails(
   const deliveries = prisma.tenantLicenseNoticeDelivery;
   for (const owner of owners) {
     const { tenantId, userId, user } = owner;
-    const facts = await readTenantLicenseFacts(tenantId, mode);
+    const { subscription: facts } = await readTenantLicenseFacts(tenantId, mode);
     if (!facts || !user.email) continue;
     for (const notice of pickTenantLicenseNotices(facts, now())) {
       // Verified coverage can come from history; a replacement row must not reset dedupe.
@@ -101,7 +101,7 @@ export async function runTenantLicenseNoticeEmails(
       })).count;
 
       // Never dispatch from the scan snapshot. A payment, replacement, threshold, owner or email can change.
-      const [fresh, recipient] = await Promise.all([readTenantLicenseFacts(tenantId, mode), ownerEmail(owner)]);
+      const [{ subscription: fresh }, recipient] = await Promise.all([readTenantLicenseFacts(tenantId, mode), ownerEmail(owner)]);
       const checkedAt = now();
       const email = recipient?.user.email;
       if (checkedAt >= leaseUntil || +checkedAt >= safeUntil || !email || hashAddress(email) !== row.addressHash ||
