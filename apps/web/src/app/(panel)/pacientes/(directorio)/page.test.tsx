@@ -12,9 +12,7 @@ vi.mock("@nutri-bot/db", () => ({ prisma: {
 vi.mock("@/lib/tenant-context", () => ({ requirePageContext: mocks.scope }));
 vi.mock("@nutri-bot/db/domain", () => ({ getTenantProfessional: mocks.professional }));
 vi.mock("@nutri-bot/db/domain/conversationState", () => ({ listPatientLastContacts: mocks.lastContacts }));
-vi.mock("@/components/ui", () => ({ PageHeader: () => null }));
 vi.mock("../new-patient-dialog", () => ({ NewPatientDialog: () => null }));
-vi.mock("../archived-patient-list", () => ({ ArchivedPatientList: () => null }));
 vi.mock("../patient-directory", () => ({ PatientDirectory: () => null }));
 
 import PacientesPage from "./page";
@@ -43,7 +41,8 @@ beforeEach(() => {
 it("loads the original directory and asks the adapter for only the listed active JIDs", async () => {
   const view = await PacientesPage({ searchParams: Promise.resolve({}) });
   expect(view.props.named).toEqual([expect.objectContaining({ id: original.id, statusLine: expect.stringContaining("Te escribió") })]);
-  expect(view.props.archivedCount).toBe(1);
+  expect(view.props.archived).toEqual([expect.objectContaining({ id: archived.id, archived: true })]);
+  expect(view.props.initialStage).toBeUndefined();
   expect(mocks.lastContacts.mock.calls).toEqual([[expect.objectContaining({ tenantId: scope.tenantId }), [original.whatsappJid]]]);
   expect(mocks.legacyState).not.toHaveBeenCalled();
   expect(mocks.patient).toHaveBeenCalledWith(expect.objectContaining({
@@ -91,16 +90,14 @@ it("preserves upcoming deposit and last consultation details for original patien
   ]);
 });
 
-it("preserves the archived view without reading conversation state", async () => {
+it("opens the same directory on the archived filter from the old archived URL", async () => {
   const view = await PacientesPage({ searchParams: Promise.resolve({ vista: "archivadas" }) });
-  const [, list] = view.props.children as ReactElement<{ rows: unknown[] }>[];
-  expect(list?.props.rows).toEqual([expect.objectContaining({ id: archived.id })]);
-  expect(mocks.patient).toHaveBeenCalledTimes(1);
+  expect(view.props.initialStage).toBe("archived");
+  expect(view.props.archived).toEqual([expect.objectContaining({ id: archived.id })]);
   expect(mocks.patient).toHaveBeenCalledWith(expect.objectContaining({
     where: { tenantId: scope.tenantId, archivedAt: { not: null } },
   }));
-  expect(mocks.legacyState).not.toHaveBeenCalled();
-  expect(mocks.lastContacts).not.toHaveBeenCalled();
+  expect(mocks.lastContacts.mock.calls[0]![1]).toEqual([original.whatsappJid]);
 });
 
 it.each([undefined, "archivadas"])("fails closed without a tenant context (%s)", async (vista) => {

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { PatientStage } from "@nutri-bot/core";
-import { PATIENT_ARCHIVE_TEXT, PATIENT_SUMMARY_TEXT } from "@nutri-bot/core";
+import { PATIENT_SUMMARY_TEXT } from "@nutri-bot/core";
 import { MorphDialogTitle } from "@/components/primitives/morph-dialog";
 import { cn } from "@/lib/utils";
 import { PatientAvatar, StageBadge } from "../patient-card";
@@ -42,13 +42,7 @@ export function PatientHeaderIdentity({
           morphId="avatar"
           className="size-16 sm:size-20"
         />
-        {archived ? (
-          <span className="inline-flex items-center rounded-md bg-secondary px-2 py-0.5 text-footnote font-medium text-muted-foreground">
-            {PATIENT_ARCHIVE_TEXT.archivedBadge}
-          </span>
-        ) : stage ? (
-          <StageBadge stage={stage} morphId="stage" />
-        ) : null}
+        {archived || stage ? <StageBadge stage={stage ?? "dropped"} archived={archived} morphId="stage" /> : null}
       </div>
 
       <div className="mt-4 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">

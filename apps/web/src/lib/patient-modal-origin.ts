@@ -5,7 +5,13 @@
 // elementos compartidos del MorphDialog tienen a dónde viajar.
 import type { PatientStage } from "@nutri-bot/core";
 
-export type PatientModalPreview = { patientId: string; initials: string; name: string | null; stage: PatientStage | null };
+export type PatientModalPreview = {
+  patientId: string;
+  initials: string;
+  name: string | null;
+  stage: PatientStage | null;
+  archived?: boolean;
+};
 
 let pending: { origin: HTMLElement | null; preview: PatientModalPreview | null } = { origin: null, preview: null };
 

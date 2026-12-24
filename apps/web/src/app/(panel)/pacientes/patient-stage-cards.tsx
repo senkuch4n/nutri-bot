@@ -1,10 +1,8 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
-import Link from "next/link";
+import type { CSSProperties } from "react";
 import { m } from "motion/react";
-import { ChevronRight } from "lucide-react";
-import { PATIENT_DIRECTORY_TEXT, type PatientStage } from "@nutri-bot/core";
+import { PATIENT_DIRECTORY_TEXT } from "@nutri-bot/core";
 import { BrandSurface } from "@/components/brand-surface";
 import { springs } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -16,33 +14,43 @@ const countFormat = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 })
 const RADIUS = "rounded-[1.5rem]";
 const CARD = cn(
   "home-enter group relative block w-full text-left more-contrast:outline more-contrast:outline-1 more-contrast:outline-input",
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
   RADIUS,
 );
-const INTERACTIVE =
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-/** Los totales de Pacientes. Total, En proceso y De baja filtran la lista (el mismo filtro de «Filtros»): la
- *  nube de la marca está en la elegida y se desliza hasta la que se toca. Archivados lleva a su vista. */
+/** Los totales de Pacientes. Cada una filtra la lista (el mismo filtro de «Filtros»): la nube de la marca está
+ *  en la elegida y se desliza hasta la que se toca. «Por completar» (contactos sin nombre) aparece solo si hay
+ *  alguno, con un punto porque espera una acción. */
 export function PatientStageCards({
   counts,
+  unnamedCount,
   archivedCount,
   stage,
   onChange,
 }: {
   counts: { total: number; inProgress: number; dropped: number };
+  unnamedCount: number;
   archivedCount: number;
   stage: PatientStageFilter;
   onChange: (stage: PatientStageFilter) => void;
 }) {
-  const filters: { value: "all" | PatientStage; label: string; count: number }[] = [
+  const filters: { value: PatientStageFilter; label: string; count: number }[] = [
     { value: "all", label: T.cards.total, count: counts.total },
     { value: "in_progress", label: T.cards.inProgress, count: counts.inProgress },
     { value: "dropped", label: T.cards.dropped, count: counts.dropped },
+    ...(unnamedCount > 0 ? [{ value: "unnamed" as const, label: T.cards.unnamed, count: unnamedCount }] : []),
+    { value: "archived", label: T.cards.archived, count: archivedCount },
   ];
+  const five = filters.length === 5;
   return (
-    // Capas comunes a las cuatro (fondo gris 0, nube 10, texto 20): en el viaje la nube pasa por encima de los
+    // Capas comunes a todas (fondo gris 0, nube 10, texto 20): en el viaje la nube pasa por encima de los
     // fondos y por debajo de los números. Por eso el toque achica el texto y no la tarjeta, que haría su propia capa.
-    <div role="group" aria-label={T.stageLegend} className="relative isolate mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div
+      role="group"
+      aria-label={T.stageLegend}
+      data-stage-cards=""
+      className={cn("relative isolate mb-6 grid grid-cols-2 gap-3", five ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4")}
+    >
       {filters.map(({ value, label, count }, i) => {
         const selected = stage === value;
         return (
@@ -52,63 +60,53 @@ export function PatientStageCards({
             aria-pressed={selected}
             // Tocar la elegida vuelve a mostrar todos.
             onClick={() => onChange(selected ? "all" : value)}
-            className={cn(CARD, INTERACTIVE)}
+            // Con cinco, la última completa su fila (2 columnas en el celular, 3 en pantallas medianas).
+            className={cn(CARD, five && i === 4 && "col-span-2 lg:col-span-1")}
             style={order(i)}
           >
-            <CardBackground interactive />
+            <CardBackground />
             {selected ? (
               <m.span layoutId="patient-stage" className="absolute inset-0 z-10" transition={springs.standard}>
                 <BrandSurface as="span" className={cn("block size-full", RADIUS)} />
               </m.span>
             ) : null}
-            <CardText label={label} count={count} selected={selected} />
+            <CardText label={label} count={count} selected={selected} dot={value === "unnamed"} />
           </button>
         );
       })}
-      {archivedCount > 0 ? (
-        <Link
-          href="/pacientes?vista=archivadas"
-          aria-label={T.openArchived(archivedCount)}
-          className={cn(CARD, INTERACTIVE)}
-          style={order(3)}
-        >
-          <CardBackground interactive />
-          <CardText label={T.cards.archived} count={archivedCount}>
-            <ChevronRight
-              className="absolute right-5 top-5 size-4 text-muted-foreground transition-transform duration-200 ease-out-soft group-hover:translate-x-0.5 motion-reduce:transition-none"
-              aria-hidden
-            />
-          </CardText>
-        </Link>
-      ) : (
-        <div className={CARD} style={order(3)}>
-          <CardBackground />
-          <CardText label={T.cards.archived} count={archivedCount} />
-        </div>
-      )}
     </div>
   );
 }
 
 const order = (i: number) => ({ "--i": i }) as CSSProperties;
 
-function CardBackground({ interactive = false }: { interactive?: boolean }) {
+function CardBackground() {
   return (
     <span
       aria-hidden
-      className={cn("absolute inset-0 bg-muted", RADIUS, interactive && "transition-colors duration-hover group-hover:bg-secondary")}
+      className={cn("absolute inset-0 bg-muted transition-colors duration-hover group-hover:bg-secondary", RADIUS)}
     />
   );
 }
 
-function CardText({ label, count, selected = false, children }: { label: string; count: number; selected?: boolean; children?: ReactNode }) {
+function CardText({
+  label,
+  count,
+  selected = false,
+  dot = false,
+}: {
+  label: string;
+  count: number;
+  selected?: boolean;
+  dot?: boolean;
+}) {
   return (
     <span className="pointer-events-none relative z-20 block px-5 py-4 transition-transform duration-200 ease-out-soft group-active:scale-[0.97] motion-reduce:transform-none sm:px-6 sm:py-5">
       <span className={cn("block text-subheadline transition-colors duration-200", selected ? "text-foreground/75" : "text-muted-foreground")}>
         {label}
+        {dot ? <span aria-hidden className="ml-2 inline-block size-1.5 rounded-full bg-[var(--brand)] align-middle" /> : null}
       </span>
       <span className="mt-1 block text-metric-md font-medium tabular-nums">{countFormat.format(count)}</span>
-      {children}
     </span>
   );
 }

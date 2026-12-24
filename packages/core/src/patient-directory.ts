@@ -41,6 +41,8 @@ export interface PatientDirectoryRow {
   stage: PatientStage;
   /** patientInitials(name): "DJ" para el avatar; "" sin nombre. */
   initials: string;
+  /** Solo las de `buildArchivedPatientList`: "Archivado" ocupa el lugar de la etapa. */
+  archived?: true;
 }
 
 /** Etapa derivada (sin campo en la base): en proceso con un turno próximo o una consulta reciente. */
@@ -155,38 +157,32 @@ export interface ArchivedPatientInput {
   archivedAt: Date;
 }
 
-export interface ArchivedPatientRow
-  extends Pick<PatientDirectoryRow, "id" | "name" | "contactKind" | "phoneLabel" | "phoneDigits" | "searchName"> {
-  /** name ?? phoneLabel ?? HIDDEN_NUMBER_TEXT. */
-  title: string;
-  /** PATIENT_ARCHIVE_TEXT.archivedOn(formatArchivedDate(archivedAt, tz)) → "Archivada el 24/10/2026". */
-  archivedLabel: string;
-}
-
 /** HU-019 (D2, D12). Descarta not_person. Orden: primero con nombre (mismo collator que
  *  buildPatientDirectory, empate por id); después sin nombre, por archivedAt desc (empate por id).
- *  Las filas sirven para matchesPatientQuery. */
+ *  Son filas de la misma lista: statusLine = "Desde el 24/10/2026" (con y sin nombre). */
 export function buildArchivedPatientList(
   input: readonly ArchivedPatientInput[],
   tz: string,
-): ArchivedPatientRow[] {
-  const named: ArchivedPatientRow[] = [];
-  const unnamed: { row: ArchivedPatientRow; at: number }[] = [];
+): PatientDirectoryRow[] {
+  const named: PatientDirectoryRow[] = [];
+  const unnamed: { row: PatientDirectoryRow; at: number }[] = [];
 
   for (const p of input) {
     const kind = classifyWhatsappJid(p.whatsappJid);
     if (kind === "not_person") continue;
     const name = p.name?.trim() || null;
-    const phoneLabel = kind === "phone" ? formatPhone(p.phone) : null;
-    const row: ArchivedPatientRow = {
+    const row: PatientDirectoryRow = {
       id: p.id,
       name,
       contactKind: kind,
-      phoneLabel,
+      phoneLabel: kind === "phone" ? formatPhone(p.phone) : null,
       phoneDigits: kind === "phone" ? p.phone.replace(/\D/g, "") : null,
       searchName: normalize(name ?? ""),
-      title: name ?? phoneLabel ?? HIDDEN_NUMBER_TEXT,
-      archivedLabel: PATIENT_ARCHIVE_TEXT.archivedOn(formatArchivedDate(p.archivedAt, tz)),
+      statusLine: PATIENT_ARCHIVE_TEXT.archivedOn(formatArchivedDate(p.archivedAt, tz)),
+      lastContactLabel: "",
+      stage: "dropped",
+      initials: patientInitials(name),
+      archived: true,
     };
     if (name) named.push(row);
     else unnamed.push({ row, at: p.archivedAt.getTime() });
@@ -243,7 +239,7 @@ export const PATIENT_DIRECTORY_TEXT = {
   emptyDescription: "Aparecen acá cuando alguien te escribe por WhatsApp, cuando cargás un turno o con «Nuevo paciente».",
   noResultsTitle: (q: string) => `No encontramos a «${q}»`,
   noResultsDescription: "Probá con otra parte del nombre o con el teléfono.",
-  incompleteTitle: (n: number) => `Por completar (${n})`,
+  incompleteCount: (n: number) => (n === 1 ? "1 contacto por completar" : `${n} contactos por completar`),
   incompleteDescription: "Contactos que te escribieron y todavía no tienen nombre.",
   unnamedLabel: "Sin nombre",
   setName: "Poner nombre",
@@ -266,14 +262,13 @@ export const PATIENT_DIRECTORY_TEXT = {
   filters: "Filtros",
   filtersLabel: (n: number) => (n > 0 ? `Filtros (${n} activo)` : "Filtros"),
   stageLegend: "Estado",
-  stageFilter: { all: "Todos", in_progress: "En proceso", dropped: "De baja" },
+  stageFilter: { all: "Todos", in_progress: "En proceso", dropped: "De baja", unnamed: "Por completar", archived: "Archivados" },
   stage: { in_progress: "En proceso", dropped: "De baja" },
   clearFilters: "Borrar filtros",
   viewLabel: "Vista",
   viewGrid: "Ver en cuadrícula",
   viewList: "Ver en lista",
-  cards: { total: "Total", inProgress: "En proceso", dropped: "De baja", archived: "Archivados" },
-  openArchived: (n: number) => `Ver archivados (${n})`,
+  cards: { total: "Total", inProgress: "En proceso", dropped: "De baja", unnamed: "Por completar", archived: "Archivados" },
 } as const;
 
 /** "Recientes" de "Nuevo turno" con el buscador vacío: las de actividad más reciente (`recentAt`, ISO)

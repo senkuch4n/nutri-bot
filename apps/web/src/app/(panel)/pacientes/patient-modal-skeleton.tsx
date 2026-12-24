@@ -26,7 +26,7 @@ export function PatientModalSkeleton() {
             patientId={preview.patientId}
             initials={preview.initials}
             stage={preview.stage}
-            archived={false}
+            archived={preview.archived ?? false}
             name={preview.name}
             inDialog
           />

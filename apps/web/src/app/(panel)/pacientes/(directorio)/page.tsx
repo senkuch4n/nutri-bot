@@ -1,21 +1,18 @@
 import { prisma } from "@nutri-bot/db";
 import {
-  PATIENT_ARCHIVE_TEXT,
   buildArchivedPatientList,
   buildPatientDirectory,
   type PatientDirectoryInput,
 } from "@nutri-bot/core";
-import { PageHeader } from "@/components/ui";
 import { listPatientLastContacts } from "@nutri-bot/db/domain/conversationState";
 import { getTenantProfessional } from "@nutri-bot/db/domain";
 import { requirePageContext } from "@/lib/tenant-context";
-import { ArchivedPatientList } from "../archived-patient-list";
 import { NewPatientDialog } from "../new-patient-dialog";
 import { PatientDirectory } from "../patient-directory";
 
 export const dynamic = "force-dynamic";
 
-// HU-019 (T14): la vista de archivadas es la misma ruta con `?vista=archivadas`.
+// HU-019 (T14): `?vista=archivadas` abre la misma pantalla con «Archivados» elegido.
 const ARCHIVED_SELECT = { id: true, name: true, phone: true, whatsappJid: true, archivedAt: true } as const;
 
 function listArchivedPatients(tenantId: string) {
@@ -32,7 +29,6 @@ export default async function PacientesPage({
   const ctx = await requirePageContext();
   const { tenantId, agendaId } = ctx;
   const { timezone } = await getTenantProfessional(tenantId);
-  if (vista === "archivadas") return archivedView(await listArchivedPatients(tenantId), timezone);
 
   const now = new Date();
   const activePatient = { tenantId, archivedAt: null };
@@ -86,14 +82,13 @@ export default async function PacientesPage({
     lastContactAt: lastContactByJid.get(p.whatsappJid) ?? null,
   }));
   const { named, unnamed } = buildPatientDirectory(inputs, now, timezone);
-  // El contador cuenta las mismas filas que muestra la vista (sin canales ni grupos).
-  const archivedCount = buildArchivedPatientList(archivedInputs(archived), timezone).length;
 
   return (
     <PatientDirectory
       named={named}
       unnamed={unnamed}
-      archivedCount={archivedCount}
+      archived={buildArchivedPatientList(archivedInputs(archived), timezone)}
+      initialStage={vista === "archivadas" ? "archived" : undefined}
       newPatient={<NewPatientDialog key="new" />}
     />
   );
@@ -103,18 +98,4 @@ type ArchivedSelect = { id: string; name: string | null; phone: string; whatsapp
 
 function archivedInputs(rows: ArchivedSelect[]) {
   return rows.flatMap((p) => (p.archivedAt ? [{ ...p, archivedAt: p.archivedAt }] : []));
-}
-
-/** HU-019 (D2, SDD 7.4): `/pacientes?vista=archivadas`. Sin "Nuevo paciente". */
-function archivedView(archived: ArchivedSelect[], timezone: string) {
-  const rows = buildArchivedPatientList(archivedInputs(archived), timezone);
-  return (
-    <div>
-      <PageHeader
-        title={PATIENT_ARCHIVE_TEXT.archivedTitle}
-        back={{ href: "/pacientes", label: PATIENT_ARCHIVE_TEXT.backToPatients }}
-      />
-      <ArchivedPatientList rows={rows} />
-    </div>
-  );
 }

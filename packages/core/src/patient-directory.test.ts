@@ -191,7 +191,8 @@ describe("patientCountLabel", () => {
 
 it("PATIENT_DIRECTORY_TEXT compone los textos dinámicos", () => {
   expect(PATIENT_DIRECTORY_TEXT.noResultsTitle("zzzz")).toBe("No encontramos a «zzzz»");
-  expect(PATIENT_DIRECTORY_TEXT.incompleteTitle(4)).toBe("Por completar (4)");
+  expect(PATIENT_DIRECTORY_TEXT.incompleteCount(1)).toBe("1 contacto por completar");
+  expect(PATIENT_DIRECTORY_TEXT.incompleteCount(4)).toBe("4 contactos por completar");
   expect(PATIENT_DIRECTORY_TEXT.setNameDone("Lucía Pérez")).toBe("Listo, Lucía Pérez ya está en tus pacientes");
 });
 
@@ -223,8 +224,8 @@ describe("HU-019: archivadas", () => {
       TZ,
     );
     expect(rows.map((r) => r.id)).toEqual(["al", "z", "s2", "s1"]);
-    expect(rows.map((r) => r.title)).toEqual(["álvaro", "Zoe", HIDDEN_NUMBER_TEXT, formatPhone("5493515550001")]);
-    expect(rows[0]!.archivedLabel).toBe("Archivada el 24/10/2026");
+    expect(rows.map((r) => r.name ?? r.phoneLabel)).toEqual(["álvaro", "Zoe", null, formatPhone("5493515550001")]);
+    expect(rows[0]).toMatchObject({ statusLine: "Desde el 24/10/2026", initials: "Á", archived: true });
     expect(rows[2]!.contactKind).toBe("hidden");
     expect(rows[2]!.phoneDigits).toBeNull();
     expect(rows[3]!.name).toBeNull();
