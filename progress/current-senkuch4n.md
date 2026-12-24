@@ -480,3 +480,13 @@ orquestador, para que las revise a la mañana:
 ## 2026-12-06
 - #120 mergeado a develop (robots.txt solo con páginas públicas, canonical en /acerca, /privacidad y /login, borrado lib/age.ts sin uso). Falta publicarlo y reenviar robots.txt en Search Console.
 - Pendientes: recorrido manual del editor de diseños (/plantillas/disenos, Chrome + Safari), pruebas de MP sandbox antes de prender el cobro, #47, test-confirm-attendance.ts, HU-031 (#74) sin asignar.
+
+## 2026-12-22 / 24
+- La VPS vieja (169.58.151.56) dejó de responder. No había datos que rescatar: Daiana todavía no usaba el sistema. También corría Factum: confirmar antes de darla de baja.
+- **Orden hasta que entre Daiana:** HU-036 → HU-037 → VPS nueva y publicar (#123: NO mergear antes, el merge despliega por SSH) → registro normal de Daiana. La HU-038 (#134) va antes de prender el cobro.
+- Mergeados a develop: #127 (HU-030 de Leo), #130 (cobro después de un mes salteado y bot que entiende "portal"), #126 y #129 (documentos de HU-036 y HU-037), #47.
+- **HU-036 en curso**, en cinco PR. Estado al detalle en `odd/tasks/hu-036-prueba-sin-tarjeta.md`. PR 1 = #138, verificado, espera a Leo. PR 2: la parte C3 está escrita y sin verificar en `feat/HU-036b-acceso` (local).
+- #135 (toques en el celular): espera a Leo. #131 (pacientes con @lid): en borrador hasta que Joel lo pruebe con dos celulares, con `bash probar-paciente-por-numero.sh 549XXXXXXXXXX` en `../Nutri-Bot-fix-lid`.
+- #125 (VPS nueva y respaldos): correcciones de Leo hechas en dos commits locales (`5ef0d4b`, `b472efe`) de `docs/instalacion-vps-nueva`, sin subir. Falta la revisión final.
+- PR de Leo para revisar en el navegador: #136 y después #137. Las herramientas de la revisión anterior están en `../Nutri-Bot-r132/herramientas-revision` (LEEME.md; las rutas de adentro dicen `/tmp/revision-132/herramientas`).
+- Pendiente de decisión de Joel: issue por la sesión que puede quedar abierta después de "Cerrar sesión" (una respuesta precargada vuelve a escribir la cookie; es anterior al #132).
