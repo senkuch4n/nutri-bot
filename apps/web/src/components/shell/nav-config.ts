@@ -58,7 +58,7 @@ export const navGroups: NavGroup[] = [
   },
 ];
 
-/** Ítem del pie. También queda activo en /ajustes/whatsapp. */
+/** Botón del pie, al lado de la cuenta. También queda activo en /ajustes/whatsapp. */
 export const settingsItem: NavItem = { href: "/ajustes", label: "Ajustes", icon: Settings };
 
 /** Anchos de la sidebar de escritorio (los mismos que --panel-sidebar-* de sidebar-layout.css). */
@@ -72,17 +72,10 @@ export function isActive(pathname: string, href: string): boolean {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
-/** Iniciales para el avatar de la cuenta: primera y última palabra ("Ana María Pérez" → "AP"). */
-export function initials(name: string | null): string {
-  const words = name?.trim().split(/\s+/).filter(Boolean) ?? [];
-  const letters = words.length > 1 ? [words[0]!, words[words.length - 1]!] : words;
-  return letters.map((w) => Array.from(w)[0]!.toLocaleUpperCase("es")).join("");
-}
-
 /**
  * Clase base de un ítem de la sidebar (la comparten los enlaces y el botón "Cerrar sesión").
  * HU-017a §10.1: press en pointer-down, hover solo con puntero fino, 44 px en el menú táctil
  * (`density="touch"` en `SidebarContent`). El foco va hacia adentro para no recortarse en el rail.
  */
 export const sidebarItemClass =
-  "relative isolate flex h-9 w-full overflow-hidden items-center gap-2.5 rounded-full px-3 text-callout text-foreground press-sm transition-colors duration-hover hover:bg-black/[0.04] pressed:bg-black/[0.07] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-data-[density=touch]/nav:h-11 [&>svg]:size-[1.125rem] [&>svg]:text-muted-foreground";
+  "relative isolate flex h-9 w-full overflow-hidden items-center gap-2.5 rounded-[0.875rem] px-3 text-callout text-foreground press-sm transition-colors duration-hover hover:bg-black/[0.04] pressed:bg-black/[0.07] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-data-[density=touch]/nav:h-11 [&>svg]:size-[1.125rem] [&>svg]:text-muted-foreground";

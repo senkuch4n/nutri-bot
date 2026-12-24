@@ -4,25 +4,52 @@
   display: none;
 }
 
+/* Lienzo de la app: gris neutro, sin color. Lo blanco que va encima (el workspace y el ítem activo)
+   comparte borde y sombra. */
+.panel-canvas {
+  --panel-surface-shadow: 0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.04);
+  background: #f6f5f8;
+}
+
+/* Avatar de la cuenta: tres manchas de color y grano (ver account-avatar.tsx). */
+.account-avatar {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at var(--avatar-x1) var(--avatar-y1), oklch(0.9 0.11 calc(var(--brand-hue) - var(--avatar-warm))), transparent 62%),
+    radial-gradient(circle at var(--avatar-x2) var(--avatar-y2), oklch(0.5 0.17 calc(var(--brand-hue) + var(--avatar-cool))), transparent 68%),
+    oklch(0.68 0.14 var(--brand-hue));
+}
+.account-avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+  opacity: 0.75;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.12);
+}
+
 @media (min-width: 1024px) {
   .panel-sidebar-layout {
     --panel-sidebar-collapsed: 3.5rem;
     --panel-sidebar-expanded: 14rem;
     height: 100dvh;
     min-height: 0;
-    padding: 0.5rem;
+    padding: 0.625rem;
+    gap: 0.625rem;
     overflow: hidden;
-    background: #f6f5f8; /* el gris tintado de los paneles (ficha, días especiales) */
   }
 
   .panel-sidebar-workspace {
     min-height: 0;
-    margin-top: 0.5rem;
     overflow-y: auto;
     border-radius: 1.75rem; /* el radio de los paneles de la app */
     background: hsl(var(--background));
-    /* Borde finito en vez de sombra marcada, como los paneles hairline. */
-    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.04);
+    box-shadow: var(--panel-surface-shadow);
   }
 
   .panel-sidebar-slot {
@@ -33,6 +60,7 @@
     flex-shrink: 0;
     overflow: hidden;
     z-index: 10;
+    /* Sin fondo ni borde propios: la sidebar es parte del lienzo y la única tarjeta es el workspace. */
   }
 
   .panel-sidebar {
@@ -91,8 +119,7 @@
     }
   }
 
-  .panel-sidebar nav a,
-  .panel-sidebar .panel-sidebar-footer > a {
+  .panel-sidebar nav a {
     position: relative;
     /* Ícono de 18 px centrado en el ítem de 40 px del rail: (40 − 18) / 2. */
     padding-left: 0.6875rem;
@@ -125,19 +152,32 @@
       visibility 0s linear 90ms;
   }
 
-  /* Tarjeta de la cuenta: 4 + 32 + 4 px de avatar = los 40 px del rail. El texto no se achica con ella. */
-  .panel-sidebar .panel-sidebar-account {
-    transition: background-color var(--duration-hover) var(--ease-out), box-shadow var(--duration-hover) var(--ease-out);
-  }
-
+  /* El texto de la cuenta tiene ancho fijo: no se achica mientras se anima la sidebar. */
   .panel-sidebar .panel-sidebar-account-text {
     flex: none;
-    width: calc(var(--panel-sidebar-expanded) - 4.875rem);
+    width: calc(var(--panel-sidebar-expanded) - 7rem);
   }
 
-  .panel-sidebar[data-collapsed="true"] .panel-sidebar-account {
-    background: transparent;
-    box-shadow: none;
+  /* Ajustes: a la derecha de la cuenta; en el rail, arriba del avatar. Cambia de lugar con un fundido. */
+  .panel-sidebar-settings {
+    position: absolute;
+    right: 0;
+    animation: panel-sidebar-fade-in 120ms var(--ease-out) 150ms backwards;
+  }
+  .panel-sidebar[data-collapsed="true"] .panel-sidebar-footer {
+    padding-top: 3.25rem;
+  }
+  .panel-sidebar[data-collapsed="true"] .panel-sidebar-settings {
+    right: auto;
+    left: 0;
+    bottom: 3rem;
+    animation-name: panel-sidebar-fade-in-rail;
+  }
+}
+
+@keyframes panel-sidebar-fade-in-rail {
+  from {
+    opacity: 0;
   }
 }
 
@@ -149,8 +189,8 @@
 
 /* Más contraste: el workspace suma un borde visible (§7.7). */
 @media (min-width: 1024px) and (prefers-contrast: more) {
-  .panel-sidebar-workspace {
-    box-shadow: 0 0 0 1px hsl(var(--input));
+  .panel-canvas {
+    --panel-surface-shadow: 0 0 0 1px hsl(var(--input));
   }
 }
 

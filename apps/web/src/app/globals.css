@@ -7,6 +7,11 @@
 @layer base {
   :root {
     color-scheme: light;
+    /* Color de acento del panel. Todo lo de abajo sale de este tono: para personalizarlo alcanza con cambiar
+       --brand-hue en <html> (ícono activo, contadores y avatar lo siguen). */
+    --brand-hue: 158;
+    --brand: oklch(0.48 0.11 var(--brand-hue));
+    --brand-soft: oklch(0.48 0.11 var(--brand-hue) / 0.12);
   }
 }
 

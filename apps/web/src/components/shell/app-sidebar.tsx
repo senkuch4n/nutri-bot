@@ -60,7 +60,7 @@ export function AppSidebar({
   const toggleLabel = collapsed ? "Abrir sidebar" : "Cerrar sidebar";
 
   return (
-    <div className="panel-sidebar-layout flex min-h-screen bg-background">
+    <div className="panel-sidebar-layout panel-canvas flex min-h-screen">
       {/* §10.1 / G5: se anima el ANCHO del slot con un spring (interrumpible, con velocidad). La
           sidebar sigue al slot y sus textos tienen ancho fijo: nada se escala, se corta ni salta de línea. Única
           excepción documentada a "solo transform/opacity" (SDD §7.6, R-3). */}
@@ -75,7 +75,7 @@ export function AppSidebar({
           ref={sidebar}
           id={SIDEBAR_ID}
           aria-label="Navegación principal"
-          className="panel-sidebar group/sidebar flex flex-col bg-[#f6f5f8]"
+          className="panel-sidebar group/sidebar flex flex-col"
           data-collapsed={collapsed}
         >
           <div className="panel-sidebar-header relative flex h-14 shrink-0 items-center gap-2">

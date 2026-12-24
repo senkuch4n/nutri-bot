@@ -6,7 +6,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => path.value }));
 
 import { TooltipProvider } from "@/components/primitives/tooltip";
 import type { BotShellStatus } from "@/lib/shell";
-import { initials, navGroups } from "./nav-config";
+import { navGroups } from "./nav-config";
 import { SidebarContent } from "./sidebar-content";
 
 function render(props: { botStatus?: BotShellStatus; collapsed?: boolean; name?: string | null } = {}) {
@@ -64,13 +64,4 @@ describe("SidebarContent", () => {
   it("sin nombre cargado, la cuenta sigue usable", () => {
     expect(render({ name: null })).toContain('aria-label="Mi cuenta. WhatsApp conectado"');
   });
-});
-
-describe("initials", () => {
-  it.each([
-    ["Ana María Pérez", "AP"],
-    ["  ángela  ", "Á"],
-    ["", ""],
-    [null, ""],
-  ])("%j → %j", (name, expected) => expect(initials(name)).toBe(expected));
 });

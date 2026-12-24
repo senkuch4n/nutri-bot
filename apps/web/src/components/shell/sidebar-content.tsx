@@ -1,19 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { Unplug } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { m } from "motion/react";
+import { springs } from "@/lib/motion";
 import type { BotShellStatus } from "@/lib/shell";
 import { cn } from "@/lib/utils";
 import { isActive, navGroups, settingsItem, sidebarItemClass, type NavBadges, type NavItem } from "./nav-config";
 import { RailTooltip } from "./rail-tooltip";
-import { SidebarAccount, botStatusMeta } from "./sidebar-account";
+import { SidebarAccount } from "./sidebar-account";
 import { useOptimisticPath } from "./use-optimistic-path";
+
+const lensClass = "bg-background [box-shadow:var(--panel-surface-shadow)]";
 
 function SidebarLink({
   item,
   collapsed,
   active,
+  ownLens,
   count,
   onNavigate,
   markPending,
@@ -21,6 +25,8 @@ function SidebarLink({
   item: NavItem;
   collapsed: boolean;
   active: boolean;
+  /** Pinta la selección en el propio link: hasta que se mide la lista (HTML del servidor). */
+  ownLens: boolean;
   /** HU-011: contador (p. ej. mensajes pendientes). 0 o undefined → no se muestra. */
   count?: number;
   onNavigate?: () => void;
@@ -40,35 +46,26 @@ function SidebarLink({
         }}
         aria-current={active ? "page" : undefined}
         aria-label={accessibleLabel}
-        // Activo: pastilla en tinta, como las pestañas de las páginas; suma peso (no solo color; S2). Es el fondo
-        // del propio link, sin deslizarse: con texto blanco, una pastilla que llega después lo deja ilegible.
+        // Activo: el fondo blanco lo pone la lente que se desliza; acá suman peso e ícono (no solo color; S2).
         className={cn(
           sidebarItemClass,
-          active &&
-            "bg-foreground font-medium text-background transition-none hover:bg-foreground pressed:bg-foreground [&>svg]:text-background",
+          active && "font-semibold hover:bg-transparent [&>svg]:fill-[var(--brand-soft)] [&>svg]:text-[var(--brand)]",
+          active && ownLens && lensClass,
         )}
       >
-        <Icon className="size-4 shrink-0" strokeWidth={active ? 2 : 1.75} aria-hidden />
+        <Icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
         {hasCount ? (
           <>
             <span className="panel-sidebar-label flex min-w-0 flex-1 items-center gap-2" aria-hidden="true">
               <span className="truncate">{item.label}</span>
-              {/* Q3: tinta, no rojo (el rojo queda para error/destructivo). */}
-              <span
-                className={cn(
-                  "ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center text-caption font-semibold leading-5 tabular-nums",
-                  active ? "bg-background text-foreground" : "bg-foreground text-background",
-                )}
-              >
+              {/* Q3: acento, no rojo (el rojo queda para error/destructivo). */}
+              <span className="ml-auto min-w-5 shrink-0 rounded-full bg-[var(--brand-soft)] px-1.5 text-center text-caption font-semibold leading-5 tabular-nums text-[var(--brand)]">
                 {(count ?? 0) > 99 ? "99+" : count}
               </span>
             </span>
             {collapsed ? (
               <span
-                className={cn(
-                  "panel-sidebar-rail-dot absolute left-[1.625rem] top-1.5 size-2 rounded-full ring-2",
-                  active ? "bg-background ring-foreground" : "bg-foreground ring-[#f6f5f8]",
-                )}
+                className="panel-sidebar-rail-dot absolute left-[1.625rem] top-1.5 size-2 rounded-full bg-[var(--brand)] ring-2 ring-background"
                 aria-hidden="true"
               />
             ) : null}
@@ -82,7 +79,7 @@ function SidebarLink({
 }
 
 /**
- * Navegación agrupada + pie (Ajustes, aviso si WhatsApp está desconectado y tarjeta de la cuenta). La usan la sidebar de
+ * Navegación agrupada + pie (cuenta, estado de WhatsApp y Ajustes). La usan la sidebar de
  * escritorio (colapsable) y el Sheet del menú en pantallas chicas (siempre expandida, `density="touch"`).
  */
 export function SidebarContent({
@@ -108,71 +105,81 @@ export function SidebarContent({
   density?: "default" | "touch";
 }) {
   const { pathname, markPending } = useOptimisticPath();
+  const list = useRef<HTMLDivElement>(null);
+  const [lens, setLens] = useState<{ y: number; height: number } | null>(null);
+  const inList = navGroups.some((group) => group.items.some((item) => isActive(pathname, item.href)));
+
+  // La lente es un solo elemento que va hasta el ítem activo. Se vuelve a medir si cambia el tamaño del texto.
+  useLayoutEffect(() => {
+    const root = list.current;
+    if (!root) return;
+    const measure = () => {
+      const el = root.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!el) return;
+      const next = { y: el.offsetTop, height: el.offsetHeight };
+      setLens((prev) => (prev?.y === next.y && prev.height === next.height ? prev : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [pathname]);
 
   return (
     <>
       {/* El overflow-y-auto cubre las alturas chicas (notebook 1366×768 con el navegador abierto). */}
       <nav aria-label="Principal" data-density={density} className="group/nav flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2 pt-1">
-        {navGroups.map((group) => (
-          <div key={group.label ?? "principal"}>
-            {group.label ? (
-              <p
-                className="panel-sidebar-detail whitespace-nowrap px-3 pb-1 pt-3.5 text-subheadline font-medium text-muted-foreground"
-                aria-hidden={collapsed}
-              >
-                {group.label}
-              </p>
-            ) : null}
-            <ul className="space-y-0.5">
-              {group.items.map((item) => (
-                <li key={item.href}>
-                  <SidebarLink
-                    item={item}
-                    collapsed={collapsed}
-                    active={isActive(pathname, item.href)}
-                    count={item.badge ? badges?.[item.badge] : undefined}
-                    onNavigate={onNavigate}
-                    markPending={markPending}
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+        <div ref={list} className="relative">
+          {lens ? (
+            <m.div
+              aria-hidden
+              className={cn("pointer-events-none absolute inset-x-0 top-0 rounded-[0.875rem]", lensClass)}
+              style={{ height: lens.height }}
+              initial={false}
+              animate={{ y: lens.y, opacity: inList ? 1 : 0 }}
+              transition={springs.toggle}
+            />
+          ) : null}
+          {navGroups.map((group) => (
+            <div key={group.label ?? "principal"}>
+              {group.label ? (
+                <p
+                  className="panel-sidebar-detail whitespace-nowrap px-3 pb-1 pt-3.5 text-footnote font-semibold text-muted-foreground"
+                  aria-hidden={collapsed}
+                >
+                  {group.label}
+                </p>
+              ) : null}
+              <ul className="space-y-0.5">
+                {group.items.map((item) => (
+                  <li key={item.href}>
+                    <SidebarLink
+                      item={item}
+                      collapsed={collapsed}
+                      active={isActive(pathname, item.href)}
+                      ownLens={!lens}
+                      count={item.badge ? badges?.[item.badge] : undefined}
+                      onNavigate={onNavigate}
+                      markPending={markPending}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       </nav>
 
-      <div data-density={density} className="panel-sidebar-footer group/nav mt-auto space-y-1 p-2">
-        {/* Siempre en el mismo lugar: si cambiara entre la lista y la tarjeta, colapsar movería todo el pie. */}
-        <SidebarLink
-          item={settingsItem}
-          collapsed={collapsed}
-          active={isActive(pathname, settingsItem.href)}
-          onNavigate={onNavigate}
-          markPending={markPending}
-        />
-        {botStatus === "disconnected" ? (
-          <RailTooltip enabled={collapsed} label={botStatusMeta.disconnected.label}>
-            <Link
-              href="/ajustes/whatsapp"
-              aria-label="Conectar WhatsApp (está desconectado)"
-              onClick={onNavigate}
-              className={cn(
-                sidebarItemClass,
-                "bg-destructive-muted font-medium text-destructive hover:bg-destructive-muted-hover pressed:bg-destructive-muted-pressed [&>svg]:text-destructive",
-              )}
-            >
-              <Unplug className="shrink-0" strokeWidth={1.75} aria-hidden />
-              <span className="panel-sidebar-label truncate" aria-hidden="true">Conectar WhatsApp</span>
-            </Link>
-          </RailTooltip>
-        ) : null}
+      <div data-density={density} className="panel-sidebar-footer group/nav mt-auto p-2">
         <SidebarAccount
           collapsed={collapsed}
           professionalName={professionalName}
           email={email}
           botStatus={botStatus}
           account={account}
+          settingsActive={isActive(pathname, settingsItem.href)}
           onNavigate={onNavigate}
+          markPending={markPending}
         />
       </div>
     </>

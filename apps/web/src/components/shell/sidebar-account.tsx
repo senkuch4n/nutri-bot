@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
-import { MessageCircle, UserRound } from "lucide-react";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { MessageCircle, Settings } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover";
 import type { BotShellStatus } from "@/lib/shell";
 import { cn } from "@/lib/utils";
-import { initials, sidebarItemClass } from "./nav-config";
+import { AccountAvatar } from "./account-avatar";
+import { settingsItem, sidebarItemClass } from "./nav-config";
 import { RailTooltip } from "./rail-tooltip";
 
 export const botStatusMeta: Record<BotShellStatus, { label: string; dot: string }> = {
@@ -16,8 +17,9 @@ export const botStatusMeta: Record<BotShellStatus, { label: string; dot: string 
 };
 
 /**
- * Tarjeta de la cuenta (pie de la sidebar): abre un popover con el email, el estado del bot y "Cerrar
- * sesión". En el rail queda solo el avatar.
+ * Pie de la sidebar en una fila: la cuenta (abre un popover con el email, el estado del bot y "Cerrar sesión") y
+ * Ajustes. Con WhatsApp desconectado, la segunda línea es el link para conectarlo. En el rail, Ajustes queda
+ * arriba del avatar.
  * Popover y no menú: "Cerrar sesión" es un `<form>` con server action, y el menú lo desmontaría al elegirlo.
  */
 export function SidebarAccount({
@@ -26,7 +28,9 @@ export function SidebarAccount({
   email,
   botStatus,
   account,
+  settingsActive,
   onNavigate,
+  markPending,
 }: {
   collapsed: boolean;
   professionalName: string | null;
@@ -34,37 +38,38 @@ export function SidebarAccount({
   botStatus: BotShellStatus;
   /** Slot para "Cerrar sesión" (server component con su action inline). */
   account: ReactNode;
+  settingsActive: boolean;
   onNavigate?: () => void;
+  markPending: (href: string, e: MouseEvent) => void;
 }) {
   const [open, setOpen] = useState(false);
   const status = botStatusMeta[botStatus];
   const name = professionalName ?? "Mi cuenta";
-  // Desconectado ya tiene su aviso arriba de la tarjeta: acá no se repite.
-  const detail = botStatus === "disconnected" && email ? email : status.label;
-  const letters = initials(professionalName);
+  const disconnected = botStatus === "disconnected";
 
   return (
-    <div className="panel-sidebar-account flex h-12 items-center overflow-hidden rounded-full bg-background p-1 shadow-[0_0_0_1px_rgb(0_0_0/0.05)]">
+    <div className="panel-sidebar-account relative flex h-11 items-center gap-1">
       <Popover open={open} onOpenChange={setOpen}>
         <RailTooltip enabled={collapsed && !open} label={name}>
           <PopoverTrigger asChild>
             <button
               type="button"
               aria-label={`${professionalName ? `Cuenta de ${professionalName}` : name}. ${status.label}`}
-              className="panel-sidebar-account-trigger flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-full text-left press-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+              className="panel-sidebar-account-trigger flex h-11 min-w-0 flex-1 items-center gap-2.5 overflow-hidden rounded-[0.875rem] pl-0.5 text-left press-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
             >
-              <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-footnote font-semibold text-foreground">
-                {letters || <UserRound className="size-[1.125rem]" strokeWidth={1.75} aria-hidden />}
+              <span className="relative size-9 shrink-0">
+                <AccountAvatar seed={email ?? name} className="size-9" />
                 <span className={cn("absolute bottom-0 right-0 size-2.5 rounded-full ring-2 ring-background", status.dot)} aria-hidden />
               </span>
               <span className="panel-sidebar-detail panel-sidebar-account-text min-w-0 flex-1" aria-hidden="true">
                 <span className="block truncate text-callout font-semibold">{name}</span>
-                <span className="block truncate text-footnote text-muted-foreground">{detail}</span>
+                {/* Desconectado: el lugar lo ocupa el link de abajo (un link no puede ir dentro del botón). */}
+                <span className={cn("block truncate text-footnote text-muted-foreground", disconnected && "invisible")}>{status.label}</span>
               </span>
             </button>
           </PopoverTrigger>
         </RailTooltip>
-        <PopoverContent side="top" align="start" sideOffset={8} aria-label="Cuenta" className="group/nav w-60 rounded-2xl p-2" data-density="touch">
+        <PopoverContent side="top" align="start" sideOffset={8} aria-label="Cuenta" className="group/nav w-64 rounded-2xl p-2" data-density="touch">
           {email ? (
             <p className="truncate px-3 pb-2 pt-1.5 text-footnote text-muted-foreground" title={email}>
               {email}
@@ -85,6 +90,33 @@ export function SidebarAccount({
           {account}
         </PopoverContent>
       </Popover>
+      {disconnected ? (
+        <Link
+          href="/ajustes/whatsapp"
+          aria-label="Conectar WhatsApp (está desconectado)"
+          onClick={onNavigate}
+          className="panel-sidebar-detail absolute bottom-0 left-12 whitespace-nowrap rounded-sm pb-1 text-footnote font-medium text-destructive hover:underline"
+        >
+          Conectar WhatsApp
+        </Link>
+      ) : null}
+      <RailTooltip enabled label={settingsItem.label}>
+        <Link
+          href={settingsItem.href}
+          aria-label={settingsItem.label}
+          aria-current={settingsActive ? "page" : undefined}
+          onClick={(e) => {
+            markPending(settingsItem.href, e);
+            onNavigate?.();
+          }}
+          className={cn(
+            "panel-sidebar-settings flex size-10 shrink-0 items-center justify-center rounded-[0.875rem] text-muted-foreground press-sm transition-colors duration-hover hover:bg-black/[0.04] pressed:bg-black/[0.07] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-data-[density=touch]/nav:size-11",
+            settingsActive && "bg-background text-[var(--brand)] shadow-[0_0_0_0.5px_rgb(0_0_0/0.06),0_4px_12px_-4px_rgb(0_0_0/0.14)] hover:bg-background",
+          )}
+        >
+          <Settings className={cn("size-[1.125rem]", settingsActive && "fill-[var(--brand-soft)]")} strokeWidth={1.75} aria-hidden />
+        </Link>
+      </RailTooltip>
     </div>
   );
 }

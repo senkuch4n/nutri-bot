@@ -46,7 +46,7 @@ export function MobileTopbar({
               <Menu strokeWidth={1.75} aria-hidden />
             </Button>
           </SheetTrigger>
-          <SheetContent side="left" className="flex flex-col bg-[#f6f5f8] p-0">
+          <SheetContent side="left" className="panel-canvas flex flex-col p-0">
             <SheetTitle className="sr-only">Menú</SheetTitle>
             <SheetDescription className="sr-only">Navegación principal del panel</SheetDescription>
             <div className="flex h-14 shrink-0 items-center px-4">
