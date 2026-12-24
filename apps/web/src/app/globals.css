@@ -12,6 +12,8 @@
     --brand-hue: 158;
     --brand: oklch(0.48 0.11 var(--brand-hue));
     --brand-soft: oklch(0.48 0.11 var(--brand-hue) / 0.12);
+    /* Grano del avatar y de la superficie de marca. */
+    --brand-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 }
 
@@ -430,4 +432,92 @@
 }
 .theme-portal :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
   font-size: theme("fontSize.body-lg[0]");
+}
+
+/* Superficie de marca: una nube difusa de un solo tono (--brand-hue) que se funde en casi blanco, con grano.
+   La luminosidad no baja de 0.7, así el texto en tinta contrasta con cualquier tono. Una sola por pantalla
+   (components/brand-surface.tsx, que mueve la nube hacia el puntero). */
+.brand-surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: oklch(0.972 0.01 var(--brand-hue));
+}
+/* Más grande que la tarjeta: al moverse no deja ver su borde. */
+.brand-cloud {
+  position: absolute;
+  inset: -30%;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    /* Paradas intermedias: la caída es suave y no se ve dónde termina cada mancha. */
+    radial-gradient(
+      39% 66% at 47.5% 11%,
+      oklch(0.7 0.1 var(--brand-hue)),
+      oklch(0.75 0.09 var(--brand-hue) / 0.72) 30%,
+      oklch(0.82 0.07 var(--brand-hue) / 0.3) 62%,
+      oklch(0.88 0.05 var(--brand-hue) / 0.08) 85%,
+      transparent
+    ),
+    radial-gradient(
+      47% 81% at 49% 31%,
+      oklch(0.85 0.06 var(--brand-hue) / 0.6),
+      oklch(0.9 0.04 var(--brand-hue) / 0.25) 55%,
+      transparent
+    );
+}
+.brand-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--brand-grain);
+  mix-blend-mode: overlay;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+/* Entrada del Inicio. En CSS y no en Motion: corre con el HTML del servidor, sin esperar a que cargue nada.
+   `--i` escalona; con `backwards` no queda ningún transform al terminar. */
+.home-enter {
+  animation: home-enter 480ms var(--ease-out) calc(var(--i, 0) * 55ms) backwards;
+}
+.home-bar {
+  animation: home-bar 620ms var(--ease-out) calc(180ms + var(--i, 0) * 45ms) backwards;
+}
+/* Cambio de pestaña: el contenido entra desde el lado de la pestaña elegida. */
+.home-swap {
+  animation: home-swap 320ms var(--ease-out) backwards;
+}
+@keyframes home-enter {
+  from {
+    opacity: 0;
+    transform: translateY(1rem) scale(0.98);
+  }
+}
+@keyframes home-bar {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes home-swap {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from, 0));
+  }
+}
+/* Movimiento reducido: queda solo el fundido. */
+@keyframes home-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-enter,
+  .home-swap {
+    animation: home-fade var(--duration-fade) var(--ease-out) backwards;
+  }
+  .home-bar {
+    animation: none;
+  }
 }
