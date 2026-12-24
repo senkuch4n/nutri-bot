@@ -1,6 +1,7 @@
 import { ConfirmProvider } from "@/components/confirm";
 import { Wordmark } from "@/components/brand";
 import { Toaster } from "@/components/primitives/sonner";
+import { getLicenseNoticeBanner } from "@/components/shell/license-notice-banner";
 import { PanelShell } from "@/components/shell/panel-shell";
 import { SignOutButton } from "@/components/shell/sign-out-button";
 import { SupportModeBanner } from "@/components/shell/support-mode-banner";
@@ -17,9 +18,15 @@ export default async function SubscriptionLayout({ children }: { children: React
   const access = await getTenantAccess(); // cacheado por request
   if (!sctx.onboarding) {
     // 025d (9.3): un soporte operativo también ve la franja acá (nunca llega en onboarding).
-    const support = access.ok ? await getSupportBannerData(access.ctx) : null;
+    const [support, licenseNotice] = access.ok
+      ? await Promise.all([getSupportBannerData(access.ctx), getLicenseNoticeBanner(access.ctx)])
+      : [null, null];
     return (
-      <PanelShell tenantId={sctx.tenantId} supportBanner={support ? <SupportModeBanner {...support} /> : undefined}>
+      <PanelShell
+        tenantId={sctx.tenantId}
+        supportBanner={support ? <SupportModeBanner {...support} /> : undefined}
+        licenseNotice={licenseNotice}
+      >
         {children}
       </PanelShell>
     );

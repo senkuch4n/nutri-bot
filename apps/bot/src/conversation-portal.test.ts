@@ -12,7 +12,7 @@ const db = vi.hoisted(() => ({
   service: { findUniqueOrThrow: vi.fn() },
 }));
 const mocks = vi.hoisted(() => ({
-  professional: vi.fn(), createAppointment: vi.fn(), respondAttendance: vi.fn(), recordInquiry: vi.fn(), askAi: vi.fn(),
+  professional: vi.fn(), access: vi.fn(), createAppointment: vi.fn(), respondAttendance: vi.fn(), recordInquiry: vi.fn(), askAi: vi.fn(),
 }));
 vi.mock("@nutri-bot/db", () => ({ prisma: db }));
 vi.mock("../../../packages/db/index", () => ({ prisma: db }));
@@ -24,8 +24,7 @@ vi.mock("@nutri-bot/db/domain", async () => ({
   respondToAppointmentAttendance: mocks.respondAttendance,
   recordInquiryMessage: mocks.recordInquiry,
   getTenantAiSettings: async () => ({ botDailyPerPatient: null, botDailyPerTenant: null }),
-  // HU-030 (PR #127) controla la licencia después de "portal": acá el consultorio está habilitado.
-  getTenantAccess: async () => ({ mode: "full", reason: "not_enrolled" }),
+  getTenantAccess: mocks.access,
 }));
 vi.mock("@nutri-bot/db/domain/absences", () => ({ getActiveAgendaAbsence: async () => null }));
 vi.mock("./booking", () => ({}));
@@ -112,6 +111,7 @@ beforeEach(() => {
   });
   db.service.findUniqueOrThrow.mockResolvedValue({ name: "Consulta", requiresDeposit: false });
   mocks.professional.mockResolvedValue(PRO);
+  mocks.access.mockResolvedValue({ mode: "full", reason: "not_enrolled" });
   mocks.createAppointment.mockResolvedValue({ id: "a2", status: "CONFIRMED", startsAt: STARTS_AT });
   mocks.respondAttendance.mockResolvedValue(ATTENDANCE);
   mocks.recordInquiry.mockResolvedValue({ inquiry: { id: "inq-1", receivedAfterHours: false } });
@@ -199,6 +199,16 @@ describe("\"portal\" por WhatsApp", () => {
     mocks.professional.mockResolvedValue({ ...PRO, botPaused: true });
     expect(await say("portal")).toEqual([]);
     expect(states).toEqual([]);
+  });
+
+  it("con el consultorio suspendido responde igual, sin tocar la conversación; el resto queda en silencio", async () => {
+    mocks.access.mockResolvedValue({ mode: "read_only", reason: "suspended" });
+    const before = inState("BOOK_CONFIRM", { serviceId: "s1", startsAt: STARTS_AT.toISOString(), reason: "Control" });
+    expect(await say("portal")).toEqual([portalMessage("patient-a")]);
+    expect(await say("sí")).toEqual([]);
+    expect(await say("menú")).toEqual([]);
+    expect(states).toEqual(before);
+    expect(mocks.createAppointment).not.toHaveBeenCalled();
   });
 
   it("con dos consultorios, el link es del que recibió el mensaje", async () => {

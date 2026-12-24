@@ -272,6 +272,14 @@ se editan (cambiar el precio = plan nuevo con otro `code` + `deactivate` del vie
 $2.000.000; `--cycles` (packs) da `cycles_not_supported` hasta que una corrida en sandbox confirme G4.
 En desarrollo: `npm run subscription-plans --workspace packages/db -- <comando>`.
 
+### Licencia y avisos al titular (HU-030)
+
+Aplicar `tenant_renewal_rejection` y `tenant_license_notices` con el paso habitual de migración, después del respaldo. Son aditivas y no reconstruyen fechas históricas de rechazo. El panel funciona sin Resend; sin configuración de email, el bot no intenta enviarlos.
+
+Para habilitar el email, configurá en el VPS `ARZIUM_RESEND_API_KEY` (clave con permiso de envío), `ARZIUM_LICENSE_NOTICE_FROM` (dirección en un dominio verificado de Resend) y `AUTH_URL` (origen HTTPS público del panel). No guardes la clave en el repositorio. El bot necesita poder llegar a `api.resend.com` por HTTPS. El enlace lleva a `/ajustes/suscripcion`.
+
+El bot revisa avisos cada dos minutos sin depender de WhatsApp. Envía solo avisos todavía vigentes al titular actual; si se saltó un umbral, no acumula una ráfaga de emails viejos. La base deduplica cada aviso por consultorio, modo de facturación, titular, tipo y fecha efectiva. Los reintentos confirmados no exceden las 24 horas de idempotencia de Resend. Si un envío termina con un resultado desconocido y el proceso no lo registra, se prioriza no duplicarlo. La aceptación de Resend no confirma la entrega al buzón.
+
 ## Útiles
 
 ```bash

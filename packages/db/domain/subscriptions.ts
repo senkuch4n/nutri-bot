@@ -32,7 +32,9 @@ import {
   parseMercadoPagoDate,
   parsePreapproval,
   parseSubscriptionPayment,
+  rejectionStartsGrace,
   resolveSubscriptionBillingConfig,
+  resolveTenantLicense,
   resolveTrialEnd,
   summarizeCharges,
   toCents,
@@ -46,6 +48,7 @@ import {
   type SubscriptionBillingConfig,
   type SubscriptionCancelOriginValue,
   type SubscriptionStatusValue,
+  type TenantLicense,
 } from "@nutri-bot/core";
 import { Prisma, prisma, type SubscriptionCharge, type SubscriptionPlan, type TenantSubscription } from "../index";
 import { createArziumMercadoPagoGateway, type ArziumMercadoPagoGateway, type ArziumPreapprovalCreate } from "./subscriptionsGateway";
@@ -1296,7 +1299,11 @@ async function applyAuthorizedPayment(
 
     const status = nextChargeStatus(existing?.status ?? null, incoming);
     const accepted = status === incoming;
+    const firstVerifiedRejectedAt = accepted && (status === "REJECTED" || status === "RECYCLING") && !existing?.firstVerifiedRejectedAt
+      ? ctx.now()
+      : undefined;
     const data: Prisma.SubscriptionChargeUncheckedUpdateInput = { status, lastSyncedAt: now };
+    if (firstVerifiedRejectedAt) data.firstVerifiedRejectedAt = firstVerifiedRejectedAt;
     if (accepted) {
       data.mercadoPagoStatus = snapshot.status;
       data.statusDetail = snapshot.paymentStatusDetail ?? existing?.statusDetail ?? null;
@@ -1326,7 +1333,8 @@ async function applyAuthorizedPayment(
     if (existing) {
       chargeChanged =
         status !== existing.status ||
-        (data.approvedAt !== undefined) ||
+        data.approvedAt !== undefined ||
+        firstVerifiedRejectedAt !== undefined ||
         (accepted &&
           (existing.retryAttempt !== snapshot.retryAttempt ||
             (snapshot.paymentId !== null && existing.mercadoPagoPaymentId !== snapshot.paymentId) ||
@@ -1351,6 +1359,7 @@ async function applyAuthorizedPayment(
           debitDate: snapshot.debitDate,
           lastSyncedAt: now,
           approvedAt: (data.approvedAt as Date | undefined) ?? null,
+          firstVerifiedRejectedAt: firstVerifiedRejectedAt ?? null,
           periodStart: (data.periodStart as Date | undefined) ?? null,
           periodEnd: (data.periodEnd as Date | undefined) ?? null,
         },
@@ -1359,11 +1368,43 @@ async function applyAuthorizedPayment(
 
     const merged = [...all.filter((c) => c.id !== saved.id), saved];
     const subChanged = await applyChargesToSubscription(tx, row, merged, now);
-    const changed = chargeChanged || subChanged;
+    const graceChanged = await applyRejectionGrace(tx, row, merged);
+    const changed = chargeChanged || subChanged || graceChanged;
     await event(changed ? "APPLIED" : "UNCHANGED", null);
     return changed ? "APPLIED" : "UNCHANGED";
   });
   return resultOf(result);
+}
+
+/** Updates only from verified charges under the subscription row lock. */
+async function applyRejectionGrace(tx: Tx, row: Row, charges: ChargeRow[]): Promise<boolean> {
+  if (row.status === "CANCELED" || !row.authorizedAt) return false;
+
+  // Coverage is the clinic's: a replacement subscription can follow the period paid by the previous one.
+  const covered = await tx.tenantSubscription.findMany({
+    where: { tenantId: row.tenantId, mode: row.mode },
+    select: { paidUntil: true, trialEndsAt: true },
+  });
+  const coverageEnd = latestDate(covered.flatMap((sub) => [sub.paidUntil, sub.trialEndsAt]));
+
+  // Debit order identifies the episode, but only a local verified observation sets its clock.
+  const debitAt = (charge: ChargeRow) => charge.debitDate ?? charge.createdAt;
+  const lastSettledDebit = latestDate(charges.map((charge) => (charge.approvedAt ? debitAt(charge) : null)));
+  // A later approval starts or extends a period past any earlier rejection, even if it settles an older debit.
+  // Keeping that rejection would take the margin and the grace away from the next charge.
+  const lastApprovedAt = latestDate(charges.map((charge) => charge.approvedAt));
+
+  let next: Date | null = null;
+  for (const charge of charges) {
+    const rejectedAt = charge.firstVerifiedRejectedAt;
+    if (!rejectedAt || (lastSettledDebit && debitAt(charge) <= lastSettledDebit)) continue;
+    if (lastApprovedAt && rejectedAt < lastApprovedAt) continue;
+    if (!rejectionStartsGrace({ authorizedAt: row.authorizedAt, coverageEnd, debitAt: debitAt(charge), rejectedAt })) continue;
+    if (!next || rejectedAt < next) next = rejectedAt;
+  }
+  if ((next?.getTime() ?? null) === (row.renewalRejectedAt?.getTime() ?? null)) return false;
+  await tx.tenantSubscription.update({ where: { id: row.id }, data: { renewalRejectedAt: next } });
+  return true;
 }
 
 /** web (webhook) y bot. Consulta el pago; si es de un SubscriptionCharge conocido (por mercadoPagoPaymentId),
@@ -1564,8 +1605,60 @@ export async function reconcileOpenSubscriptions(
 }
 
 // ---------------------------------------------------------------------------
-// Gate de onboarding (anexo, HU-026)
+// License access (HU-030) and onboarding authorization (HU-026)
 // ---------------------------------------------------------------------------
+
+export const tenantLicenseMode = (): BillingMode => process.env.NODE_ENV === "production" ? "LIVE" : "SANDBOX";
+
+/** HU-030. Historical local authorization distinguishes an established clinic from an unfinished
+ * checkout. It is not evidence of current coverage and does not grant write access. */
+export async function hasVerifiedTenantEnrollment(tenantId: string): Promise<boolean> {
+  const enrollment = await prisma.tenantSubscription.findFirst({
+    where: { tenantId, mode: tenantLicenseMode(), authorizedAt: { not: null } },
+    select: { id: true },
+  });
+  return enrollment !== null;
+}
+
+const latestDate = (dates: (Date | null)[]) =>
+  dates.reduce<Date | null>((max, date) => (date && (!max || date > max) ? date : max), null);
+
+/** HU-030. Share the same verified local facts between access and notices. */
+export async function readTenantLicenseFacts(tenantId: string, mode = tenantLicenseMode(), db: Tx = prisma) {
+  const subscriptions = await db.tenantSubscription.findMany({
+    where: { tenantId, mode },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true, status: true, authorizedAt: true, canceledAt: true, trialEndsAt: true, paidUntil: true, renewalRejectedAt: true,
+    },
+  });
+  // Rows exist before the owner authorizes anything, and enrollment outlives cancellation.
+  const authorized = subscriptions.filter((row) => row.authorizedAt !== null);
+  // A replacement checkout must not revoke a previously paid period or a verified trial.
+  const paidUntil = latestDate(subscriptions.map((row) => row.paidUntil));
+  const trialEndsAt = latestDate(subscriptions.map((row) => row.trialEndsAt));
+  const coverageEnd = latestDate([paidUntil, trialEndsAt]);
+  // Neither an unauthorized checkout nor one authorized after the coverage ended says anything about that
+  // coverage: the latter counts once its first charge is verified and moves the end.
+  const inForce = authorized.filter((row) => coverageEnd && row.authorizedAt! <= coverageEnd);
+  const current = inForce.find((row) => row.status !== "CANCELED") ?? inForce[0] ?? authorized[0] ?? subscriptions[0];
+  if (!current) return null;
+
+  const refunded = authorized.length === 0 ? [] : await db.subscriptionCharge.findMany({
+    where: { subscription: { tenantId, mode }, refundedAt: { not: null } },
+    select: { refundedAt: true, periodEnd: true },
+  });
+  const coverageRevokedAt = latestDate(
+    refunded.map(({ refundedAt, periodEnd }) => (refundedAt && periodEnd && refundedAt < periodEnd ? refundedAt : null)),
+  );
+  return { ...current, paidUntil, trialEndsAt, coverageRevokedAt, enrolled: authorized.length > 0 };
+}
+
+/** HU-030. Use verified local facts even when billing credentials are unavailable. Pass the transaction
+ *  when calling from one, so the lookup does not take a second connection. */
+export async function getTenantAccess(tenantId: string, at: Date, db: Tx = prisma): Promise<TenantLicense> {
+  return resolveTenantLicense(await readTenantLicenseFacts(tenantId, tenantLicenseMode(), db), at);
+}
 
 /** HU-026 la consulta para decidir si un consultorio nuevo puede operar. Solo lectura.
  *  not_required: cobro apagado. verified: la no terminada (o, si no hay, la última) del modo actual está autorizada (verificada contra MP por

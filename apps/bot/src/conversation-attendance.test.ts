@@ -16,6 +16,7 @@ vi.mock("../../../packages/db/domain/availability", () => ({}));
 vi.mock("../../../packages/db/domain/reminders", () => ({}));
 vi.mock("@nutri-bot/db/domain", async () => ({
   ...await import("../../../packages/db/domain/appointments"),
+  getTenantAccess: async () => ({ mode: "full", reason: "not_enrolled" }),
   getTenantProfessional: async () => ({ botPaused: false, botAiEnabled: false, timezone: "UTC" }),
   findOrCreatePatientByJid: mocks.createPatient,
 }));

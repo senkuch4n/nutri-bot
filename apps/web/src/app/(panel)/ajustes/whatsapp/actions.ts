@@ -28,7 +28,7 @@ export async function connectWhatsAppAction(): Promise<void> {
 }
 
 export async function disconnectWhatsAppAction(): Promise<void> {
-  const { tenantId } = await requireOwnerContext();
+  const { tenantId } = await requireOwnerContext("any");
   await prisma.botStatus.updateMany({
     where: { tenantId, OR: [{ sessionKey: { not: null } }, { qr: { not: null } }, { connected: true }] },
     data: stopped,
