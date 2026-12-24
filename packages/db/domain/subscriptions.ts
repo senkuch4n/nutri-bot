@@ -1305,8 +1305,9 @@ async function applyAuthorizedPayment(
     const data: Prisma.SubscriptionChargeUncheckedUpdateInput = { status, lastSyncedAt: now };
     if (firstVerifiedRejectedAt) {
       data.firstVerifiedRejectedAt = firstVerifiedRejectedAt;
-      // Retries keep moving debitDate; the grace stays judged with the date of this first rejection.
-      data.rejectedDebitDate = snapshot.debitDate ?? existing?.debitDate ?? existing?.createdAt ?? firstVerifiedRejectedAt;
+      // Retries move debitDate, maybe before we see the rejection: the grace is judged with the earliest date known now.
+      const [debitDate] = [existing?.debitDate, snapshot.debitDate].filter((date) => date != null).sort((a, b) => +a - +b);
+      data.rejectedDebitDate = debitDate ?? existing?.createdAt ?? firstVerifiedRejectedAt;
     }
     if (accepted) {
       data.mercadoPagoStatus = snapshot.status;
