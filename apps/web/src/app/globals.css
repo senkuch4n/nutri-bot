@@ -272,7 +272,7 @@
 
 /* ─── Calendario: cada día es una tarjeta y cada turno una pastilla (referencia visual 2026-10-31).
    Los colores son los de la referencia, no tokens: tarjeta casi blanca, y la pastilla se pinta por estado
-   (negro = confirmado, blanco = vino, rosa = no vino); el color del servicio lo lleva su punto. */
+   (verde de la marca = confirmado, blanco = vino, rosa = no vino); el color del servicio lo lleva su punto. */
 .fc .fc-dayGridMonth-view {
   --fc-border-color: transparent;
   --fc-today-bg-color: transparent;
@@ -324,6 +324,99 @@
 .fc .fc-dayGridMonth-view .fc-daygrid-event {
   margin: 0.375rem 0.5rem 0;
 }
+/* "+N más": pastilla suave, alineada con las de los turnos. */
+.fc .fc-dayGridMonth-view .fc-daygrid-day-bottom {
+  font-size: inherit;
+  margin-inline: 0.5rem;
+}
+.fc .fc-dayGridMonth-view .fc-daygrid-more-link {
+  @apply rounded-full px-2.5 py-1 text-caption font-medium text-muted-foreground transition-colors duration-hover;
+  margin-top: 0.375rem;
+  background: rgb(0 0 0 / 0.045);
+}
+.fc .fc-dayGridMonth-view .fc-daygrid-more-link:hover {
+  background: rgb(0 0 0 / 0.08);
+  @apply text-foreground;
+}
+/* Hoy: la nube de la marca detrás de los turnos (BrandSurface, en un portal). */
+.day-cloud {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.day-cloud > .brand-surface {
+  border-radius: inherit;
+}
+.fc .fc-day-other .day-cloud {
+  display: none;
+}
+.fc .fc-dayGridMonth-view .fc-day-today:not(.fc-day-other) :is(.fc-daygrid-more-link, .day-expand) {
+  @apply text-foreground;
+}
+/* La casilla responde al puntero y cede al apretarla (no si lo apretado es un turno). El MorphDialog escribe el
+   transform de su origen cuadro a cuadro, con will-change: ahí la transición lo atrasaría. */
+.fc .fc-dayGridMonth-view .fc-daygrid-day-frame {
+  isolation: isolate;
+}
+.fc .fc-dayGridMonth-view .fc-daygrid-day-frame:not([style*="will-change"]) {
+  transition:
+    background-color var(--duration-hover) var(--ease-out),
+    transform var(--duration-release) var(--ease-out);
+}
+@media (hover: hover) {
+  .fc .fc-dayGridMonth-view .fc-daygrid-day:not(.fc-day-other):hover .fc-daygrid-day-frame {
+    background: #f0eff2;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fc .fc-dayGridMonth-view .fc-daygrid-day:active:not(:has(.fc-event:active)) .fc-daygrid-day-frame {
+    transform: scale(0.98);
+  }
+}
+/* Semana y Día: hoy, en el tono de la marca. */
+.fc .fc-timegrid {
+  --fc-today-bg-color: oklch(0.48 0.11 var(--brand-hue) / 0.05);
+}
+.fc .fc-timeGridWeek-view .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion {
+  color: var(--brand);
+}
+/* El período que se va: una copia inerte encima del nuevo (lib/calendar-motion.ts). */
+.calendar-stage {
+  position: relative;
+}
+/* Carga lenta: recién pasados 500 ms la grilla se atenúa, y vuelve sola cuando llegan los turnos. Una carga normal
+   no muestra nada. */
+.calendar-stage > .fc:not(.calendar-ghost) {
+  transition: opacity 240ms var(--ease-out);
+}
+.calendar-stage[data-loading] > .fc:not(.calendar-ghost) {
+  opacity: 0.55;
+  transition: opacity 500ms var(--ease-out) 500ms;
+}
+/* En pantallas angostas no hay margen para el recorrido: que no aparezca scroll horizontal. */
+@media (max-width: 767px) {
+  .calendar-stage:has(> .calendar-ghost) {
+    overflow-x: clip;
+  }
+}
+.calendar-ghost {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+/* Entrada de las casillas, en diagonal. Sin escala: FullCalendar mide las pastillas mientras tanto. */
+.fc .fc-daygrid-day-frame.day-enter {
+  animation: day-enter 520ms var(--ease-out) calc(var(--i, 0) * 32ms) backwards;
+}
+@keyframes day-enter {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+}
 
 /* Toda la casilla abre el panel del día; el botón "agrandar" aparece al pasar el mouse o con el foco. */
 .fc .fc-dayGridMonth-view .fc-daygrid-day {
@@ -353,9 +446,10 @@
 
 /* Fuera de .fc también (mismas clases en cualquier lado): pastilla por estado. */
 .appt-event {
-  --fc-event-bg-color: #0a0a0a;
-  --fc-event-border-color: #0a0a0a;
-  --fc-event-text-color: #fff;
+  /* Confirmado: verde suave de la marca. El negro queda para las acciones y para el número de hoy. */
+  --fc-event-bg-color: oklch(0.915 0.05 var(--brand-hue));
+  --fc-event-border-color: var(--fc-event-bg-color);
+  --fc-event-text-color: oklch(0.31 0.065 var(--brand-hue));
   background-color: var(--fc-event-bg-color);
   border-color: var(--fc-event-border-color);
   color: var(--fc-event-text-color);
@@ -378,8 +472,29 @@
 .fc .fc-timegrid-event.appt-event {
   @apply rounded-xl;
 }
-.fc .fc-event.appt-event:hover {
-  opacity: 0.88;
+/* FullCalendar les pone un borde del color de la página: "Vino" (blanco) se perdía sobre la grilla. */
+.fc .fc-timegrid-event.appt-event--completed {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1), 0 0 0 1px rgb(0 0 0 / 0.07);
+}
+/* Se levanta apenas al apuntarla y cede al apretarla. */
+.fc .fc-event.appt-event:not([style*="will-change"]) {
+  transition:
+    transform var(--duration-release) var(--ease-out),
+    box-shadow var(--duration-hover) var(--ease-out);
+}
+@media (hover: hover) {
+  .fc .fc-event.appt-event:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px -2px rgb(0 0 0 / 0.14);
+  }
+}
+.fc .fc-event.appt-event:active {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fc .fc-event.appt-event:is(:hover, :active) {
+    transform: none;
+  }
 }
 /* FullCalendar oscurece el turno enfocado o elegido con un recuadro sin redondeo y una sombra (queda al
    cerrar su detalle, cuando el foco vuelve a la pastilla). El foco por teclado ya tiene su contorno.

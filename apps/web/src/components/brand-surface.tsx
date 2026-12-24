@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, PointerEvent, ReactNode } from "react";
+import { useEffect, type CSSProperties, type ReactNode } from "react";
 import { m, useReducedMotionConfig, useSpring } from "motion/react";
 import { cn } from "@/lib/utils";
 
@@ -14,21 +14,24 @@ export function BrandSurface({
   as: Tag = "section",
   className,
   style,
+  track,
   children,
 }: {
   /** "span" cuando va adentro de un botón. */
   as?: "section" | "span";
   className?: string;
   style?: CSSProperties;
+  /** Elemento cuyo puntero sigue la nube, cuando la superficie es un fondo que no lo recibe. */
+  track?: HTMLElement | null;
   children?: ReactNode;
 }) {
   const reduced = useReducedMotionConfig();
   const x = useSpring(0, FOLLOW);
   const y = useSpring(0, FOLLOW);
 
-  function follow(e: PointerEvent<HTMLElement>) {
+  function follow(e: { pointerType: string; clientX: number; clientY: number }, area: HTMLElement) {
     if (reduced || e.pointerType !== "mouse") return;
-    const box = e.currentTarget.getBoundingClientRect();
+    const box = area.getBoundingClientRect();
     x.set(((e.clientX - box.left) / box.width - 0.5) * 2 * REACH * box.width);
     y.set(((e.clientY - box.top) / box.height) * REACH * box.height);
   }
@@ -38,8 +41,26 @@ export function BrandSurface({
     y.set(0);
   }
 
+  useEffect(() => {
+    if (!track) return;
+    const move = (e: PointerEvent) => follow(e, track);
+    track.addEventListener("pointermove", move);
+    track.addEventListener("pointerleave", release);
+    return () => {
+      track.removeEventListener("pointermove", move);
+      track.removeEventListener("pointerleave", release);
+    };
+    // follow y release solo usan los springs (estables) y `reduced`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [track, reduced]);
+
   return (
-    <Tag className={cn("brand-surface", className)} style={style} onPointerMove={follow} onPointerLeave={release}>
+    <Tag
+      className={cn("brand-surface", className)}
+      style={style}
+      onPointerMove={(e) => follow(e, e.currentTarget)}
+      onPointerLeave={release}
+    >
       <m.span aria-hidden className="brand-cloud" style={{ x, y }} />
       {children}
     </Tag>
