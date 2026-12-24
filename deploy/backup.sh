@@ -5,7 +5,7 @@
 #
 #   /opt/nutribot/deploy/backup.sh                 # respaldar (lo corre cron todos los días)
 #   /opt/nutribot/deploy/backup.sh init            # crear el repositorio: una sola vez y a mano
-#   /opt/nutribot/deploy/backup.sh restic <args>   # restic con esta configuración: snapshots, restore, etc.
+#   /opt/nutribot/deploy/backup.sh restic <args>   # restic tal cual, con esta configuración: snapshots, restore, etc.
 #
 # La configuración sale de /etc/nutribot/backup.conf (de root, chmod 600): una VARIABLE=valor por línea y sin comillas.
 # Son RESTIC_REPOSITORY, RESTIC_PASSWORD, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY y, opcional, HEARTBEAT_URL. Otras
@@ -31,11 +31,15 @@ finish() {
   [[ -z "$step" ]] || echo "==> Respaldo FALLIDO al $step." >&2
 }
 
-# Los errores de restic traen la URL del repositorio: acá se tapa.
+# restic para lo que queda en el log: sin la URL del repositorio, que viene en casi todos sus errores, y con un tope de
+# tiempo de sobra, para que un servidor que no contesta no frene también los respaldos siguientes.
 run_restic() {
-  restic "$@" 2>&1 | while IFS= read -r line; do
+  local code=0
+  timeout --foreground -k 1m 4h restic "$@" 2>&1 | while IFS= read -r line; do
     echo "    ${line//"${RESTIC_REPOSITORY#*:}"/<repositorio>}"
-  done
+  done || code=$?
+  [[ $code -ne 124 ]] || echo "    restic no terminó en 4 horas y se cortó."
+  return "$code"
 }
 
 main() {
@@ -63,14 +67,14 @@ main() {
       return ;;
     restic)
       shift
-      run_restic "$@"
-      return ;;
+      exec restic "$@" ;;
     *) die "Uso: backup.sh [init | restic <args>]" ;;
   esac
 
   exec 9>/tmp/nutribot-backup.lock
   flock -n 9 || die "Ya hay un respaldo en curso."
   trap finish EXIT
+  rm -rf /tmp/nutribot-respaldo.*   # lo que haya dejado una corrida cortada con SIGKILL
   echo "==> Respaldo del $(date '+%F %T %Z')"
 
   step="volcar la base"
@@ -83,7 +87,7 @@ main() {
   fi
   cd /opt/nutribot/deploy
   [[ -s .env ]] || die "Falta deploy/.env"
-  tmp="$(mktemp -d)"
+  tmp="$(mktemp -d /tmp/nutribot-respaldo.XXXXXX)"
   cp .env "$tmp/deploy.env"
   docker compose exec -T db pg_dump -U nutri -Fc nutribot > "$tmp/nutribot.dump"
 
@@ -105,9 +109,10 @@ main() {
   run_restic forget --quiet --prune --tag nutribot --group-by '' --keep-daily 14 --keep-weekly 8 --keep-monthly 12
   step=""
 
-  if [[ -n "${HEARTBEAT_URL:-}" ]]; then
-    curl -fsS -m 10 --retry 5 -o /dev/null "$HEARTBEAT_URL" 2>/dev/null ||
-      echo "Aviso: el respaldo está bien, pero no se pudo avisar al monitor (HEARTBEAT_URL)." >&2
+  if [[ -z "${HEARTBEAT_URL:-}" ]]; then
+    echo "Aviso: falta HEARTBEAT_URL en $conf. Si el respaldo deja de correr, nadie se entera." >&2
+  elif ! curl -fsS -m 10 --retry 5 -o /dev/null "$HEARTBEAT_URL" 2>/dev/null; then
+    echo "Aviso: el respaldo está bien, pero no se pudo avisar al monitor (HEARTBEAT_URL)." >&2
   fi
   echo "==> Respaldo OK"
 }

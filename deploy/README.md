@@ -29,21 +29,20 @@ del paso 6.
 memoria que eso.
 
 ```bash
-apt-get update && apt-get install -y git curl openssl ufw
-curl -fsSL https://get.docker.com | sh      # Docker Engine + plugin compose
+apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git curl openssl ufw
+command -v docker > /dev/null || curl -fsSL https://get.docker.com | sh      # Docker Engine + plugin compose
 docker compose version
-ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443 && ufw enable
+ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443 && ufw --force enable
 git clone --branch main https://github.com/senkuch4n/nutri-bot.git /opt/nutribot
 ```
 
 **2. `deploy/.env`**, a partir de la plantilla:
 
 ```bash
-cd /opt/nutribot/deploy
-cp .env.example .env && chmod 600 .env
+cd /opt/nutribot/deploy && { [ -e .env ] || install -m 600 .env.example .env; }      # si ya existe no lo pisa
 openssl rand -hex 24       # POSTGRES_PASSWORD (hex: va sin escapar dentro de DATABASE_URL)
 openssl rand -base64 32    # una vez por clave: AUTH_SECRET, INTEGRATION_TOKEN_KEY, MERCADOPAGO_TOKEN_KEY
-nano .env
+nano /opt/nutribot/deploy/.env
 ```
 
 - `DOMAIN=numa.arzium.com.ar`, y las credenciales de Google, Mercado Pago e IA que pide la plantilla.
@@ -70,14 +69,14 @@ nano .env
 el certificado). Confirmar con `getent ahostsv4 numa.arzium.com.ar`. El dominio no cambia, así que las URLs
 registradas en Google OAuth y en Mercado Pago siguen siendo las mismas.
 
-**4. Primer arranque, a mano y en este orden:**
+**4. Primer arranque, a mano y en este orden.** Si algo falla se corta ahí: corregir y volver a pegar.
 
 ```bash
-cd /opt/nutribot/deploy
-docker compose build --pull web bot
-docker compose up -d db
-docker compose run --rm migrate      # usa la imagen del bot: por eso el build va primero
-docker compose up -d
+cd /opt/nutribot/deploy &&
+  docker compose build --pull web bot &&
+  docker compose up -d db &&
+  docker compose run --rm migrate &&      # usa la imagen del bot: por eso el build va primero
+  docker compose up -d
 ```
 
 **No correr el seed** (`packages/db/prisma/seed.ts`): crea la profesional, la agenda y tres servicios de ejemplo en
@@ -127,21 +126,22 @@ vuelve a escanear el QR.
 3. **Configuración:**
 
    ```bash
-   apt-get install -y restic cron
+   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends restic cron
    install -d -m 700 /etc/nutribot
    touch /etc/nutribot/backup.conf && chmod 600 /etc/nutribot/backup.conf
    openssl rand -base64 32      # RESTIC_PASSWORD
    nano /etc/nutribot/backup.conf
    ```
 
-   Una `VARIABLE=valor` por línea, sin comillas:
+   Una `VARIABLE=valor` por línea, sin comillas: la URL de la tabla, la contraseña recién generada, las dos partes de la
+   clave del bucket y la URL del check.
 
    ```bash
-   RESTIC_REPOSITORY=s3:https://...
-   RESTIC_PASSWORD=...
-   AWS_ACCESS_KEY_ID=...
-   AWS_SECRET_ACCESS_KEY=...
-   HEARTBEAT_URL=https://hc-ping.com/...
+   RESTIC_REPOSITORY=
+   RESTIC_PASSWORD=
+   AWS_ACCESS_KEY_ID=
+   AWS_SECRET_ACCESS_KEY=
+   HEARTBEAT_URL=
    ```
 
    **`RESTIC_PASSWORD` va al gestor de contraseñas. Sin ella los respaldos no sirven: nadie los puede descifrar, tampoco
@@ -163,7 +163,9 @@ vuelve a escanear el QR.
 
    Quedan 14 respaldos diarios, 8 semanales y 12 mensuales. Si hay un deploy en curso, espera a que termine; un deploy que
    arranca justo durante el dump corta con "Ya hay un deploy en curso" y hay que relanzarlo. Si llega el mail del monitor:
-   ver el log, corregir y correr `backup.sh` a mano.
+   ver el log, corregir y correr `backup.sh` a mano. Si una corrida se corta mientras borra respaldos viejos (un reinicio
+   del VPS), el repositorio queda bloqueado (`already locked`): el respaldo siguiente lo destraba solo, y a mano se hace con
+   `backup.sh restic unlock`.
 6. **Ensayar la restauración** ([Restaurar → Ensayo](#ensayo)). Recién después, seguir con el paso 8.
 
 **8. Registro de la primera profesional** (Daiana, como cualquier clienta; no usa `legacy-tenant`):
@@ -198,31 +200,42 @@ pasa, entra por SSH al VPS y ejecuta `deploy/deploy.sh <sha>`:
 Las variables nuevas de `.env` se cargan en el VPS **antes** de mergear a `main`: el deploy no las
 agrega. También se puede relanzar desde Actions → Deploy → "Run workflow".
 
-Puesta en marcha (una sola vez por VPS; `<IP>` = la del VPS):
+Puesta en marcha, una sola vez por VPS: en tu máquina, dentro del repo y con la IP del VPS en `IP`. Crea una clave
+exclusiva para el deploy, la autoriza en el VPS para ejecutar solo `deploy.sh`, carga los secrets del environment
+`production` y borra la clave. Si algo falla se corta ahí: corregir y volver a pegar.
 
 ```bash
-# 1. Clave exclusiva para el deploy (en tu máquina)
-ssh-keygen -t ed25519 -N "" -C github-actions-deploy -f ./deploy_key
-# 2. En el VPS, restringida a ejecutar solo deploy.sh
-echo "command=\"/opt/nutribot/deploy/deploy.sh\",restrict $(cat deploy_key.pub)" \
-  | ssh root@<IP> 'cat >> ~/.ssh/authorized_keys'
-# 3. Secrets del repo (environment "production")
-gh secret set VPS_SSH_KEY --env production < deploy_key
-gh secret set VPS_HOST --env production --body <IP>
-ssh-keyscan -t ed25519 <IP> | gh secret set VPS_KNOWN_HOSTS --env production
-rm deploy_key deploy_key.pub
+IP=
+( set -euo pipefail; : "${IP:?falta la IP del VPS}"
+  dir="$(mktemp -d)"; trap 'rm -rf "$dir"' EXIT
+  ssh-keygen -q -t ed25519 -N "" -C github-actions-deploy -f "$dir/key"
+  echo "command=\"/opt/nutribot/deploy/deploy.sh\",restrict $(cat "$dir/key.pub")" \
+    | ssh "root@$IP" 'cat >> ~/.ssh/authorized_keys'
+  gh secret set VPS_SSH_KEY --env production < "$dir/key"
+  gh secret set VPS_HOST --env production --body "$IP"
+  ssh-keyscan -t ed25519 "$IP" | gh secret set VPS_KNOWN_HOSTS --env production )
 ```
 
 ## Deploy a mano
 
+La punta de `origin/main`:
+
 ```bash
-/opt/nutribot/deploy/deploy.sh          # punta de origin/main
-/opt/nutribot/deploy/deploy.sh <sha>    # un commit puntual de main (rollback de código)
+/opt/nutribot/deploy/deploy.sh
+```
+
+Un commit puntual de `main`, para volver atrás el código (`SHA`: el commit completo, de 40 caracteres):
+
+```bash
+/opt/nutribot/deploy/deploy.sh SHA
 ```
 
 Para volver también la base, ver [Volver al dump de un deploy](#volver-al-dump-de-un-deploy).
 
 ## Restaurar
+
+Cada bloque se pega entero. Si algo falla se corta ahí, sin tocar la base que está en uso: corregir y volver a pegar el
+mismo bloque.
 
 ### En un VPS nuevo
 
@@ -230,21 +243,104 @@ Antes: los pasos 1 (requisitos) y 3 (DNS) de la instalación, y `/etc/nutribot/b
 contraseña y el mismo repositorio; la clave del bucket puede ser nueva. **No** correr `backup.sh init`. Se pierde lo
 cargado después del último respaldo (hasta un día).
 
+1. Bajar el último respaldo y levantar la base. Para usar uno anterior, su ID en lugar de `latest` (los lista
+   `backup.sh restic snapshots`). Si el repositorio está bloqueado (`already locked`): `backup.sh restic unlock`.
+
+   ```bash
+   ( set -Eeuo pipefail; trap 'echo "==> CORTADO: corregir y volver a pegar este bloque."' ERR
+     cd /opt/nutribot/deploy
+     ./backup.sh restic restore latest --tag nutribot --target /root/restaurar
+     [ ! -e .env ] || cmp /root/restaurar/deploy.env .env      # si ya hay uno distinto, no lo pisa
+     install -m 600 /root/restaurar/deploy.env .env            # reemplaza al paso 2: trae las claves del VPS anterior
+     docker compose build --pull web bot
+     docker compose up -d --wait db
+     echo '==> Listo para restaurar /root/restaurar/nutribot.dump' )
+   ```
+
+2. Los dos primeros bloques de [Restaurar un dump](#restaurar-un-dump), con `DUMP=/root/restaurar/nutribot.dump`.
+3. Verificar (paso 5), volver a cargar el cron (paso 7.5) y los secrets del deploy (paso 9), y escanear el QR nuevo en
+   `/ajustes/whatsapp`. Los pasos 6 y 8 no van: los alimentos y los consultorios vienen en la base.
+4. El tercer bloque: borra también lo bajado, que está sin cifrar.
+
+### Volver al dump de un deploy
+
+El dump con la fecha y el commit de ese deploy (`ls -lt /root/backups`) tiene la base tal como estaba justo antes.
+
+1. Si también vuelve el código, primero `deploy.sh` con el commit anterior ([Deploy a mano](#deploy-a-mano)). El código
+   viejo corre un rato sobre la base que se va a descartar. Si el código queda, el paso 2 vuelve a aplicar sus
+   migraciones sobre los datos restaurados.
+2. [Restaurar un dump](#restaurar-un-dump), con ese archivo en `DUMP`.
+
+### Restaurar un dump
+
+Se restaura en una base aparte, con la web y el bot andando, y se llama `nutribot_nueva` recién cuando está completa. La
+base en uso no cambia hasta el segundo bloque, y no se borra hasta el tercero.
+
+**Primero, preparar `nutribot_nueva`**, con el archivo en `DUMP`:
+
 ```bash
-/opt/nutribot/deploy/backup.sh restic snapshots --tag nutribot     # para usar uno anterior: su ID en lugar de `latest`
-/opt/nutribot/deploy/backup.sh restic restore latest --tag nutribot --target /root/restaurar
-cd /opt/nutribot/deploy
-install -m 600 /root/restaurar/deploy.env .env     # en lugar del paso 2: trae las claves del VPS anterior
-docker compose build --pull web bot
-docker compose up -d --wait db
-docker compose exec -T db pg_restore -U nutri -d nutribot --single-transaction < /root/restaurar/nutribot.dump
-docker compose run --rm migrate                    # solo las migraciones posteriores al respaldo
-docker compose up -d
-rm -r /root/restaurar                              # tiene la base y los secretos sin cifrar
+DUMP=/root/backups/ARCHIVO.dump
+( set -Eeuo pipefail; trap 'echo "==> CORTADO: la base en uso no se tocó."' ERR
+  cd /opt/nutribot/deploy
+  db() { docker compose exec -T db "$@"; }
+  [ -z "$(db psql -U nutri -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = 'nutribot_antes'")" ] ||
+    { echo 'Ya se restauró: hay una nutribot_antes. Borrarla o deshacer el cambio antes de restaurar otra vez.'; false; }
+  db pg_restore -f - < "$DUMP" | grep -c '^COPY public."Tenant"' > /dev/null ||      # lo lee entero antes de empezar
+    { echo 'El dump no está, está cortado o no tiene datos.'; false; }
+  db dropdb -U nutri --if-exists nutribot_nueva
+  db dropdb -U nutri --if-exists nutribot_a_medias
+  db createdb -U nutri nutribot_a_medias
+  db pg_restore -U nutri -d nutribot_a_medias --single-transaction < "$DUMP"
+  docker compose run --rm migrate sh -c 'DATABASE_URL="${DATABASE_URL%/*}/nutribot_a_medias" \
+    npx prisma migrate deploy --schema packages/db/prisma/schema.prisma'
+  db psql -U nutri -d postgres -c 'ALTER DATABASE nutribot_a_medias RENAME TO nutribot_nueva;'
+  for base in nutribot nutribot_nueva; do      # para comparar; en un VPS nuevo, nutribot está vacía y da error
+    echo "$base:"
+    db psql -U nutri -d "$base" -c 'SELECT (SELECT count(*) FROM "Tenant") consultorios, (SELECT count(*) FROM "Patient")
+      pacientes, (SELECT count(*) FROM "Appointment") turnos, (SELECT count(*) FROM "Food") alimentos' || true
+  done
+  echo '==> Lista nutribot_nueva. Todavía no cambió nada.' )
 ```
 
-Después: verificar (paso 5), volver a cargar el cron (paso 7.5) y los secrets del deploy (paso 9), y escanear el QR nuevo
-en `/ajustes/whatsapp`. Los pasos 6 y 8 no van: los alimentos y los consultorios vienen en la base.
+Si al final no se va a usar, borrarla: `docker compose exec -T db dropdb -U nutri nutribot_nueva`.
+
+**Después, ponerla en uso.** Frena la web y el bot unos segundos; si no se puede cambiar, vuelven a arrancar con la base
+de antes:
+
+```bash
+ENTRA=nutribot_nueva SALE=nutribot_antes
+( set -Eeuo pipefail; trap 'echo "==> CORTADO: la base en uso no cambió."' ERR
+  cd /opt/nutribot/deploy
+  db() { docker compose exec -T db "$@"; }
+  [ "$(db psql -U nutri -d "$ENTRA" -Atc 'SELECT count(*) > 0 FROM "Tenant"')" = t ]      # existe y tiene consultorios
+  trap 'docker compose start web bot' EXIT
+  docker compose stop web bot
+  db psql -U nutri -d postgres -c "ALTER DATABASE nutribot RENAME TO $SALE; ALTER DATABASE $ENTRA RENAME TO nutribot;"
+  trap - ERR
+  echo "==> En uso la base que era $ENTRA. La de antes quedó como $SALE."
+  docker compose up -d )
+```
+
+Los dos cambios de nombre van juntos: se hacen los dos o ninguno. Para deshacerlo, el mismo bloque con
+`ENTRA=nutribot_antes SALE=nutribot_nueva`. Al arrancar, el bot manda lo que estaba en la cola a la hora del dump: puede
+repetir algún mensaje.
+
+**Al final, borrar la base de antes**, cuando en el panel esté todo lo que tiene que estar. No borra nada si la web y el bot
+no están usando la nueva, o sin la confirmación:
+
+```bash
+( set -Eeuo pipefail; trap 'echo "==> No se borró nada: falta verificar la base nueva."' ERR
+  cd /opt/nutribot/deploy
+  db() { docker compose exec -T db "$@" < /dev/null; }
+  [ "$(docker compose ps --status running --services | grep -cxE 'web|bot')" = 2 ]
+  [ "$(db psql -U nutri -d nutribot -Atc 'SELECT count(*) > 0 FROM "Tenant"')" = t ]
+  [ "$(db psql -U nutri -d nutribot -Atc "SELECT count(*) > 0 FROM pg_stat_activity WHERE datname = 'nutribot' AND client_addr IS NOT NULL")" = t ]
+  read -rp 'Si en el panel está todo lo que tiene que estar, escribir borrar: ' ok
+  [ "$ok" = borrar ]
+  db dropdb -U nutri nutribot_antes
+  rm -rf /root/restaurar      # lo bajado en un VPS nuevo: la base y los secretos sin cifrar
+  echo '==> Borrada nutribot_antes.' )
+```
 
 ### Ensayo
 
@@ -255,39 +351,31 @@ Una vez antes de cargar datos reales y después cada dos o tres meses. Primero, 
 read -rsp 'RESTIC_PASSWORD: ' p; grep -qxF "RESTIC_PASSWORD=$p" /etc/nutribot/backup.conf && echo coincide || echo 'NO COINCIDE'; unset p
 ```
 
-Después, restaurar el último respaldo en una base aparte del mismo VPS, sin tocar la de producción:
+Después, restaurar el último respaldo en una base aparte del mismo VPS, sin tocar la de producción. Limpia lo que creó
+aunque falle:
 
 ```bash
-cd /opt/nutribot/deploy
-./backup.sh restic restore latest --tag nutribot --target /root/ensayo
-cmp /root/ensayo/deploy.env .env && echo '.env igual'
-docker compose exec -T db createdb -U nutri nutribot_ensayo
-docker compose exec -T db pg_restore -U nutri -d nutribot_ensayo --single-transaction < /root/ensayo/nutribot.dump
-for base in nutribot nutribot_ensayo; do           # los mismos números, salvo lo cargado después del respaldo
-  docker compose exec -T db psql -U nutri -d "$base" -Atc 'SELECT (SELECT count(*) FROM "Tenant"),
-    (SELECT count(*) FROM "Patient"), (SELECT count(*) FROM "Appointment"), (SELECT count(*) FROM "Food");'
-done
-docker compose exec -T db dropdb -U nutri nutribot_ensayo
-rm -r /root/ensayo
+( set -Eeuo pipefail; trap 'echo "==> Ensayo CORTADO: ver el error de arriba."' ERR
+  cd /opt/nutribot/deploy
+  db() { docker compose exec -T db "$@"; }
+  trap 'rm -rf /root/ensayo; db dropdb -U nutri --if-exists nutribot_ensayo' EXIT
+  ./backup.sh restic restore latest --tag nutribot --target /root/ensayo
+  cmp /root/ensayo/deploy.env .env && echo '.env: igual' || echo '.env: cambió después del respaldo'
+  db dropdb -U nutri --if-exists nutribot_ensayo
+  db createdb -U nutri nutribot_ensayo
+  db pg_restore -U nutri -d nutribot_ensayo --single-transaction < /root/ensayo/nutribot.dump
+  for base in nutribot nutribot_ensayo; do
+    echo "$base:"
+    db psql -U nutri -d "$base" -c 'SELECT (SELECT count(*) FROM "Tenant") consultorios, (SELECT count(*) FROM "Patient")
+      pacientes, (SELECT count(*) FROM "Appointment") turnos, (SELECT count(*) FROM "Food") alimentos'
+  done
+  echo '==> Ensayo OK. Si los números no son iguales, la diferencia es lo cargado después del respaldo.' )
 ```
 
-### Volver al dump de un deploy
-
-Restaura en una base nueva y deja la actual como `nutribot_antes`. No usar `pg_restore --clean` sobre la base en uso: si una
-migración posterior agregó tablas, no puede borrar las viejas y mezcla datos de antes y de después.
-
-```bash
-cd /opt/nutribot/deploy
-docker compose stop web bot
-docker compose exec -T db psql -U nutri -d postgres -c 'ALTER DATABASE nutribot RENAME TO nutribot_antes;'
-docker compose exec -T db createdb -U nutri nutribot
-docker compose exec -T db pg_restore -U nutri -d nutribot --single-transaction < /root/backups/<archivo>.dump
-docker compose up -d                               # o deploy.sh <sha>, para volver también el código
-docker compose exec -T db dropdb -U nutri nutribot_antes      # recién con todo verificado
-```
-
-`bash deploy/test-backup.sh` ensaya `backup.sh` y estas restauraciones en contenedores descartables, con un repositorio
-local (pasó el 2026-12-23). **Sin ensayar:** un bucket real y el cron en el VPS.
+`bash deploy/test-backup.sh` prueba `backup.sh` y pega los bloques de los pasos 2, 4 y 7 y los de esta sección en
+contenedores descartables: también sin poner el archivo, con un dump cortado y dos veces. Salen de este archivo, no hay
+copias. Reemplaza lo que no entra ahí: las imágenes de la web y del bot (y con ellas Prisma), el editor y el bucket.
+Pasó el 2026-12-24. **Sin ensayar:** un bucket real, healthchecks.io, el cron en el VPS y los demás pasos.
 
 ## Acceso al panel por membresía (HU-025)
 
