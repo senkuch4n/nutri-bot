@@ -18,6 +18,7 @@
     "./domain/tenantOnboarding": "./domain/tenantOnboarding.ts",
     "./domain/tenantOnboardingProvisioning": "./domain/tenantOnboardingProvisioning.ts",
     "./domain/tenantScope": "./domain/tenantScope.ts",
+    "./domain/tenantTrial": "./domain/tenantTrial.ts",
     "./media": "./media/recipe-photo.ts",
     "./media/design-image": "./media/design-image.ts"
   },

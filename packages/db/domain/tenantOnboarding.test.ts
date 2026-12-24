@@ -67,3 +67,46 @@ describe("provisionOnboardedClinic", () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 });
+
+describe("provisionOnboardedClinic · prueba de Numa (HU-036)", () => {
+  afterEach(() => transaction.mockReset());
+  const input = { userId: "ana", professionalName: "Ana", expectedTenantId: "clinic-1" };
+  const completedAt = new Date("2027-01-05T18:40:00.000Z");
+  /** `prisma` solo tiene $transaction: escribir la prueba por fuera de `tx` también falla. */
+  const register = (primaryAgenda: { id: string; professionalId: number } | null) => {
+    const tx = {
+      $queryRaw: vi.fn()
+        .mockResolvedValueOnce([{ email: "ana@example.test" }])
+        .mockResolvedValueOnce([{ tenantId: "clinic-1", role: "OWNER", name: "Consultorio", timeZone: "America/Montevideo" }])
+        .mockResolvedValueOnce([{ id: 7 }]),
+      $executeRaw: vi.fn(),
+      agenda: { findFirst: vi.fn().mockResolvedValue(primaryAgenda), create: vi.fn().mockResolvedValue({ id: "agenda-1" }) },
+      professional: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: 7 }) },
+      tenantTrial: { findUnique: vi.fn().mockResolvedValue(null), findFirst: vi.fn().mockResolvedValue(null), create: vi.fn() },
+      tenantSubscription: { findFirst: vi.fn().mockResolvedValue(null) },
+    };
+    transaction.mockImplementationOnce(async (fn: (t: typeof tx) => unknown) => fn(tx));
+    return tx;
+  };
+  const done = { tenantId: "clinic-1", professionalId: 7, agendaId: "agenda-1" };
+
+  it("completar el registro la empieza en la misma transacción", async () => {
+    const tx = register(null);
+    await expect(provisionOnboardedClinic(input, completedAt)).resolves.toEqual(done);
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(tx.tenantTrial.create.mock.calls).toEqual([[{
+      data: { tenantId: "clinic-1", usedByUserId: "ana", startedAt: completedAt, endsAt: new Date("2027-02-04T18:40:00.000Z") },
+    }]]);
+  });
+
+  it("si no se puede empezar, falla el registro entero", async () => {
+    register(null).tenantTrial.create.mockRejectedValue(new Error("db down"));
+    await expect(provisionOnboardedClinic(input, completedAt)).rejects.toThrow("db down");
+  });
+
+  it("reintentar un registro completo no la toca", async () => {
+    const tx = register({ id: "agenda-1", professionalId: 7 });
+    await expect(provisionOnboardedClinic(input, completedAt)).resolves.toEqual(done);
+    expect(tx.tenantTrial.create).not.toHaveBeenCalled();
+  });
+});

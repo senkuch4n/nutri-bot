@@ -9,15 +9,16 @@ sistema le pida suscribirse,
 **quiero** usar todo desde el primer día y saber cuánto me queda de prueba,
 **para que** decida con tiempo si sigo y no me cobren antes de lo prometido.
 
-Origen: [issue #124](https://github.com/senkuch4n/nutri-bot/issues/124). Depende de la HU-030
-([#73](https://github.com/senkuch4n/nutri-bot/issues/73), PR
-[#127](https://github.com/senkuch4n/nutri-bot/pull/127), de `imleticio`, sin mergear). Responsable:
-`senkuch4n`. **Lleva migración.**
+Origen: [issue #124](https://github.com/senkuch4n/nutri-bot/issues/124). Se apoya en la HU-030
+([#73](https://github.com/senkuch4n/nutri-bot/issues/73), PR [#127](https://github.com/senkuch4n/nutri-bot/pull/127)),
+ya en `develop`. Responsable: `senkuch4n`. **Lleva migración.**
 
 Estado: **validada por el usuario (`senkuch4n`) el 2026-12-22 y ampliada el 2026-12-23**: cambiaron D1
 (orden de publicación), D3 (con el cobro apagado no se corta a nadie) y D5 (48 horas si se rechaza el primer
-cobro), y se agregaron D10 (avisos previos) y D11 (volver a suscribirse con días pagos). Las decisiones D1–D11
-están en la sección 8; no queda nada por confirmar. SDD: `Refactorizaciones/prueba-sin-tarjeta.md`.
+cobro), y se agregaron D10 (avisos previos) y D11 (volver a suscribirse con días pagos). También se sumó el
+arreglo de cinco defectos que dejó la revisión de la PR #127, marcados de (a) a (e). Las decisiones D1–D11 están en
+la sección 8 y las de diseño, P1–P10, en la SDD (`Refactorizaciones/prueba-sin-tarjeta.md`, §10). Falta aprobar un
+solo texto: el email de un primer cobro rechazado con el consultorio ya suspendido (4.4).
 
 ---
 
@@ -34,10 +35,10 @@ están en la sección 8; no queda nada por confirmar. SDD: `Refactorizaciones/pr
 - **Interruptor global del cobro** (`ARZIUM_SUBSCRIPTIONS_ENABLED`), apagado por defecto. Apagado: un
   consultorio sin suscripción opera sin límite de tiempo. Prendido: un consultorio nuevo sin
   suscripción autorizada no puede entrar al panel.
-- **Control de licencia (HU-030, sin mergear).** Define el modo de solo lectura, los avisos por email
+- **Control de licencia (HU-030, en `develop`).** Define el modo de solo lectura, los avisos por email
   y panel (72, 48 y 24 horas antes, ante un rechazo y en la suspensión), qué pasa si un cobro tarda o se
   rechaza (D5) y la reactivación con el cobro verificado. Hoy trata a un consultorio sin suscripción como
-  "no incorporado": acceso completo, para siempre.
+  "no incorporado": acceso completo, para siempre. Todavía no puede suspender a nadie, porque el cobro está apagado.
 - **Consultorio original (`legacy-tenant`).** No pasa por el alta nueva y opera sin suscripción.
 - **Volver a suscribirse (HU-029).** Quien canceló y todavía tiene días pagos paga en el acto y los pierde: el
   período nuevo no mira el de la suscripción anterior.
@@ -52,6 +53,12 @@ están en la sección 8; no queda nada por confirmar. SDD: `Refactorizaciones/pr
 4. El contador de días y los textos en el panel y en la pantalla Suscripción.
 5. Quien canceló con días pagos y vuelve a suscribirse paga recién cuando terminan (D11). Usa el mismo mecanismo
    que el punto 3 y vale también para quien nunca tuvo la prueba de Numa.
+6. Cinco arreglos en la suspensión de la HU-030, antes de que alguien pueda quedar suspendido:
+   - (a) no avisar "suspendida" a quien acaba de suscribirse y espera el primer cobro, y avisarle si se lo rechazan;
+   - (b) no perder las 48 horas porque Mercado Pago reintenta el cobro;
+   - (c) después de una devolución total, no decir "Activa" y mostrar cómo volver a operar;
+   - (d) decir hasta cuándo se puede operar y cuándo termina una prueba cancelada;
+   - (e) que `STAFF` se entere de cualquier suspensión, no solo de la prueba vencida.
 
 ### 1.3 Lo que pidió el usuario
 
@@ -74,7 +81,8 @@ exentos.
 
 ## 2. Criterios de aceptación
 
-Los escenarios marcados con (D…) aplican la decisión de ese número (sección 8).
+Los escenarios marcados con (D…) aplican la decisión de ese número (sección 8); los marcados de (a) a (e), los
+arreglos del punto 6 de 1.2.
 
 ```gherkin
 Feature: Empezar la prueba sin tarjeta
@@ -343,6 +351,64 @@ Feature: Volver a suscribirse con días pagos
     When se verifica por primera vez que el primer cobro fue rechazado
     Then A sigue operando 48 horas, con el aviso de rechazo, igual que en una renovación
 
+Feature: Suspensión sin avisos falsos y con salida
+
+  Scenario: Se suscribe con la prueba vencida y ya avisada (a)
+    Given la prueba de A venció y su titular ya recibió ese aviso
+    When autoriza la suscripción y el primer cobro todavía no está verificado
+    Then no recibe otro aviso de suspensión, tampoco si cancela y vuelve a suscribirse
+    And el panel le dice que sigue en solo lectura y que se espera el primer cobro
+
+  Scenario: Se suscribe justo antes del límite y paga (a)
+    Given a A le queda 1 hora para su fecha límite y su titular autoriza la suscripción
+    When el primer cobro se verifica 2 horas después
+    Then nunca recibió un aviso de suspensión
+
+  Scenario: El primer cobro no se verifica nunca (a)
+    Given la titular de A autorizó la suscripción antes de que le avisaran una suspensión
+    When A ya está en solo lectura y pasaron 24 horas sin que se verifique el cobro
+    Then recibe el aviso de suspensión, una sola vez
+
+  Scenario: Se suscribe ya suspendida y se rechaza el primer cobro (a)
+    Given A está en solo lectura y su titular autorizó la suscripción
+    When se verifica por primera vez que el primer cobro fue rechazado
+    Then recibe un solo aviso, por email y en el panel, que dice que sigue en solo lectura, por qué y cómo resolverlo
+    And ni los reintentos de Mercado Pago mandan otro ni se repite el aviso de suspensión
+    And si cancela, vuelve a suscribirse y se rechaza de nuevo, recibe otro, porque es otro cobro
+
+  Scenario: Un reintento no quita las 48 horas (b)
+    Given el rechazo del cobro de A se verificó 30 horas después del vencimiento y le dio 48 horas
+    When Mercado Pago lo reintenta y cambia la fecha del débito
+    Then A conserva las mismas 48 horas
+
+  Scenario: Devolución total con la suscripción activa (c)
+    Given se devolvió por completo el pago que cubría a A y la suscripción sigue activa en Mercado Pago
+    When su titular abre la pantalla Suscripción
+    Then ve que el consultorio está suspendido, por qué y cómo volver a operar
+    And no dice que la suscripción está activa
+
+  Scenario Outline: Dice hasta cuándo puede operar (d)
+    Given la titular de A <situacion>
+    When mira <donde>
+    Then ve <fecha>
+
+    Examples:
+      | situacion                         | donde                               | fecha                                      |
+      | tiene un cobro rechazado          | el aviso del panel y el del email   | la fecha y la hora en que pierde el acceso |
+      | canceló y sigue en prueba         | la pantalla Suscripción             | la fecha en que termina la prueba          |
+
+  Scenario Outline: STAFF se entera de cualquier suspensión (D8, e)
+    Given una integrante STAFF de un consultorio en solo lectura por <motivo>
+    When usa el panel
+    Then ve el aviso de solo lectura, sin importes ni motivo
+
+    Examples:
+      | motivo                    |
+      | la prueba vencida         |
+      | un cobro rechazado        |
+      | el período pagado vencido |
+      | una devolución total      |
+
 Feature: Consultorios existentes y promociones
 
   Scenario: Un consultorio existente sigue exento
@@ -364,6 +430,12 @@ Feature: Consultorios existentes y promociones
     Given un consultorio exento sin una promoción de Arzium
     When su titular elige el plan mensual público
     Then no se le ofrecen días gratis y el primer cobro se hace al autorizar
+
+  Scenario: Un exento deja de serlo con su primer pago
+    Given un consultorio exento al que ya se le verificó un cobro
+    When ese pago se devuelve por completo
+    Then queda en solo lectura, como cualquier consultorio sin un pago vigente
+    And no vuelve a ser exento, tampoco si cancela
 
   Scenario: No se extiende con la suscripción autorizada (D7)
     Given la titular de A ya autorizó la suscripción durante la prueba
@@ -405,7 +477,7 @@ Nombres orientativos; el modelo exacto lo define el architect.
 | Fin de la prueba | sí | Los 30 días: corte, avisos, contador y base de la fecha del primer cobro (D4). No cambia al suscribirse, cancelar, reintentar ni habilitar el cobro. |
 | Fecha límite (se calcula, no hace falta guardarla) | sí (D3) | La más tardía entre el fin de la prueba y la última habilitación del cobro + 72 horas. Si es posterior al fin de la prueba, la reemplaza en el corte, la franja y los avisos, **no** en la fecha del primer cobro. |
 | Desde cuándo se puede cobrar | si se suscribe con prueba o días pagos | Fin de lo que ya tenía al abrir el checkout (D4 y D11). El primer cobro no puede ser anterior. |
-| Condición de exento | sí para los existentes | Los distingue de un consultorio nuevo sin prueba. No se deduce de "no tiene suscripción". |
+| Condición de exento | sí para los existentes | Los distingue de un consultorio nuevo sin prueba. No se deduce de "no tiene suscripción". Termina para siempre con el primer cobro verificado o la primera promoción. |
 | Extensión: fecha anterior, nueva, quién, cuándo y motivo | si se extiende (D7) | Auditoría. |
 | Momento de la última habilitación del cobro global | sí (D3) | Calcular la fecha límite. |
 | Avisos enviados | sí | Los de la HU-030, también para consultorios que todavía no tienen suscripción. |
@@ -447,8 +519,11 @@ comunes en la franja, la pantalla y los emails, salvo que ya haya cargado la tar
 | Volvió a suscribirse con días pagos (D11) | Sin franja: es una suscripción activa y al día. |
 | Primer cobro rechazado (D5), dentro de las 48 horas | "**No pudimos cobrar tu suscripción.** Revisá tu medio de pago en Mercado Pago. Podés seguir usando Numa hasta el {fecha_gracia} a las {hora_gracia}." |
 | Primer cobro rechazado, pasadas las 48 horas | La franja de suspensión de la HU-030. |
+| Cobro rechazado de una renovación, dentro de las 48 horas (d) | El texto de la HU-030 y "Podés seguir usando Numa hasta el {fecha_gracia} a las {hora_gracia}." |
+| En solo lectura, esperando el primer cobro (a) | "**El consultorio está en solo lectura.** Mercado Pago autorizó la suscripción. Estamos esperando la confirmación del primer cobro." |
+| Primer cobro rechazado con el consultorio ya en solo lectura (a) | El asunto y el texto de ese email (4.4), en lugar de la franja de suspensión. |
 | Vencida | "**Tu prueba gratis terminó.** Podés ver tus datos, pero no editarlos ni dar turnos, y tus pacientes no reciben recordatorios. Suscribite para volver a usar Numa." |
-| Vencida, `STAFF` (D8) | "El consultorio está en solo lectura. La titular puede reactivarlo desde Suscripción." |
+| En solo lectura por cualquier motivo, `STAFF` (D8, e) | "El consultorio está en solo lectura. La titular puede reactivarlo desde Suscripción." |
 | Cobro global apagado (D3), prueba vigente | "Prueba gratis: te quedan {n} días. Termina el {fecha}.", también en el último tramo: no se pide la tarjeta. |
 | Cobro global apagado (D3), prueba vencida | Sin franja. |
 | Con las 72 horas de D3, antes del día 30 | "**Tenés hasta el {fecha_límite} a las {hora_límite} para suscribirte.** Tu prueba gratis termina el {fecha} a las {hora}; no se te cobra antes." |
@@ -457,6 +532,9 @@ comunes en la franja, la pantalla y los emails, salvo que ya haya cargado la tar
 Los días se redondean para arriba ("te quedan 30 días" recién registrada). La franja usa texto e ícono,
 no solo color. En los últimos 3 días y ante un rechazo tiene el tono de aviso de la HU-030 y **la
 reemplaza**: no se muestran dos franjas por lo mismo.
+
+Quien canceló y tiene acceso por delante ve los avisos de 72, 48 y 24 horas de la HU-030 con "Termina el {fecha} a las
+{hora}." (d).
 
 En solo lectura, la titular todavía puede quitar accesos del equipo, desconectar WhatsApp, Google y Mercado
 Pago, y pausar el bot (HU-030). Agregar, conectar y editar quedan bloqueados.
@@ -474,6 +552,10 @@ Pago, y pausar el bot (HU-030). Agregar, conectar y editar quedan bloqueados.
 | Prueba ya usada (otro consultorio) | "Ya usaste tu prueba gratis de Numa. Suscribite por {precio} para empezar. El primer cobro se hace al autorizar." | **Suscribirme** |
 | Con las 72 horas de D3, antes del día 30 | "Tenés hasta el {fecha_límite} a las {hora_límite} para suscribirte sin perder el acceso. Si cargás la tarjeta antes del {fecha} a las {hora}, el primer cobro de {precio} es el {fecha_cobro}. Después, se hace al autorizar." | **Cargar tarjeta** |
 | Con las 72 horas de D3, después del día 30 | "Tu prueba gratis terminó. Tenés hasta el {fecha_límite} a las {hora_límite} para suscribirte por {precio} sin perder el acceso. El primer cobro se hace al autorizar." | **Suscribirme** |
+| Canceló y le queda prueba, de Numa o de Mercado Pago (d) | "Cancelaste la suscripción el {fecha_baja}." y el texto de "En prueba, sin tarjeta", que dice cuándo termina. | **Cargar tarjeta** |
+| En solo lectura, esperando el primer cobro (a) | El texto actual: "Mercado Pago autorizó la suscripción. Estamos esperando la confirmación del primer cobro." | **Cancelar suscripción** |
+| Devolución total, con la suscripción activa (c) | Título "Suspendida". "Se devolvió tu último pago y tu consultorio quedó en solo lectura. Para volver a usar Numa ahora, cancelá esta suscripción y suscribite de nuevo: el primer cobro se hace al autorizar. Si no, el acceso vuelve con el próximo cobro, el {fecha_cobro}." | **Cancelar suscripción** |
+| Renovación sin confirmar después de 24 horas | Título "Suspendida". "No pudimos confirmar tu último cobro con Mercado Pago y tu consultorio está en solo lectura. El acceso vuelve cuando se confirme." | **Cancelar suscripción** |
 | Exento | Sin contador ni días gratis; el texto actual sin prueba. | **Suscribirme** |
 | Canceló y le quedan días pagos (D11) | "Cancelaste la suscripción el {fecha_baja}. Pagado hasta el {fecha_pago}. Si volvés a suscribirte ahora, el primer cobro de {precio} es el {fecha_cobro}: los días que ya pagaste no se cobran de nuevo. Si cancelás antes de esa fecha, no se te cobra nada." | **Volver a suscribirme** |
 | Con días pagos, checkout a medias (D11) | "Empezaste la suscripción pero no terminaste de autorizarla en Mercado Pago. Tenés pagado hasta el {fecha_pago}; el primer cobro de {precio} es el {fecha_cobro}." | **Continuar en Mercado Pago** · **Empezar de nuevo** |
@@ -501,9 +583,15 @@ cobro." (Se observó en sandbox, S9.)
 | Vencida | "Tu prueba gratis de Numa terminó" | "Tu consultorio quedó en solo lectura. Tus datos siguen guardados. Suscribite desde el panel para volver a usar Numa." |
 | Primer cobro rechazado (D5) | "No pudimos cobrar tu suscripción a Numa" | "Mercado Pago rechazó el primer cobro de {precio}. Revisá tu medio de pago en tu cuenta de Mercado Pago. Podés seguir usando Numa hasta el {fecha_gracia} a las {hora_gracia}; después, tu consultorio queda en solo lectura." |
 | Primer cobro rechazado, pasadas las 48 horas | El aviso de suspensión de la HU-030. | |
+| Primer cobro rechazado con el consultorio ya en solo lectura (a) — **propuesto** | "No pudimos cobrar tu suscripción a Numa" | "Mercado Pago rechazó tu tarjeta en el primer cobro de {precio} y tu consultorio sigue en solo lectura. Revisala en tu cuenta de Mercado Pago, o cancelá la suscripción desde el panel y volvé a suscribirte con otra. Cuando se confirme el pago, volvés a usar Numa." |
+| Cobro rechazado de una renovación (d) | El de la HU-030 | El de la HU-030 y "Podés seguir usando Numa hasta el {fecha_gracia} a las {hora_gracia}." |
+| 72, 48 y 24 h de quien canceló (d) | El de la HU-030 | El de la HU-030 y "Termina el {fecha} a las {hora}." |
 
 Los de 72, 48 y 24 horas no van a quien tiene la suscripción activa y al día (D10), ni a quien volvió a
-suscribirse con días pagos (D11).
+suscribirse con días pagos (D11). El de suspensión sale una sola vez por suspensión: no lo repiten autorizar, cancelar,
+volver a suscribirse ni la devolución de un mes que ya había terminado. Si se espera el primer cobro, sale recién a las
+24 horas de autorizar (a). El de un primer cobro rechazado sale una vez por cobro, sin repetirse en los reintentos ni
+salir junto con el de suspensión.
 
 ### 4.5 WhatsApp y pacientes
 
@@ -516,9 +604,10 @@ responde al pedido del enlace al portal y se frenan los recordatorios y las rese
   el error habitual y se reintenta.
 - Si Mercado Pago no responde: "No pudimos conectar con Mercado Pago. Probá de nuevo en unos minutos."
   (texto actual). La prueba no cambia.
-- Un cambio rechazado por solo lectura: "Tu prueba gratis terminó. Suscribite para volver a hacer
-  cambios." Si está en solo lectura por otro motivo (cobro rechazado o período vencido): "Tu consultorio está
-  en solo lectura. Regularizá tu suscripción para volver a hacer cambios."
+- Un cambio rechazado por solo lectura, en las acciones que comparten ese mensaje (P3: siete de Ajustes, registrar un
+  pago y marcar una consulta; las demás son de la HU-038): "Tu prueba gratis terminó. Suscribite para volver a hacer
+  cambios." Si está en solo lectura por otro motivo (cobro rechazado o período vencido): "Tu consultorio está en solo
+  lectura. Regularizá tu suscripción para volver a hacer cambios."
 - Si la prueba o los días pagos terminaron con la pantalla abierta, no se manda a Mercado Pago: "Cambió la fecha
   del primer cobro. Revisala y volvé a tocar el botón."
 
@@ -535,6 +624,8 @@ por los de 4.3.
 - Las reglas de solo lectura, el margen de 24 horas, la gracia de 48 horas por un cobro rechazado (también
   el primero) y el envío de emails: son de la HU-030; acá se aplican también a la prueba propia.
 - Los medios de pago que informa el bot de cada consultorio (HU-037).
+- El mensaje de cada acción rechazada por solo lectura, salvo las de 4.6: HU-038
+  ([#134](https://github.com/senkuch4n/nutri-bot/issues/134)), después de esta y antes de prender el cobro.
 - Habilitar el cobro real y el alta pública en producción (HU-031 y decisión de Arzium).
 - Pruebas con funciones o cupos recortados: durante la prueba se usa todo.
 - Impedir que una persona use otra cuenta de Google para otra prueba (D9).
@@ -548,21 +639,21 @@ por los de 4.3.
 
 ## 6. Notas de implementación
 
-### 6.1 Choques con el código de la HU-030
+### 6.1 Qué cambia del código de la HU-030
 
-Leído en `origin/feat/hu-030-control-licencia` (`730367b`, ya desactualizado: la PR
-[#127](https://github.com/senkuch4n/nutri-bot/pull/127) sigue en revisión). Estado al 2026-12-23.
+Leído en `develop`, `1008e68` (2026-12-23). El margen de 24 horas, las 48 de gracia y el criterio de los avisos
+previos ya están y se reutilizan. El detalle está en la SDD, §0.
 
-| Dónde | Qué pasaba | Qué rompe | Quién lo resuelve |
-|---|---|---|---|
-| `packages/core/src/tenant-license.ts:18` | Sin suscripción = acceso completo para siempre. | El corte a los 30 días. | Esta HU |
-| `packages/db/domain/subscriptions.ts:1628` y `tenant-license.ts:30` | Un checkout abierto (`PENDING`) ya cuenta como suscripción sin cobertura: solo lectura en el acto. | Abrir el checkout durante la prueba, o desde un consultorio exento, suspende de inmediato. | HU-030, corregido (`6c0f6b9`) |
-| `tenant-license.ts:23` | Una suscripción cancelada pierde la prueba vigente. | "Cancelar antes del primer cobro" (HU-029, D11, y el texto actual "La prueba termina el…"). | HU-030, corregido (`9c5120e`) |
-| `packages/core/src/tenant-license-notices.ts:30` | Al llegar el fin de la prueba se corta y se emite `SUSPENDED`, aunque haya tarjeta y el cobro esté por confirmarse. | Quien pagó a tiempo recibe "Tu licencia está suspendida" (D5). | HU-030, pedido en la PR #127 |
-| `packages/db/domain/subscriptions.ts:1379-1401` | Las 48 horas exigen un cobro aprobado antes. | Un primer cobro rechazado corta en el acto y sin aviso (D5). | HU-030, pedido en la PR #127 |
-| `packages/core/src/tenant-license-notices.ts:31-38` | Los avisos de 72, 48 y 24 horas salen también con la suscripción al día. | Tres emails por mes a quien no tiene que hacer nada (D10). | HU-030, pedido en la PR #127 |
-| `packages/db/domain/tenant-license-notices.ts:54` y `TenantLicenseNoticeDelivery.subscriptionId` obligatorio | Solo se avisa a consultorios con suscripción. | Los avisos de 72, 48 y 24 horas de la prueba sin tarjeta. Requiere migración. | Esta HU |
-| `packages/db/domain/subscriptions.ts:1640` y `:1608` | Con el cobro prendido, sin autorización previa no se abre el panel. | Operar durante la prueba, ver los datos al vencer y la exención de los existentes que no son `legacy-tenant`. | Esta HU |
+| Dónde | Qué pasa hoy | Qué necesita esta HU |
+|---|---|---|
+| `packages/core/src/tenant-license.ts:57` | Sin una suscripción autorizada, acceso completo para siempre. | El corte a los 30 días. |
+| `packages/core/src/tenant-license.ts:72-77` | La fecha de la suspensión cae a la de la autorización si nunca hubo cobertura. | (a) |
+| `packages/db/domain/subscriptions.ts:1402` | La gracia se vuelve a juzgar en cada sincronización, con la fecha de débito del último reintento. | (b). Requiere migración. |
+| `packages/db/domain/tenant-license-notices.ts:56` y `TenantLicenseNoticeDelivery.subscriptionId` obligatorio | Solo se avisa a consultorios con suscripción. | Los avisos de la prueba sin tarjeta. Requiere migración. |
+| `apps/web/src/lib/onboarding-subscription-gate.ts:14-17` | Con el cobro prendido, sin autorización previa no se abre el panel. | Operar durante la prueba, ver los datos al vencer y la exención de los que no son `legacy-tenant`. |
+| `apps/web/src/app/(suscripcion)/ajustes/suscripcion/subscription-model.ts:109-132` | La pantalla no mira la licencia: tras una devolución dice "Activa", y de una prueba cancelada no dice cuándo termina. | (c) y (d) |
+| `packages/core/src/tenant-license-notices.ts:37-55` | Los textos no llevan fechas. | (d) |
+| `apps/web/src/components/shell/license-notice-banner.tsx:9` | La franja es solo para la titular. | (e) |
 
 ### 6.2 Mercado Pago
 
@@ -593,12 +684,12 @@ Leído en `origin/feat/hu-030-control-licencia` (`730367b`, ya desactualizado: l
 
 ## 7. Orden de publicación
 
-1. Mergear la HU-030 con lo pedido en la PR #127 (D5 y D10) y la corrección de cobros de la HU-029c
-   (`fix/cobro-mes-impago-y-portal`).
-2. Tomar el turno de migración y publicar esta HU.
-3. Publicar la HU-037 (medios de pago por consultorio,
+1. Publicar esta HU, en cinco PR (SDD, §7), con el alta y el cobro apagados.
+2. Publicar la HU-037 (medios de pago por consultorio,
    [#128](https://github.com/senkuch4n/nutri-bot/issues/128)), que lleva su propia migración.
-4. Recién entonces, registrar a Daiana (D1). Requiere habilitar el alta de consultorios.
+3. Recién entonces, registrar a Daiana (D1). Requiere habilitar el alta de consultorios.
+4. Publicar la HU-038 (mensajes de solo lectura,
+   [#134](https://github.com/senkuch4n/nutri-bot/issues/134)), antes de prender el cobro.
 5. Configurar los emails de la HU-030 y prender el cobro real (HU-031) al menos 72 horas antes
    de que venza la primera prueba. Si no, rige D3.
 
@@ -645,20 +736,23 @@ el primer rechazo verificado, con el aviso de rechazo, y recién después pasa a
 reinician ese plazo y, si la fecha límite de D3 es posterior, vale esa. Las 48 horas valen solo si el cobro
 rechazado seguía a una prueba o a un período pagado: quien se suscribe ya suspendido recupera el acceso solo con
 el cobro verificado. (Ampliada por el usuario el 2026-12-23: "Sí, igual que en una renovación (recomendado)".)
-**Consecuencia:** el margen y las 48 horas se construyen en la HU-030, también para las renovaciones (pedidos
-en la PR #127); esta HU los reutiliza. Cancelar durante las 48 horas las termina, como en una renovación.
+**Consecuencia:** el margen y las 48 horas son los de la HU-030, también para las renovaciones; esta HU los
+reutiliza y corrige (b). Cancelar durante las 48 horas las termina, como en una renovación.
+A quien se suscribe ya suspendido y le rechazan el primer cobro se le avisa por email, aunque no tenga las 48 horas
+(2026-12-23: "Sí, mandarle un mail. Por si cerró la página antes de enterarse.").
 
 **D6. Los 7 días y las promociones.** El plan público queda sin días gratis para todos, incluidos los
 exentos que decidan suscribirse. `allowTrial` se conserva como excepción que Arzium asigna a mano, con
 tarjeta y siempre después de la prueba de Numa. **Consecuencia:** un exento que se suscribe paga al
-autorizar, salvo promoción. Las suscripciones ya autorizadas con 7 días no cambian.
+autorizar, salvo promoción, y con ese primer cobro deja de ser exento para siempre, aunque después se le devuelva. Las
+suscripciones ya autorizadas con 7 días no cambian.
 
 **D7. Extender una prueba.** Arzium puede hacerlo por script, con motivo y registro, también si ya
 venció, y solo si no hay una suscripción autorizada. **Consecuencia:** lo hace alguien con acceso al
 servidor.
 
 **D8. Quién ve el contador.** Solo la titular, desde el primer día. `STAFF` ve un aviso recién cuando el
-consultorio queda en solo lectura, sin importes.
+consultorio queda en solo lectura, por cualquier motivo (e), sin importes.
 
 **D9. Límite de una prueba.** Alcanza con limitar por consultorio y por cuenta de Google de la titular.
 **Consecuencia aceptada:** alguien puede repetir la prueba con otra cuenta de Google.
@@ -666,7 +760,7 @@ consultorio queda en solo lectura, sin importes.
 **D10. Avisos de 72, 48 y 24 horas** (2026-12-23). Solo para quien está en prueba o canceló; nunca para una
 suscripción activa y al día. Las 72 horas de D3 cuentan como prueba. Si la titular ya cargó la tarjeta, también
 con una promoción, el aviso dice cuándo y cuánto se le cobra, no que su licencia vence. **Consecuencia:** el
-criterio lo aplica la HU-030 (pedido en la PR #127); esta HU suma la prueba propia y los textos.
+criterio ya está en la HU-030; esta HU suma la prueba propia y los textos.
 
 **D11. Volver a suscribirse con días pagos** (2026-12-23). "Cuando terminan los días que ya pagó. No paga dos veces
 los mismos días." Quien canceló, todavía tiene días pagos y vuelve a suscribirse paga recién cuando terminan, con

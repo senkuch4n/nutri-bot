@@ -46,6 +46,10 @@ model Tenant {
   /// HU-025 (025d): permisos de soporte de Arzium sobre este consultorio y su auditoría.
   supportGrants          SupportGrant[]
   platformAuditEvents    PlatformAuditEvent[]
+  /// HU-036: consultorio con el registro completo antes de publicar la prueba. No vence.
+  billingExemptAt         DateTime?
+  trial                   TenantTrial?
+  licenseNoticeDeliveries TenantLicenseNoticeDelivery[]
 }
 
 model User {
@@ -67,6 +71,9 @@ model User {
   /// HU-025 (025d): operador de Arzium (soporte) y eventos de auditoría de plataforma que hizo.
   platformOperator          PlatformOperator?
   platformAuditEvents       PlatformAuditEvent[]
+  /// HU-036: la única prueba de Numa de esta persona (D9) y las extensiones que hizo como operador de Arzium.
+  numaTrial                 TenantTrial?
+  trialExtensions           TenantTrialExtension[]
 }
 
 enum TenantRole {
@@ -1705,6 +1712,9 @@ model TenantSubscription {
   /// Fin de la prueba (solo si trialGranted) = next_payment_date de MP al autorizar (S9: creación + prueba,
   /// no autorización + prueba); respaldo resolveTrialEnd. Se fija una vez. HU-030 lo usa para vencer la prueba.
   trialEndsAt              DateTime?
+  /// HU-036 (D4, D11): fin de lo que el consultorio ya tenía (prueba o días pagos) al pedir el checkout. MP no puede
+  /// cobrar antes. null = el primer cobro no se corrió. trialGranted solo dice que se pidió free_trial.
+  firstChargeNotBefore     DateTime?
   /// next_payment_date informado por MP (también al crear: lo usa isCheckoutStale).
   nextPaymentDate          DateTime?
   /// La OWNER pidió cancelar desde el panel (para atribuir el origen si el webhook llega antes).
@@ -1745,8 +1755,10 @@ enum TenantLicenseNoticeDeliveryState {
 model TenantLicenseNoticeDelivery {
   id             String                           @id @default(cuid())
   tenantId       String
-  subscriptionId String
-  subscription   TenantSubscription               @relation(fields: [subscriptionId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  tenant         Tenant                           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// HU-036: null = aviso de la prueba de Numa, sin suscripción.
+  subscriptionId String?
+  subscription   TenantSubscription?              @relation(fields: [subscriptionId, tenantId], references: [id, tenantId], onDelete: Cascade)
   mode           BillingMode
   recipientId    String
   recipient      User                             @relation(fields: [recipientId], references: [id], onDelete: Cascade)
@@ -1821,6 +1833,9 @@ model SubscriptionCharge {
   approvedAt                     DateTime?
   /// Primera observación verificada de REJECTED o RECYCLING, no la fecha del débito.
   firstVerifiedRejectedAt        DateTime?
+  /// HU-036 (defecto b): debitDate al verificarse el primer rechazo. Un reintento no la mueve. null = sin rechazo, o
+  /// rechazado antes de esta HU.
+  rejectedDebitDate              DateTime?
   /// Período que cubre. Se asigna UNA vez, al pasar a APPROVED; nunca se recalcula (X11).
   periodStart                    DateTime?
   periodEnd                      DateTime?
@@ -1832,6 +1847,43 @@ model SubscriptionCharge {
   @@index([subscriptionId, debitDate])
   @@index([tenantId])
   @@index([status, approvedAt])
+}
+
+/// HU-036: prueba propia de Numa (30 × 24 h desde que se completa el registro). Nunca se crea en MP.
+model TenantTrial {
+  tenantId     String                 @id
+  tenant       Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// Titular que gastó su única prueba acá (D9). null = ya la había usado: endsAt = startedAt.
+  usedByUserId String?                @unique
+  usedBy       User?                  @relation(fields: [usedByUserId], references: [id], onDelete: Restrict)
+  startedAt    DateTime
+  /// Solo lo cambia una extensión (D7). Suscribirse, cancelar o prender el cobro no lo tocan.
+  endsAt       DateTime
+  extensions   TenantTrialExtension[]
+}
+
+/// HU-036 (D7): auditoría de extensiones. Solo se inserta.
+model TenantTrialExtension {
+  id             String      @id @default(cuid())
+  tenantId       String
+  trial          TenantTrial @relation(fields: [tenantId], references: [tenantId], onDelete: Restrict)
+  previousEndsAt DateTime
+  newEndsAt      DateTime
+  /// Operador de Arzium (PlatformOperator activo al extender).
+  actorUserId    String
+  actor          User        @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  reason         String      @db.VarChar(200)
+  createdAt      DateTime    @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([actorUserId])
+}
+
+/// HU-036 (D3): última habilitación del cobro por modo. La escribe solo el bot.
+model SubscriptionBillingSwitch {
+  mode      BillingMode @id
+  /// null = cobro apagado.
+  enabledAt DateTime?
 }
 
 // ─── HU-032a: NutriBot Studio (diseños de PDF) ──────────────────────────────────
