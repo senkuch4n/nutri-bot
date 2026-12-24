@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { isActive, navGroups, settingsItem, sidebarItemClass, type NavBadges, type NavItem } from "./nav-config";
 import { RailTooltip } from "./rail-tooltip";
 import { SidebarAccount } from "./sidebar-account";
+import { useOverflowEdges } from "./use-overflow-edges";
 import { useOptimisticPath } from "./use-optimistic-path";
 
 const lensClass = "bg-background [box-shadow:var(--panel-surface-shadow)]";
@@ -84,7 +85,7 @@ function SidebarLink({
  */
 export function SidebarContent({
   collapsed = false,
-  professionalName,
+  accountName,
   email,
   botStatus,
   account,
@@ -93,7 +94,7 @@ export function SidebarContent({
   density = "default",
 }: {
   collapsed?: boolean;
-  professionalName: string | null;
+  accountName: string | null;
   email?: string | null;
   botStatus: BotShellStatus;
   /** Slot para el botón "Cerrar sesión" (server component con su action inline). */
@@ -105,6 +106,8 @@ export function SidebarContent({
   density?: "default" | "touch";
 }) {
   const { pathname, markPending } = useOptimisticPath();
+  const nav = useRef<HTMLElement>(null);
+  useOverflowEdges(nav);
   const list = useRef<HTMLDivElement>(null);
   const [lens, setLens] = useState<{ y: number; height: number } | null>(null);
   const inList = navGroups.some((group) => group.items.some((item) => isActive(pathname, item.href)));
@@ -128,7 +131,7 @@ export function SidebarContent({
   return (
     <>
       {/* El overflow-y-auto cubre las alturas chicas (notebook 1366×768 con el navegador abierto). */}
-      <nav aria-label="Principal" data-density={density} className="group/nav flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2 pt-1">
+      <nav ref={nav} aria-label="Principal" data-density={density} className="group/nav flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2 pt-1">
         <div ref={list} className="relative">
           {lens ? (
             <m.div
@@ -173,7 +176,7 @@ export function SidebarContent({
       <div data-density={density} className="panel-sidebar-footer group/nav mt-auto p-2">
         <SidebarAccount
           collapsed={collapsed}
-          professionalName={professionalName}
+          accountName={accountName}
           email={email}
           botStatus={botStatus}
           account={account}

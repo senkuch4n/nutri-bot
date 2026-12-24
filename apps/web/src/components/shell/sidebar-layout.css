@@ -79,6 +79,7 @@
     flex-shrink: 0;
     overflow: hidden;
     z-index: 10;
+    container: panel-sidebar / size; /* el alto real, también debajo de la franja de soporte */
     /* Sin fondo ni borde propios: la sidebar es parte del lienzo y la única tarjeta es el workspace. */
   }
 
@@ -138,6 +139,24 @@
     }
   }
 
+  /* Sin barra de scroll: donde ocupa lugar (Windows, macOS en "Mostrar siempre") recortaba los ítems del rail.
+     Que la lista sigue lo dice el borde, que se funde (use-overflow-edges.ts). */
+  .panel-sidebar nav {
+    --fade-above: 0rem;
+    --fade-below: 0rem;
+    scrollbar-width: none;
+    scroll-padding-block: 1.75rem;
+  }
+  .panel-sidebar nav[data-more-above] {
+    --fade-above: 1.75rem;
+  }
+  .panel-sidebar nav[data-more-below] {
+    --fade-below: 1.75rem;
+  }
+  .panel-sidebar nav:is([data-more-above], [data-more-below]) {
+    mask-image: linear-gradient(to bottom, transparent, black var(--fade-above), black calc(100% - var(--fade-below)), transparent);
+  }
+
   .panel-sidebar nav a {
     position: relative;
     /* Ícono de 18 px centrado en el ítem de 40 px del rail: (40 − 18) / 2. */
@@ -191,6 +210,31 @@
     left: 0;
     bottom: 3rem;
     animation-name: panel-sidebar-fade-in-rail;
+  }
+}
+
+/* Ventanas bajas: filas más bajas para que entren las 13 secciones sin scroll. Con el alto normal hacen falta
+   45.5rem (la sidebar colapsada, que suma Ajustes arriba del avatar). Es el mismo corte abierta o colapsada, así
+   los ítems no se mueven al cambiar. Solo con mouse: en táctil se conserva el tamaño del toque. */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  @container panel-sidebar (max-height: 45.45rem) {
+    .panel-sidebar .panel-sidebar-header {
+      height: 3rem;
+    }
+    .panel-sidebar nav a {
+      height: 2rem;
+    }
+    .panel-sidebar nav p {
+      padding-top: 0.5rem;
+      padding-bottom: 0.125rem;
+    }
+  }
+
+  /* 1366×768 con el navegador abierto (unos 650 px útiles). */
+  @container panel-sidebar (max-height: 40.85rem) {
+    .panel-sidebar nav a {
+      height: 1.75rem;
+    }
   }
 }
 

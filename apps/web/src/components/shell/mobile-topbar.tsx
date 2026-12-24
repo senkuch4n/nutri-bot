@@ -22,13 +22,13 @@ import { SidebarContent } from "./sidebar-content";
  * La altura queda en `h-14`: `patient-tabs.tsx` usa `top-14` para su sticky.
  */
 export function MobileTopbar({
-  professionalName,
+  accountName,
   email,
   botStatus,
   account,
   badges,
 }: {
-  professionalName: string | null;
+  accountName: string | null;
   email?: string | null;
   botStatus: BotShellStatus;
   account: ReactNode;
@@ -53,7 +53,7 @@ export function MobileTopbar({
               <ShellBrand />
             </div>
               <SidebarContent
-                professionalName={professionalName}
+                accountName={accountName}
                 email={email}
                 botStatus={botStatus}
                 account={account}

@@ -24,7 +24,7 @@ const SIDEBAR_ID = "panel-sidebar";
 /** Sidebar de escritorio (≥ 1024 px), colapsable a íconos. El estado persiste en una cookie. */
 export function AppSidebar({
   initialCollapsed,
-  professionalName,
+  accountName,
   email,
   botStatus,
   account,
@@ -32,7 +32,7 @@ export function AppSidebar({
   children,
 }: {
   initialCollapsed: boolean;
-  professionalName: string | null;
+  accountName: string | null;
   email?: string | null;
   botStatus: BotShellStatus;
   account: ReactNode;
@@ -102,7 +102,7 @@ export function AppSidebar({
 
           <SidebarContent
             collapsed={collapsed}
-            professionalName={professionalName}
+            accountName={accountName}
             email={email}
             botStatus={botStatus}
             account={account}

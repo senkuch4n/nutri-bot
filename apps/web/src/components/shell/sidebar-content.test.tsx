@@ -14,7 +14,7 @@ function render(props: { botStatus?: BotShellStatus; collapsed?: boolean; name?:
     <TooltipProvider>
       <SidebarContent
         collapsed={props.collapsed}
-        professionalName={props.name === undefined ? "Ana Pérez" : props.name}
+        accountName={props.name === undefined ? "Ana Pérez" : props.name}
         email="ana@example.test"
         botStatus={props.botStatus ?? "connected"}
         account={null}

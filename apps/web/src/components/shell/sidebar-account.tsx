@@ -24,7 +24,7 @@ export const botStatusMeta: Record<BotShellStatus, { label: string; dot: string 
  */
 export function SidebarAccount({
   collapsed,
-  professionalName,
+  accountName,
   email,
   botStatus,
   account,
@@ -33,7 +33,8 @@ export function SidebarAccount({
   markPending,
 }: {
   collapsed: boolean;
-  professionalName: string | null;
+  /** Quien inició sesión (no la profesional del consultorio). */
+  accountName: string | null;
   email?: string | null;
   botStatus: BotShellStatus;
   /** Slot para "Cerrar sesión" (server component con su action inline). */
@@ -44,7 +45,7 @@ export function SidebarAccount({
 }) {
   const [open, setOpen] = useState(false);
   const status = botStatusMeta[botStatus];
-  const name = professionalName ?? "Mi cuenta";
+  const name = accountName ?? "Mi cuenta";
   const disconnected = botStatus === "disconnected";
 
   return (
@@ -54,7 +55,7 @@ export function SidebarAccount({
           <PopoverTrigger asChild>
             <button
               type="button"
-              aria-label={`${professionalName ? `Cuenta de ${professionalName}` : name}. ${status.label}`}
+              aria-label={`${accountName ? `Cuenta de ${accountName}` : name}. ${status.label}`}
               className="panel-sidebar-account-trigger flex h-11 min-w-0 flex-1 items-center gap-2.5 overflow-hidden rounded-[0.875rem] pl-0.5 text-left press-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
             >
               <span className="relative size-9 shrink-0">
@@ -69,14 +70,30 @@ export function SidebarAccount({
             </button>
           </PopoverTrigger>
         </RailTooltip>
-        <PopoverContent side="top" align="start" sideOffset={8} aria-label="Cuenta" className="group/nav w-64 rounded-2xl p-2" data-density="touch">
-          {email ? (
+        <PopoverContent
+          side="top"
+          align="start"
+          sideOffset={8}
+          aria-label="Cuenta"
+          className="group/nav w-64 rounded-2xl p-2"
+          data-density="touch"
+          // El foco va al popover: el primer control que elige Radix es "Cerrar sesión" (saltea los links) y un
+          // segundo Enter cerraba la sesión.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).focus();
+          }}
+        >
+          {email && email !== name ? (
             <p className="truncate px-3 pb-2 pt-1.5 text-footnote text-muted-foreground" title={email}>
               {email}
             </p>
           ) : null}
+          {/* Sin precarga: su respuesta reescribe la cookie de sesión y, si llega después de "Cerrar sesión", la
+              deja abierta. */}
           <Link
             href="/ajustes/whatsapp"
+            prefetch={false}
             className={sidebarItemClass}
             onClick={() => {
               setOpen(false);
@@ -93,6 +110,7 @@ export function SidebarAccount({
       {disconnected ? (
         <Link
           href="/ajustes/whatsapp"
+          prefetch={false}
           aria-label="Conectar WhatsApp (está desconectado)"
           onClick={onNavigate}
           className="panel-sidebar-detail absolute bottom-0 left-12 whitespace-nowrap rounded-sm pb-1 text-footnote font-medium text-destructive hover:underline"
