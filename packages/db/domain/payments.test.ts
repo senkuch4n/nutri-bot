@@ -596,6 +596,148 @@ describe("HU-025: pagos del consultorio del contexto", () => {
     }) });
   });
 
+  describe("cobrar el saldo y deshacerlo", () => {
+    const appointments = (rows: Record<string, { status: string; price: string } | undefined>) =>
+      mocks.prisma.$queryRaw.mockImplementation(async (strings: string[], ...values: unknown[]) => {
+        if (strings.join("?").includes('FROM "Payment" WHERE')) return [];
+        const row = rows[String(values[0])];
+        return row ? [{ id: values[0], status: row.status, priceSnapshot: row.price }] : [];
+      });
+    const collect = async (ids: string[]) => (await import("./payments")).collectAppointmentBalances(B, ids);
+
+    beforeEach(() => {
+      mocks.prisma.payment.findMany.mockResolvedValue([]);
+      mocks.prisma.payment.create.mockImplementation(async ({ data }) => ({ id: `pay-${data.appointmentId}` }));
+    });
+
+    it("cobra lo que falta según la base, no lo que manda la pantalla", async () => {
+      appointments({ "appt-b": { status: "CONFIRMED", price: "15000.00" } });
+      mocks.prisma.payment.findMany.mockResolvedValue([{ amount: "5000.10" }]);
+      await expect(collect(["appt-b"])).resolves.toEqual([{ appointmentId: "appt-b", paymentId: "pay-appt-b", amount: 9999.9 }]);
+      expect(mocks.prisma.payment.findMany).toHaveBeenCalledWith({
+        where: { appointmentId: "appt-b", status: "APPROVED" }, select: { amount: true },
+      });
+      expect(mocks.prisma.payment.create).toHaveBeenCalledWith({
+        data: { appointmentId: "appt-b", kind: "FULL", amount: 9999.9, provider: "manual", status: "APPROVED", paidAt: expect.any(Date) },
+      });
+      expect(mocks.prisma.outboundMessage.createMany).not.toHaveBeenCalled();
+    });
+
+    it("lee los pagos recién con el turno bloqueado, para que un reintento no cobre dos veces", async () => {
+      const order: string[] = [];
+      mocks.prisma.$queryRaw.mockImplementation(async (strings: string[]) => {
+        const payments = strings.join("?").includes('FROM "Payment" WHERE');
+        order.push(payments ? "lock pagos" : "lock turno");
+        return payments ? [] : [{ id: "appt-b", status: "COMPLETED", priceSnapshot: "100" }];
+      });
+      mocks.prisma.payment.findMany.mockImplementation(async () => { order.push("leer pagos"); return [{ amount: "100" }]; });
+      await expect(collect(["appt-b"])).resolves.toEqual([]);
+      expect(order).toEqual(["lock pagos", "lock turno", "leer pagos"]);
+      expect(mocks.prisma.payment.create).not.toHaveBeenCalled();
+    });
+
+    it("saltea lo que no se puede cobrar y devuelve solo lo cobrado", async () => {
+      appointments({
+        a: { status: "COMPLETED", price: "100" }, cancelado: { status: "CANCELLED", price: "100" },
+        falto: { status: "NO_SHOW", price: "100" }, espera: { status: "AWAITING_PAYMENT", price: "100" }, gratis: { status: "CONFIRMED", price: "0" },
+      });
+      const done = await collect(["a", "a", "cancelado", "falto", "espera", "gratis", "de-otro-consultorio"]);
+      expect(done).toEqual([{ appointmentId: "a", paymentId: "pay-a", amount: 100 }]);
+      expect(mocks.prisma.payment.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("deshacer anula solo pagos manuales, aprobados, recientes y del consultorio", async () => {
+      mocks.prisma.payment.updateMany.mockResolvedValue({ count: 2 });
+      const { voidManualPayments } = await import("./payments");
+      const now = new Date("2026-12-25T12:00:00Z");
+      await expect(voidManualPayments(B, ["p1", "p2"], now)).resolves.toBe(2);
+      expect(mocks.prisma.payment.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: ["p1", "p2"] }, provider: "manual", status: "APPROVED",
+          createdAt: { gte: new Date("2026-12-25T11:50:00Z") }, appointment: { tenantId: "tenant-b" },
+        },
+        data: { status: "CANCELLED" },
+      });
+    });
+  });
+
+  describe("pago manual y estado del turno", () => {
+    const startsAt = new Date(Date.now() + 86_400_000);
+    const locked = (status: string) =>
+      mocks.prisma.$queryRaw.mockImplementation(async (strings: string[]) =>
+        strings.join("?").includes('FROM "Payment" WHERE') ? [] : [{ id: "appt-b", status }]);
+    const register = async (kind: "DEPOSIT" | "FULL" = "DEPOSIT") => {
+      const { registerManualPayment } = await import("./payments");
+      return registerManualPayment(B, "appt-b", { kind, amount: 50 });
+    };
+
+    beforeEach(() => {
+      mocks.prisma.payment.create.mockResolvedValue({ id: "pay" });
+      mocks.prisma.agenda.findFirst.mockResolvedValue({
+        ...primaryAgenda({ timezone: "America/Argentina/Buenos_Aires", phoneJid: "pro-jid" }), tenantId: "tenant-b",
+      });
+      mocks.prisma.appointment.updateMany.mockResolvedValue({ count: 1 });
+      mocks.prisma.appointment.findUnique.mockResolvedValue({
+        startsAt, tenantPatient: { whatsappJid: "patient-jid" }, tenantService: { name: "Consulta" },
+      });
+    });
+
+    it.each(["DEPOSIT", "FULL"] as const)("%s sobre un turno que espera la seña: lo confirma, cierra el cobro de Mercado Pago y avisa a la paciente", async (kind) => {
+      locked("AWAITING_PAYMENT");
+      await expect(register(kind)).resolves.toEqual({ id: "pay" });
+      expect(mocks.prisma.appointment.updateMany).toHaveBeenCalledWith({
+        where: { id: "appt-b", tenantId: "tenant-b", status: "AWAITING_PAYMENT" },
+        data: { status: "CONFIRMED", needsGoogleSync: true, bookedAt: expect.any(Date) },
+      });
+      expect(mocks.prisma.payment.updateMany).toHaveBeenCalledWith({
+        where: { appointmentId: "appt-b", status: "PENDING", appointment: { tenantId: "tenant-b" } },
+        data: { status: "CANCELLED" },
+      });
+      // Un solo aviso, a la paciente: a la profesional no se le avisa lo que acaba de hacer.
+      expect(mocks.prisma.outboundMessage.createMany).toHaveBeenCalledTimes(1);
+      expect(mocks.prisma.outboundMessage.createMany).toHaveBeenCalledWith({ skipDuplicates: true, data: [expect.objectContaining({
+        tenantId: "tenant-b", toJid: "patient-jid", kind: "CONFIRMATION", appointmentId: "appt-b", body: expect.stringContaining("Consulta"),
+      })] });
+    });
+
+    it("bloquea los pagos antes que el turno, como el vencimiento y la conciliación", async () => {
+      locked("AWAITING_PAYMENT");
+      await register();
+      const queries = mocks.prisma.$queryRaw.mock.calls.map(([strings]) => (strings as string[]).join("?"));
+      expect(queries).toHaveLength(2);
+      expect(queries[0]).toContain('FROM "Payment" WHERE');
+      expect(queries[0]).toContain("FOR UPDATE");
+      expect(queries[1]).toContain('FROM "Appointment"');
+      expect(queries[1]).toContain("FOR NO KEY UPDATE");
+    });
+
+    it("un turno que ya pasó se confirma sin mandarle un mensaje a la paciente", async () => {
+      locked("AWAITING_PAYMENT");
+      mocks.prisma.appointment.findUnique.mockResolvedValue({
+        startsAt: new Date(Date.now() - 60_000), tenantPatient: { whatsappJid: "patient-jid" }, tenantService: { name: "Consulta" },
+      });
+      await register();
+      expect(mocks.prisma.appointment.updateMany).toHaveBeenCalledTimes(1);
+      expect(mocks.prisma.outboundMessage.createMany).not.toHaveBeenCalled();
+    });
+
+    it.each(["CONFIRMED", "COMPLETED", "NO_SHOW"])("con el turno en %s solo guarda el pago", async (status) => {
+      locked(status);
+      await register("FULL");
+      expect(mocks.prisma.payment.create).toHaveBeenCalledTimes(1);
+      expect(mocks.prisma.appointment.updateMany).not.toHaveBeenCalled();
+      expect(mocks.prisma.payment.updateMany).not.toHaveBeenCalled();
+      expect(mocks.prisma.outboundMessage.createMany).not.toHaveBeenCalled();
+    });
+
+    it("si el turno se canceló mientras tanto (venció la seña), no guarda el pago y lo dice", async () => {
+      locked("CANCELLED");
+      await expect(register()).rejects.toMatchObject({ code: "APPOINTMENT_CANCELLED" });
+      expect(mocks.prisma.payment.create).not.toHaveBeenCalled();
+      expect(mocks.prisma.outboundMessage.createMany).not.toHaveBeenCalled();
+    });
+  });
+
   it("webhook sin consultorio dueño de la cuenta: no consulta Mercado Pago ni la base", async () => {
     mocks.resolveMercadoPagoWebhookAccount.mockResolvedValue(null);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
