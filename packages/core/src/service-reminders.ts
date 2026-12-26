@@ -274,25 +274,6 @@ export function formatReminderLead(r: Pick<ServiceReminder, "amount" | "unit">):
   return `${r.amount} h`;
 }
 
-/** Une con comas y " y " antes del último. */
-function joinEs(parts: string[]): string {
-  if (parts.length <= 1) return parts.join("");
-  return `${parts.slice(0, -1).join(", ")} y ${parts.at(-1)}`;
-}
-
-/**
- * Badge de la tarjeta del servicio:
- * [] → "Sin recordatorios"; 1 → "Recordatorio: 7 días antes";
- * 2+ → "Recordatorios: 3 días (pide confirmar) y 24 h antes".
- */
-export function serviceRemindersSummary(list: readonly ServiceReminder[]): string {
-  if (list.length === 0) return "Sin recordatorios";
-  const parts = sortServiceReminders(list).map(
-    (r) => `${formatReminderLead(r)}${r.asksConfirmation ? " (pide confirmar)" : ""}`,
-  );
-  return `${parts.length === 1 ? "Recordatorio" : "Recordatorios"}: ${joinEs(parts)} antes`;
-}
-
 export type ReminderItemState = "sent" | "queued" | "failed" | "pending" | "skipped" | "not_applicable";
 export interface ReminderStatusItem {
   label: string;
