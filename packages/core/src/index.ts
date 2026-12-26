@@ -55,6 +55,7 @@ export * from "./availability-text";
 export * from "./service-summary";
 export * from "./month-range";
 export * from "./outbox-text";
+export * from "./outbox-list";
 export * from "./payment-text";
 export * from "./settings-options";
 export * from "./portal";

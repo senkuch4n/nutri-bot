@@ -84,13 +84,19 @@ function pacientes(n: number): string {
 
 export const OUTBOX_TEXT = {
   // Comunicado
-  broadcastTitle: "Mandar un aviso a todas tus pacientes",
-  placeholder: "Ej: La semana que viene estoy de vacaciones, retomo el lunes 22.",
+  broadcastTitle: "Contales algo a tus pacientes",
+  waitingTitle: "Sale en unos segundos",
+  /** Con el bot conectado ya está saliendo; si no, queda en la cola. */
+  sentTitle: "En camino",
+  queuedTitle: "Sale cuando conectes WhatsApp",
+  /** Debajo de la cantidad en grande. */
+  crowd: (n: number) => (n === 1 ? "paciente por WhatsApp" : "pacientes por WhatsApp"),
+  undo: "Deshacer",
+  placeholder: "La semana que viene estoy de vacaciones, retomo el lunes 22.",
   fieldLabel: "Texto del aviso",
-  reach: (n: number) => `Le llega a ${pacientes(n)} por WhatsApp`,
   noRecipients: "Todavía no hay pacientes con WhatsApp para mandarles el aviso.",
   review: "Revisar y enviar",
-  previewTitle: "Así le llega a tus pacientes",
+  previewTitle: "Así les llega",
   backToEdit: "Volver a editar",
   send: (n: number) => `Enviar a ${pacientes(n)}`,
   scheduled: (n: number) => `Comunicado listo para enviar a ${pacientes(n)}`,
@@ -98,14 +104,23 @@ export const OUTBOX_TEXT = {
   committed: (n: number) => `Comunicado en camino a ${pacientes(n)}`,
   error: "No se pudo mandar el comunicado. Probá de nuevo.",
   emptyBody: "Escribí el aviso antes de revisarlo.",
+  // Conexión
+  disconnected: "WhatsApp está desconectado.",
+  waiting: (n: number) =>
+    n === 0
+      ? "Los mensajes salen cuando lo conectes."
+      : n === 1
+        ? "Hay 1 mensaje que sale cuando lo conectes."
+        : `Hay ${n} mensajes que salen cuando lo conectes.`,
+  connect: "Conectar",
   // Cola
+  filterLabel: "Qué mensajes ver",
+  /** Tipo de la fila de un aviso a varias pacientes. */
+  broadcastKind: "Aviso",
+  broadcastTo: pacientes,
   queueTitle: "Mensajes que mandó el bot",
   live: "Se actualiza sola",
   paused: "Pausada",
-  pause: "Pausar",
-  resume: "Reanudar",
-  refresh: "Actualizar ahora",
-  pendingCount: (n: number) => (n === 1 ? "1 por enviar" : `${n} por enviar`),
   filterAll: "Todos",
   filterPending: "Por enviar",
   filterSent: "Enviados",

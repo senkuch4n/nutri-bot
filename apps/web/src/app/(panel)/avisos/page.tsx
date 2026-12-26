@@ -4,86 +4,138 @@ import {
   MESSAGE_KIND_TEXT,
   OUTBOX_TEXT,
   broadcastRecipients,
-  calendarDaysBetween,
-  dayKeyInTz,
   formatInTimeZone,
+  groupBroadcasts,
+  outboxDayLabel,
+  outboxProgressText,
   outboxRecipientLabel,
+  outboxRowStatus,
+  patientInitials,
+  type OutboxCounts,
+  type OutboxStatus,
 } from "@nutri-bot/core";
-import { PageHeader } from "@/components/ui";
+import { getBotShellStatus } from "@/lib/shell";
 import { requirePageContext } from "@/lib/tenant-context";
 import { AvisosView, type MessageRow } from "./avisos-view";
 import { BroadcastForm } from "./broadcast-form";
+import { ConnectionNotice } from "./connection-notice";
 import { avisosOutboxWhere } from "./outbox-scope";
 
 export const dynamic = "force-dynamic";
 
+/** Filas de la lista. */
+const MAX_ROWS = 100;
+/** Lugares del grupo de avatares del aviso, tenga 8 pacientes o 500. Si no entran todas, el último es "+N". */
+const CROWD_MAX = 7;
+
 // Un valor nuevo del enum rompe el typecheck acá (SDD 4.1 de 017b-3).
 const KIND_TEXT = MESSAGE_KIND_TEXT satisfies Record<MessageKind, string>;
 
-/** "hoy, 10:02" · "ayer, 18:30" · "02/10, 9:15" · "02/10/2025, 9:15". */
-function whenText(at: Date, now: Date, tz: string): string {
-  const time = formatInTimeZone(at, tz, "H:mm");
-  const days = calendarDaysBetween(dayKeyInTz(at, tz), dayKeyInTz(now, tz));
-  if (days <= 0) return `hoy, ${time}`;
-  if (days === 1) return `ayer, ${time}`;
-  const sameYear = dayKeyInTz(at, tz).slice(0, 4) === dayKeyInTz(now, tz).slice(0, 4);
-  return `${formatInTimeZone(at, tz, sameYear ? "dd/MM" : "dd/MM/yyyy")}, ${time}`;
-}
+const only = (status: OutboxStatus): OutboxCounts => ({ PENDING: 0, SENT: 0, FAILED: 0, [status]: 1 });
 
 export default async function AvisosPage() {
   const { tenantId } = await requirePageContext();
   const pro = await getTenantProfessional(tenantId);
   const where = avisosOutboxWhere(tenantId);
-  const [messages, grouped, patients] = await Promise.all([
-    prisma.outboundMessage.findMany({ where, orderBy: { createdAt: "desc" }, take: 100 }),
+  const [messages, grouped, broadcastGroups, patients, bot] = await Promise.all([
+    prisma.outboundMessage.findMany({
+      where: { ...where, kind: { not: "AD_HOC" } },
+      orderBy: { createdAt: "desc" },
+      take: MAX_ROWS,
+    }),
     prisma.outboundMessage.groupBy({ where, by: ["status"], _count: { _all: true } }),
+    // Un aviso a todas es un mensaje por paciente: se cuentan en la base y se muestran en una sola fila.
+    prisma.outboundMessage.groupBy({
+      where: { ...where, kind: "AD_HOC" },
+      by: ["createdAt", "body", "status"],
+      _count: { _all: true },
+      _min: { id: true, toJid: true, lastError: true },
+      orderBy: { createdAt: "desc" },
+      take: MAX_ROWS,
+    }),
     // HU-019 (D5): sin archivadas, igual que la action que encola.
-    prisma.patient.findMany({ where: { tenantId, archivedAt: null }, select: { whatsappJid: true, archivedAt: true } }),
+    prisma.patient.findMany({
+      where: { tenantId, archivedAt: null },
+      select: { id: true, name: true, whatsappJid: true, archivedAt: true },
+    }),
+    getBotShellStatus(tenantId),
   ]);
 
-  // D13: el mismo número que encola el comunicado (solo personas, sin repetidos ni archivadas).
-  const recipientCount = broadcastRecipients(patients).length;
+  // D13: los mismos que encola el comunicado (solo personas, sin repetidos ni archivadas).
+  const recipients = broadcastRecipients(patients);
+  const patientByJid = new Map(patients.map((p) => [p.whatsappJid, p]));
+  const shown = recipients.length > CROWD_MAX ? CROWD_MAX - 1 : CROWD_MAX;
+  // Al cliente van el id y las iniciales, nunca el número.
+  const crowd = recipients
+    .map((jid) => {
+      const patient = patientByJid.get(jid)!;
+      return { id: patient.id, initials: patientInitials(patient.name) };
+    })
+    // Primero las que tienen nombre: un avatar vacío no dice nada.
+    .sort((a, b) => Number(b.initials !== "") - Number(a.initials !== ""))
+    .slice(0, shown);
 
   const counts = { PENDING: 0, SENT: 0, FAILED: 0 };
   for (const g of grouped) counts[g.status] = g._count._all;
 
-  // Nombres por toJid, solo de los 100 mensajes de la lista.
-  const jids = [...new Set(messages.map((m) => m.toJid))];
+  const broadcasts = groupBroadcasts(
+    broadcastGroups.map((g) => ({
+      id: g._min.id ?? "",
+      toJid: g._min.toJid ?? "",
+      lastError: g._min.lastError,
+      body: g.body,
+      createdAt: g.createdAt,
+      status: g.status,
+      count: g._count._all,
+    })),
+  );
+  const items = [
+    ...messages.map((m) => ({ ...m, total: 1, counts: only(m.status) })),
+    ...broadcasts.map((b) => ({ ...b, kind: "AD_HOC" as const })),
+  ]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, MAX_ROWS);
+
+  // Nombres por toJid, solo de los mensajes de la lista (también de pacientes archivadas).
+  const jids = [...new Set(items.filter((m) => m.total === 1).map((m) => m.toJid))];
   const named = jids.length
     ? await prisma.patient.findMany({
         where: { tenantId, whatsappJid: { in: jids } },
-        select: { whatsappJid: true, name: true },
+        select: { id: true, whatsappJid: true, name: true },
       })
     : [];
-  const nameByJid = new Map(named.map((p) => [p.whatsappJid, p.name]));
+  const namedByJid = new Map(named.map((p) => [p.whatsappJid, p]));
 
   const now = new Date();
-  const rows: MessageRow[] = messages.map((m) => ({
-    id: m.id,
-    status: m.status,
-    kindLabel: KIND_TEXT[m.kind],
-    to: outboxRecipientLabel({
-      toJid: m.toJid,
-      patientName: nameByJid.get(m.toJid) ?? null,
-      professionalJid: pro.phoneJid,
-    }),
-    body: m.body,
-    error: m.lastError,
-    at: whenText(m.createdAt, now, pro.timezone),
-    atISO: m.createdAt.toISOString(),
-  }));
+  const rows: MessageRow[] = items.map((m) => {
+    const broadcast = m.total > 1;
+    const patient = broadcast ? undefined : namedByJid.get(m.toJid);
+    const to = broadcast
+      ? OUTBOX_TEXT.broadcastTo(m.total)
+      : outboxRecipientLabel({ toJid: m.toJid, patientName: patient?.name ?? null, professionalJid: pro.phoneJid });
+    return {
+      id: m.id,
+      broadcast,
+      status: outboxRowStatus(m.counts),
+      statusLabel: outboxProgressText(m.counts),
+      counts: m.counts,
+      kindLabel: broadcast ? OUTBOX_TEXT.broadcastKind : KIND_TEXT[m.kind],
+      to,
+      avatar: { seed: patient?.id ?? to, initials: patientInitials(patient?.name ?? null) },
+      body: m.body,
+      error: m.counts.FAILED > 0 ? m.lastError : null,
+      day: outboxDayLabel(m.createdAt, now, pro.timezone),
+      time: formatInTimeZone(m.createdAt, pro.timezone, "H:mm"),
+      atISO: m.createdAt.toISOString(),
+    };
+  });
 
   return (
-    <div>
-      <PageHeader title="Avisos" description="Mandá un aviso a todas tus pacientes y mirá qué mensajes mandó el bot." />
-
-      <section aria-labelledby="comunicado-titulo" className="mb-10">
-        <h2 id="comunicado-titulo" className="mb-3 text-title-3">
-          {OUTBOX_TEXT.broadcastTitle}
-        </h2>
-        <BroadcastForm patientCount={recipientCount} />
-      </section>
-
+    // Acento en negro, como la ficha y el resumen (globals.css, .ink-accent).
+    <div className="ink-accent">
+      <h1 className="mb-6 text-title-1 font-medium">Avisos</h1>
+      <BroadcastForm patientCount={recipients.length} crowd={crowd} connected={bot !== "disconnected"} />
+      {bot === "disconnected" ? <ConnectionNotice pending={counts.PENDING} /> : null}
       <AvisosView rows={rows} counts={counts} intervalSeconds={8} />
     </div>
   );
