@@ -652,6 +652,15 @@
 .home-bar {
   animation: home-bar 620ms var(--ease-out) calc(180ms + var(--i, 0) * 45ms) backwards;
 }
+/* Anillo que se vacía (plazo para deshacer un cobro o para pagar la seña). Es información: no depende del movimiento reducido. */
+.countdown-ring {
+  animation: countdown-ring 1s linear forwards;
+}
+@keyframes countdown-ring {
+  to {
+    stroke-dashoffset: 1;
+  }
+}
 /* Cambio de pestaña: el contenido entra desde el lado de la pestaña elegida. */
 .home-swap {
   animation: home-swap 320ms var(--ease-out) backwards;

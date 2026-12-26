@@ -1,40 +1,41 @@
 import { Skeleton } from "@/components/primitives/skeleton";
 
-// HU-017b-3: el esqueleto sigue la pantalla nueva: ‹ mes ›, tres totales, buscador y lista agrupada.
+const PANEL = "rounded-[1.75rem] border border-black/[0.05] bg-[#fcfbfd] p-4 sm:p-6";
+
+function Rows({ count, className }: { count: number; className?: string }) {
+  return (
+    <div className={`${PANEL} ${className ?? ""}`}>
+      <Skeleton className="mb-4 mt-2 h-6 w-28" />
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="flex items-center gap-3.5 py-2.5">
+          <Skeleton className="size-11 shrink-0 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-36 max-w-full" />
+            <Skeleton className="h-3.5 w-24 max-w-full" />
+          </div>
+          <Skeleton className="h-4 w-16" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Mismo dibujo que la pantalla: encabezado, recipiente del mes, meses y las dos listas. */
 export default function PagosLoading() {
   return (
     <div role="status" aria-busy="true">
       <span className="sr-only">Cargando…</span>
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-3">
-          <Skeleton className="h-8 w-32" />
-          <Skeleton className="h-4 w-96 max-w-full" />
-        </div>
-        <Skeleton className="h-11 w-44 rounded-lg" />
+      <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <Skeleton className="h-8 w-24" />
+        <Skeleton className="h-10 w-44 rounded-full" />
+        <Skeleton className="order-last h-11 w-full rounded-full md:order-none md:ml-auto md:w-64" />
+        <Skeleton className="size-10 rounded-full max-md:ml-auto sm:w-40" />
       </div>
-      <Skeleton className="mb-6 h-11 w-64" />
-      <div className="mb-8 grid gap-4 rounded-xl bg-card p-5 shadow-card sm:grid-cols-3">
-        {Array.from({ length: 3 }, (_, i) => (
-          <div key={i} className="space-y-2">
-            <Skeleton className="h-4 w-36" />
-            <Skeleton className="h-8 w-28" />
-          </div>
-        ))}
-      </div>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <Skeleton className="h-11 w-full sm:w-72" />
-        <Skeleton className="h-10 w-full rounded-full sm:w-80" />
-      </div>
-      <div className="overflow-hidden rounded-xl bg-card shadow-card">
-        {Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className="flex items-center gap-3 border-b px-4 py-3 last:border-b-0">
-            <div className="flex-1 space-y-2">
-              <Skeleton className="h-5 w-56 max-w-full" />
-              <Skeleton className="h-4 w-80 max-w-full" />
-            </div>
-            <Skeleton className="h-6 w-20" />
-          </div>
-        ))}
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <Skeleton className="h-60 rounded-[1.75rem] sm:h-[15.5rem]" />
+        <Skeleton className="h-60 rounded-[1.75rem] max-xl:order-1 sm:h-[15.5rem]" />
+        <Rows count={5} />
+        <Rows count={5} className="max-xl:order-1" />
       </div>
     </div>
   );
