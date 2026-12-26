@@ -42,12 +42,14 @@ export function FoodMeasuresCard({
   measures,
   isSara,
   unitHint = null,
+  className,
 }: {
   food: MeasureDialogFood;
   measures: FoodMeasureView[];
   isSara: boolean;
   /** Referencia de texto libre anterior a la HU (columna `Food.unitHint`, que queda). */
   unitHint?: string | null;
+  className?: string;
 }) {
   const legacyHint = measures.length === 0 && unitHint?.trim() ? unitHint.trim() : null;
   const [dialog, setDialog] = useState<DialogState>({ open: false });
@@ -76,7 +78,7 @@ export function FoodMeasuresCard({
   }
 
   return (
-    <Card title={MEASURE_TEXT.cardTitle} description={MEASURE_TEXT.cardHelp} className="mb-6 max-w-3xl">
+    <Card title={MEASURE_TEXT.cardTitle} description={MEASURE_TEXT.cardHelp} className={className}>
       {isSara ? <p className="-mt-2 mb-4 text-footnote text-muted-foreground">{MEASURE_TEXT.saraNote}</p> : null}
 
       {measures.length === 0 ? (
@@ -102,9 +104,9 @@ export function FoodMeasuresCard({
         </div>
       ) : (
         <div className="space-y-4">
-          <ul className="divide-y rounded-md border">
+          <ul className="divide-y divide-black/[0.06]">
             {measures.map((m, i) => (
-              <li key={m.id} className="flex flex-col gap-2 px-4 py-2 sm:flex-row sm:items-center sm:justify-between">
+              <li key={m.id} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="text-callout font-medium tabular-nums">{measureListLine(m, food.kcalPer100)}</p>
                   {m.plural ? <p className="text-footnote text-muted-foreground">Plural: {m.plural}</p> : null}

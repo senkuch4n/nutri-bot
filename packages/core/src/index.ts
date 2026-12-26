@@ -26,6 +26,7 @@ export * from "./recipe-picker";
 export * from "./household-measures";
 export * from "./recipe-photo";
 export * from "./food-search";
+export * from "./food-browse";
 export * from "./es-ar-number";
 export * from "./ai-food-catalog";
 export * from "./isak";

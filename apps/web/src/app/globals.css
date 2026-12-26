@@ -661,6 +661,55 @@
     stroke-dashoffset: 1;
   }
 }
+/* Porción de un alimento: riel lleno hasta el dedo (`--fill`) y perilla que se agranda al agarrarla. */
+.portion-range {
+  appearance: none;
+  height: 2.75rem;
+  background: none;
+  cursor: grab;
+  touch-action: pan-y;
+  --track: linear-gradient(
+    to right,
+    var(--brand) var(--fill, 0%),
+    oklch(0.48 0.11 var(--brand-hue) / 0.18) var(--fill, 0%)
+  );
+}
+.portion-range:active {
+  cursor: grabbing;
+}
+.portion-range::-webkit-slider-runnable-track {
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--track);
+}
+.portion-range::-moz-range-track {
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--track);
+}
+.portion-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 1.625rem;
+  height: 1.625rem;
+  margin-top: -0.625rem;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.2);
+  transition: transform 200ms var(--ease-out);
+}
+.portion-range::-moz-range-thumb {
+  width: 1.625rem;
+  height: 1.625rem;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.2);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .portion-range:active::-webkit-slider-thumb {
+    transform: scale(1.15);
+  }
+}
 /* Cambio de pestaña: el contenido entra desde el lado de la pestaña elegida. */
 .home-swap {
   animation: home-swap 320ms var(--ease-out) backwards;
