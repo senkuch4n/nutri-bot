@@ -15,6 +15,7 @@ export function BrandSurface({
   className,
   style,
   track,
+  swell = 1,
   children,
 }: {
   /** "span" cuando va adentro de un botón. */
@@ -23,11 +24,19 @@ export function BrandSurface({
   style?: CSSProperties;
   /** Elemento cuyo puntero sigue la nube, cuando la superficie es un fondo que no lo recibe. */
   track?: HTMLElement | null;
+  /** Tamaño de la nube (1 = normal, no menos): crece o se achica con un resorte cuando cambia. */
+  swell?: number;
   children?: ReactNode;
 }) {
   const reduced = useReducedMotionConfig();
   const x = useSpring(0, FOLLOW);
   const y = useSpring(0, FOLLOW);
+  const scale = useSpring(swell, FOLLOW);
+
+  useEffect(() => {
+    if (reduced) scale.jump(swell);
+    else scale.set(swell);
+  }, [swell, reduced, scale]);
 
   function follow(e: { pointerType: string; clientX: number; clientY: number }, area: HTMLElement) {
     if (reduced || e.pointerType !== "mouse") return;
@@ -61,7 +70,7 @@ export function BrandSurface({
       onPointerMove={(e) => follow(e, e.currentTarget)}
       onPointerLeave={release}
     >
-      <m.span aria-hidden className="brand-cloud" style={{ x, y }} />
+      <m.span aria-hidden className="brand-cloud" style={{ x, y, scale }} />
       {children}
     </Tag>
   );

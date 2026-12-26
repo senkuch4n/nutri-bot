@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageCount, pageSlots } from "./pagination";
+import { evenPages, pageCount, pageSlots } from "./pagination";
 
 describe("pageCount", () => {
   it("siempre hay al menos una página y la última puede quedar incompleta", () => {
@@ -27,5 +27,21 @@ describe("pageSlots", () => {
       expect(slots).toHaveLength(7);
       expect(slots).toContain(page);
     }
+  });
+});
+
+describe("evenPages", () => {
+  const sizes = (n: number) => evenPages(Array.from({ length: n }, (_, i) => i), 8).map((p) => p.length);
+
+  it("reparte parejo en la menor cantidad de páginas", () => {
+    expect(sizes(9)).toEqual([5, 4]);
+    expect(sizes(17)).toEqual([6, 6, 5]);
+    expect(sizes(57)).toEqual([8, 7, 7, 7, 7, 7, 7, 7]);
+  });
+
+  it("lo que entra en una va en una, en orden y sin perder nada", () => {
+    expect(sizes(8)).toEqual([8]);
+    expect(evenPages([], 8)).toEqual([[]]);
+    expect(evenPages(["a", "b", "c"], 2)).toEqual([["a", "b"], ["c"]]);
   });
 });

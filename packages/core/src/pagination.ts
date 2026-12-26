@@ -5,6 +5,13 @@ export function pageCount(items: number, size: number): number {
   return Math.max(1, Math.ceil(items / size));
 }
 
+/** `items` en la menor cantidad de páginas de hasta `size`, sin una última casi vacía: 9 de a 8 son 5 y 4. */
+export function evenPages<T>(items: readonly T[], size: number): T[][] {
+  const pages = pageCount(items.length, size);
+  const start = (i: number) => i * Math.floor(items.length / pages) + Math.min(i, items.length % pages);
+  return Array.from({ length: pages }, (_, i) => items.slice(start(i), start(i + 1)));
+}
+
 /** Lugares de la barra de páginas: hasta 7 van todas; con más, siempre 7 lugares (la primera, la última,
  *  las vecinas de la actual y los saltos), para que los botones no se corran al avanzar. */
 export function pageSlots(page: number, pages: number): (number | "gap")[] {

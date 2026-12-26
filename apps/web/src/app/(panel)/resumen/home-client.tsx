@@ -21,6 +21,7 @@ import {
 import { BlurredPhone } from "@/components/blurred-phone";
 import { BrandSurface } from "@/components/brand-surface";
 import { useConfirm } from "@/components/confirm";
+import { RollingText } from "@/components/rolling-text";
 import { AccountAvatar } from "@/components/shell/account-avatar";
 import { Button, cn } from "@/components/ui";
 import { usePendingDeletions } from "@/lib/deferred-delete";
@@ -447,26 +448,6 @@ export function HomeClient({
 /** Nombre del paciente; sin nombre la etiqueta es su teléfono, que va desenfocado como en Pacientes. */
 function PatientLabel({ dto, row }: { dto: TurnosAppointment; row: AppointmentListRow }) {
   return dto.patient.name?.trim() ? row.patientLabel : <BlurredPhone label={row.patientLabel} />;
-}
-
-/** Texto que, al cambiar, sube y deja entrar al nuevo desde abajo. */
-function RollingText({ text }: { text: string }) {
-  return (
-    <span className="relative inline-flex">
-      <AnimatePresence initial={false} mode="popLayout">
-        <m.span
-          key={text}
-          className="whitespace-nowrap"
-          initial={{ opacity: 0, y: "50%" }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: "-50%" }}
-          transition={springs.standard}
-        >
-          {text}
-        </m.span>
-      </AnimatePresence>
-    </span>
-  );
 }
 
 function EmptyIcon({ icon: Icon }: { icon: LucideIcon }) {

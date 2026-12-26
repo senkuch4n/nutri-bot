@@ -606,7 +606,8 @@
 .brand-surface {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  /* clip y no hidden: la nube sobresale, y con hidden el foco o scrollIntoView corrían el contenido. */
+  overflow: clip;
   background: oklch(0.972 0.01 var(--brand-hue));
 }
 /* Más grande que la tarjeta: al moverse no deja ver su borde. */
