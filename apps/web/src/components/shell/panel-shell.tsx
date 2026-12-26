@@ -8,7 +8,7 @@ import { AppSidebar } from "@/components/shell/app-sidebar";
 import { MobileTopbar } from "@/components/shell/mobile-topbar";
 import { SIDEBAR_COOKIE } from "@/components/shell/nav-config";
 import { SignOutButton } from "@/components/shell/sign-out-button";
-import { getBotShellStatus, getPendingInquiryCount, getProfessionalDisplayName } from "@/lib/shell";
+import { getBotShellStatus, getPendingInquiryCount } from "@/lib/shell";
 
 /** HU-029b (§B.6.7 punto 4): cuerpo del layout del panel (sidebar, topbar, toasts, confirm), extraído para
  *  usarlo también en `(suscripcion)/layout.tsx` sin duplicarlo. El tenant lo resuelve quien llama (siempre
@@ -30,8 +30,7 @@ export async function PanelShell({
 
   // El estado del bot se calcula en cada render del layout: en navegación cliente puede quedar
   // desactualizado hasta recargar (aceptado, ver SDD O3).
-  const [professionalName, botStatus, pendingInquiries, cookieStore] = await Promise.all([
-    getProfessionalDisplayName(tenantId),
+  const [botStatus, pendingInquiries, cookieStore] = await Promise.all([
     getBotShellStatus(tenantId),
     getPendingInquiryCount(tenantId),
     cookies(),
@@ -39,19 +38,21 @@ export async function PanelShell({
   const badges = { pendingInquiries };
   const collapsed = cookieStore.get(SIDEBAR_COOKIE)?.value === "collapsed";
   const email = session?.user?.email;
+  // La tarjeta es de quien inició sesión: puede ser alguien del equipo o soporte, no la profesional.
+  const accountName = session?.user?.name?.trim() || email || null;
   const account = <SignOutButton />;
 
   const shell = (
     <AppSidebar
       initialCollapsed={collapsed}
-      professionalName={professionalName}
+      accountName={accountName}
       email={email}
       botStatus={botStatus}
       account={account}
       badges={badges}
     >
       <MobileTopbar
-        professionalName={professionalName}
+        accountName={accountName}
         email={email}
         botStatus={botStatus}
         account={account}

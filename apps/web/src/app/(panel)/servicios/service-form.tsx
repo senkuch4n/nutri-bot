@@ -239,6 +239,7 @@ function SwitchRow({
       </div>
       <Switch
         id={id}
+        tone="brand"
         checked={checked}
         onCheckedChange={onCheckedChange}
         aria-describedby={hint ? `${id}-desc` : undefined}

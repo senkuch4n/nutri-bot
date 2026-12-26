@@ -11,7 +11,7 @@ import { PatientModalPreviewContext } from "./patient-modal-skeleton";
 /** La ficha abierta desde la lista: MorphDialog que crece desde la tarjeta tocada. Adentro también se abre
  *  el plan (ruta `(.)[id]/planes/[planId]`), en el mismo diálogo. Cerrar (Escape, la X, tocar afuera)
  *  anima la vuelta y recién después retrocede todos los pasos dados adentro, hasta `/pacientes`.
- *  Como en el video de referencia: la fila se levanta (`lift`), las iniciales, el nombre y la etapa
+ *  Como en el video de referencia: la fila se levanta (`lift`), el avatar, el nombre y la etapa
  *  viajan al encabezado (`data-morph-id`) y el cuerpo aparece de arriba hacia abajo (`cascade`).
  *  "Atrás" del navegador desmonta el slot directo: Radix y el MorphDialog limpian solos el origen. */
 /** El contenedor con scroll del diálogo (el cuerpo del MorphDialog). */

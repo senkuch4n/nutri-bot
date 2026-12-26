@@ -109,7 +109,6 @@ describe("broadcastRecipients", () => {
 
 describe("OUTBOX_TEXT", () => {
   it("textos del comunicado con la cantidad", () => {
-    expect(OUTBOX_TEXT.reach(12)).toBe("Le llega a 12 pacientes por WhatsApp");
     expect(OUTBOX_TEXT.send(12)).toBe("Enviar a 12 pacientes");
     expect(OUTBOX_TEXT.scheduled(12)).toBe("Comunicado listo para enviar a 12 pacientes");
     expect(OUTBOX_TEXT.committed(12)).toBe("Comunicado en camino a 12 pacientes");

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
@@ -30,10 +31,14 @@ import {
 import {
   FC_VIEW,
   calendarHref,
+  calendarMove,
   createCalendarReveal,
   calendarViewFromFc,
   resolveCalendarRoute,
+  type CalendarPeriod,
 } from "@/lib/calendar-route";
+import { playCalendarMove, pulseToday, snapshotCalendar } from "@/lib/calendar-motion";
+import { BrandSurface } from "@/components/brand-surface";
 import { usePendingDeletions } from "@/lib/deferred-delete";
 import { notify } from "@/lib/notify";
 import { replaceUrlInRouter } from "@/lib/patient-tab-route";
@@ -44,6 +49,7 @@ import { appointmentCancelKey, useScheduleAppointmentCancel } from "./appointmen
 import { CalendarGridSkeleton, CalendarToolbar, CalendarToolbarSkeleton } from "./calendar-toolbar";
 import { CalendarFilters } from "./calendar-filters";
 import { AppointmentStatusDot } from "./appointment-status-dot";
+import { CalendarDayPatients, DAY_MAX_EVENTS } from "./calendar-day-patients";
 import { CalendarDayPanel, type DayAppointment } from "./calendar-day-panel";
 
 // Referencias estables: si se crean inline en el render, FullCalendar cree que
@@ -98,7 +104,7 @@ function eventClassNames(arg: EventContentArg): string[] {
   return ["appt-event", `appt-event--${String(arg.event.extendedProps.status).toLowerCase()}`];
 }
 
-/** Pastilla del turno, un renglón: punto (servicio + estado) · paciente · hora. El servicio completo
+/** Pastilla del turno, un renglón: marca (servicio + estado) · paciente · hora. El servicio completo
  *  queda en el nombre accesible. */
 function renderEventContent(arg: EventContentArg) {
   const p = arg.event.extendedProps;
@@ -106,7 +112,7 @@ function renderEventContent(arg: EventContentArg) {
     <div className="appt-pill" title={`${p.patientLabel} · ${p.serviceName}`}>
       <AppointmentStatusDot status={String(p.status)} color={String(p.serviceColor)} />
       <span className="min-w-0 flex-1 truncate">{p.patientLabel}</span>
-      <span className="shrink-0 tabular-nums">{arg.timeText}</span>
+      <span className="shrink-0 font-normal tabular-nums opacity-75">{arg.timeText}</span>
     </div>
   );
 }
@@ -137,7 +143,13 @@ function selectedFromEvent(event: EventApi): SelectedAppointment {
 function dayAppointments(events: readonly EventApi[], dayKey: string): DayAppointment[] {
   return events
     .filter((ev) => ev.display !== "none" && ev.startStr.slice(0, 10) === dayKey)
-    .sort((a, b) => (a.start?.getTime() ?? 0) - (b.start?.getTime() ?? 0))
+    // El orden de FullCalendar (inicio, más largo primero, título): decide cuáles se ven y cuáles quedan en «+N más».
+    .sort(
+      (a, b) =>
+        (a.start?.getTime() ?? 0) - (b.start?.getTime() ?? 0) ||
+        (b.end?.getTime() ?? 0) - (a.end?.getTime() ?? 0) ||
+        a.title.localeCompare(b.title),
+    )
     .map((ev) => {
       const p = ev.extendedProps;
       return {
@@ -145,6 +157,8 @@ function dayAppointments(events: readonly EventApi[], dayKey: string): DayAppoin
         start: ev.startStr,
         end: ev.endStr,
         status: String(p.status),
+        patientId: String(p.patientId),
+        patientName: (p.patientName as string | null) ?? null,
         patientLabel: String(p.patientLabel),
         serviceName: String(p.serviceName),
         serviceColor: String(p.serviceColor),
@@ -157,6 +171,15 @@ function dayAppointments(events: readonly EventApi[], dayKey: string): DayAppoin
 // Ícono "agrandar" (Maximize2 de lucide) para el botón que FullCalendar no deja poner con JSX en la casilla.
 const EXPAND_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>';
+
+/** Paso entre pastillas al cambiar de período: más corto que en la entrada, para no hacer esperar. */
+const NAV_REVEAL_STEP_MS = 18;
+/** Al navegar, los turnos llegan del servidor un momento después: la tanda sigue abierta este tiempo. */
+const NAV_REVEAL_WINDOW_MS = 1200;
+/** Cuándo late «Hoy» si antes hubo que cambiar de período. */
+const PULSE_AFTER_MOVE_MS = 320;
+
+const afterTwoFrames = (fn: () => void) => void requestAnimationFrame(() => requestAnimationFrame(fn));
 
 function isActivationKey(e: KeyboardEvent) {
   return e.key === "Enter" || e.key === " ";
@@ -203,6 +226,15 @@ export function CalendarClient({
   const scrollPendingRef = useRef(false);
   const [view, setView] = useState<CalendarView>("mes");
   const [title, setTitle] = useState("");
+  const [titleFrom, setTitleFrom] = useState<string | null>(null);
+  // Marco de la grilla: adentro va la copia del período que se va (lib/calendar-motion.ts).
+  const stageRef = useRef<HTMLDivElement>(null);
+  const ghostRef = useRef<HTMLElement | null>(null);
+  const periodRef = useRef<CalendarPeriod | null>(null);
+  // Fondo de la casilla de hoy (Mes), donde va la nube de la marca.
+  const [todayHost, setTodayHost] = useState<HTMLElement | null>(null);
+  // Esquina de cada casilla (Mes), donde asoman los avatares de sus pacientes.
+  const [patientHosts, setPatientHosts] = useState<ReadonlyMap<string, HTMLElement>>(new Map());
   const [creating, setCreating] = useState(false);
   // Casilla del día (Mes) desde la que crece "Nuevo turno". No se limpia al cerrar: el diálogo la
   // necesita para volver a ella en la animación de salida.
@@ -275,6 +307,14 @@ export function CalendarClient({
       const nextView = calendarViewFromFc(arg.view.type);
       const dayKey = api.formatIso(api.getDate(), true);
       setView(nextView);
+      const period: CalendarPeriod = { view: nextView, startKey: api.formatIso(arg.view.currentStart, true) };
+      const move = calendarMove(periodRef.current, period);
+      periodRef.current = period;
+      if (move) {
+        playCalendarMove(stageRef.current, move, ghostRef.current, prefersReducedMotion());
+        setTitleFrom(move.kind === "zoom" ? "0rem" : move.dir > 0 ? "1.25rem" : "-1.25rem");
+      }
+      ghostRef.current = null;
       setTitle(
         calendarPeriodTitle(
           nextView,
@@ -292,10 +332,10 @@ export function CalendarClient({
   );
 
   // Entrada del calendario (cada vez que se entra a la página): las pastillas aparecen en orden, de
-  // borrosas a nítidas. Solo la primera carga; refrescos y cambios de mes, sin animación.
+  // borrosas a nítidas. También al cambiar de período (navigate la vuelve a abrir); los refrescos, sin animación.
   // Se cierra dos cuadros después de montar la primera pastilla: para entonces ya se montó toda la tanda.
   const revealRef = useRef<ReturnType<typeof createCalendarReveal> | null>(null);
-  revealRef.current ??= createCalendarReveal((fn) => requestAnimationFrame(() => requestAnimationFrame(fn)));
+  revealRef.current ??= createCalendarReveal(afterTwoFrames);
   const onEventDidMount = useCallback((arg: EventMountArg) => {
     if (prefersReducedMotion()) return;
     const delay = revealRef.current?.next() ?? null;
@@ -340,6 +380,18 @@ export function CalendarClient({
   const openDayRef = useRef(openDay);
   openDayRef.current = openDay;
 
+  const cellsEnterRef = useRef<"waiting" | "running" | null>("waiting");
+  const onDayCellWillUnmount = useCallback((arg: DayCellMountArg) => {
+    setTodayHost((host) => (host && arg.el.contains(host) ? null : host));
+    setPatientHosts((hosts) => {
+      const gone = [...hosts].filter(([, host]) => arg.el.contains(host));
+      if (gone.length === 0) return hosts;
+      const next = new Map(hosts);
+      for (const [key] of gone) next.delete(key);
+      return next;
+    });
+  }, []);
+
   // Botón "agrandar" en cada casilla del Mes. El clic con el mouse ya lo atiende dateClick (toda la
   // casilla abre el día); el botón suma el acceso por teclado y el nombre accesible.
   const onDayCellDidMount = useCallback(
@@ -348,6 +400,35 @@ export function CalendarClient({
       const key = arg.el.getAttribute("data-date");
       const frame = arg.el.querySelector<HTMLElement>(".fc-daygrid-day-frame");
       if (!key || !frame) return;
+      // Entrada en diagonal, desde la esquina de arriba: solo al montar el calendario.
+      if (cellsEnterRef.current && !prefersReducedMotion()) {
+        if (cellsEnterRef.current === "waiting") {
+          cellsEnterRef.current = "running";
+          afterTwoFrames(() => (cellsEnterRef.current = null));
+        }
+        const cell = arg.el as HTMLTableCellElement;
+        const row = (cell.parentElement as HTMLTableRowElement | null)?.sectionRowIndex ?? 0;
+        frame.style.setProperty("--i", String(cell.cellIndex + row));
+        frame.classList.add("day-enter");
+        frame.addEventListener(
+          "animationend",
+          function done(e) {
+            if (e.target !== frame) return; // la entrada de una pastilla también burbujea
+            frame.classList.remove("day-enter");
+            frame.removeEventListener("animationend", done);
+          },
+        );
+      }
+      if (key === todayKey) {
+        const host = document.createElement("div");
+        host.className = "day-cloud";
+        frame.appendChild(host);
+        setTodayHost(host);
+      }
+      const patients = document.createElement("div");
+      patients.className = "day-patients";
+      frame.appendChild(patients);
+      setPatientHosts((hosts) => new Map(hosts).set(key, patients));
       const button = document.createElement("button");
       button.type = "button";
       button.className = "day-expand";
@@ -419,6 +500,24 @@ export function CalendarClient({
     if (api) fn(api);
   };
 
+  /** Cambio de período o de vista: se guarda lo que se ve para que salga mientras entra lo nuevo (onDatesSet). */
+  const navigate = (fn: (api: CalendarApi) => void) =>
+    withApi((api) => {
+      ghostRef.current = prefersReducedMotion() ? null : snapshotCalendar(stageRef.current);
+      revealRef.current = createCalendarReveal((close) => void setTimeout(close, NAV_REVEAL_WINDOW_MS), NAV_REVEAL_STEP_MS);
+      fn(api);
+    });
+
+  const goToday = () =>
+    withApi((api) => {
+      const { currentStart, currentEnd } = api.view;
+      const visible = api.formatIso(currentStart, true) <= todayKey && todayKey < api.formatIso(currentEnd, true);
+      // gotoDate y no today(): esa usa el reloj del navegador y deja la hora en la fecha (y en la URL).
+      if (visible) api.gotoDate(todayKey);
+      else navigate((a) => a.gotoDate(todayKey));
+      if (!prefersReducedMotion()) setTimeout(() => pulseToday(stageRef.current), visible ? 0 : PULSE_AFTER_MOVE_MS);
+    });
+
   return (
     <div>
       {/* Sin encabezado ni resumen (2026-10-31): el título del período es la cabecera visible. */}
@@ -426,58 +525,64 @@ export function CalendarClient({
 
       {/* Calendario */}
       <div ref={calendarAreaRef} className="relative">
-        {loading ? (
-          <span
-            role="status"
-            aria-label={AGENDA_TEXT.loading}
-            className="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-primary"
-          />
-        ) : null}
+        {/* Solo para lectores de pantalla: a la vista, la carga la cuentan la entrada de los turnos y, si tarda,
+            la grilla que se atenúa (globals.css, .calendar-stage[data-loading]). */}
+        {loading ? <span role="status" aria-label={AGENDA_TEXT.loading} className="sr-only" /> : null}
         {mounted ? (
           <>
             <CalendarToolbar
               view={view}
               title={title}
               titleRef={titleRef}
-              onPrev={() => withApi((api) => api.prev())}
-              onNext={() => withApi((api) => api.next())}
-              onToday={() => withApi((api) => api.today())}
-              onViewChange={(v) => withApi((api) => api.changeView(FC_VIEW[v]))}
+              titleFrom={titleFrom}
+              onPrev={() => navigate((api) => api.prev())}
+              onNext={() => navigate((api) => api.next())}
+              onToday={goToday}
+              onViewChange={(v) => navigate((api) => api.changeView(FC_VIEW[v]))}
               filters={<CalendarFilters services={legend} filters={filters} wide={mounted.wide} onChange={setFilters} />}
             />
-            <FullCalendar
-              ref={calRef}
-              plugins={PLUGINS}
-              initialView={FC_VIEW[mounted.view]}
-              initialDate={mounted.dayKey}
-              headerToolbar={false}
-              locale={esLocale}
-              firstDay={1}
-              nowIndicator
-              allDaySlot={false}
-              slotDuration="00:30:00"
-              slotMinTime={slotMin}
-              slotMaxTime={slotMax}
-              businessHours={businessHours}
-              expandRows
-              height="auto"
-              timeZone={tz}
-              dayMaxEvents={3}
-              eventDisplay="block"
-              displayEventEnd={false}
-              eventTimeFormat={EVENT_TIME_FORMAT}
-              eventClassNames={eventClassNames}
-              eventContent={renderEventContent}
-              eventDidMount={onEventDidMount}
-              dateClick={onDateClick}
-              dayCellDidMount={onDayCellDidMount}
-              eventClick={onEventClick}
-              eventInteractive
-              datesSet={onDatesSet}
-              eventsSet={onEventsSet}
-              loading={setLoading}
-              events={EVENT_SOURCE}
-            />
+            <div ref={stageRef} className="calendar-stage" data-loading={loading || undefined}>
+              <FullCalendar
+                ref={calRef}
+                plugins={PLUGINS}
+                initialView={FC_VIEW[mounted.view]}
+                initialDate={mounted.dayKey}
+                headerToolbar={false}
+                locale={esLocale}
+                firstDay={1}
+                nowIndicator
+                allDaySlot={false}
+                slotDuration="00:30:00"
+                slotMinTime={slotMin}
+                slotMaxTime={slotMax}
+                businessHours={businessHours}
+                expandRows
+                height="auto"
+                timeZone={tz}
+                dayMaxEvents={DAY_MAX_EVENTS}
+                eventDisplay="block"
+                displayEventEnd={false}
+                eventTimeFormat={EVENT_TIME_FORMAT}
+                eventClassNames={eventClassNames}
+                eventContent={renderEventContent}
+                eventDidMount={onEventDidMount}
+                dateClick={onDateClick}
+                dayCellDidMount={onDayCellDidMount}
+                dayCellWillUnmount={onDayCellWillUnmount}
+                eventClick={onEventClick}
+                eventInteractive
+                datesSet={onDatesSet}
+                eventsSet={onEventsSet}
+                loading={setLoading}
+                events={EVENT_SOURCE}
+              />
+            </div>
+            {todayHost
+              ? createPortal(<BrandSurface as="span" track={todayHost.parentElement} className="block size-full" />, todayHost)
+              : null}
+            {[...patientHosts].map(([key, host]) =>
+              createPortal(<CalendarDayPatients items={dayAppointments(calEvents, key)} />, host, key),
+            )}
           </>
         ) : (
           <>

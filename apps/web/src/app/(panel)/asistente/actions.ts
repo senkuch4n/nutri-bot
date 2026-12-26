@@ -6,11 +6,13 @@ import { addChatUsage, EMPTY_CHAT_USAGE, formatInTimeZone } from "@nutri-bot/cor
 import { recordPanelAiUsage } from "@nutri-bot/db/domain";
 import { deepseekClient, DEEPSEEK_MODEL, DEEPSEEK_PROVIDER } from "@/lib/deepseek";
 import { buscarPaciente, resumenPaciente, turnosAgenda, resumenFacturacion } from "@/lib/assistant-tools";
+import { addAssistantCard, toAssistantCard, type AssistantCard } from "@/lib/assistant-cards";
 import { errorCode } from "@/lib/error-code";
 import { getTenantProfessional } from "@/lib/professional";
 import { requireTenantContext, type TenantContext } from "@/lib/tenant-context";
 
-export type AssistantMessage = { role: "user" | "assistant"; content: string };
+/** `cards`: lo que consultó para responder. Es solo para mostrar; a la IA vuelven únicamente rol y texto. */
+export type AssistantMessage = { role: "user" | "assistant"; content: string; cards?: AssistantCard[] };
 export type AssistantState = { ok: boolean; error?: string; messages: AssistantMessage[] };
 
 const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
@@ -115,7 +117,8 @@ export async function askAssistantAction(
         `Sos el asistente del panel de ${pro.name}, una nutricionista que usa NutriBot. ` +
         `Hoy es ${now} (zona horaria ${pro.timezone}). ` +
         "Respondé en español, corto y directo. Usá siempre las herramientas para consultar datos reales — " +
-        "nunca inventes turnos, pacientes ni montos. Si la pregunta no tiene que ver con la agenda, " +
+        "nunca inventes turnos, pacientes ni montos. Debajo de tu respuesta el panel ya muestra en tarjetas los turnos, " +
+        "el total cobrado o la ficha que consultaste: no repitas la lista, resumí lo importante en una o dos frases. Si la pregunta no tiene que ver con la agenda, " +
         "los pacientes o la facturación del consultorio, decí que solo podés ayudar con eso.",
     },
     ...history.map(
@@ -128,6 +131,7 @@ export async function askAssistantAction(
   // consultorio, función, proveedor, modelo, tokens, llamadas y resultado: nunca la pregunta ni la respuesta.
   // No bloquea: recordPanelAiUsage nunca tira y la respuesta al cliente no cambia.
   let usage = EMPTY_CHAT_USAGE;
+  let cards: AssistantCard[] = [];
   const track = (outcome: PanelAiOutcome, code?: string) =>
     recordPanelAiUsage(ctx, {
       feature: "ASSISTANT",
@@ -163,6 +167,7 @@ export async function askAssistantAction(
             args = {};
           }
           const result = await runTool(ctx, call.function.name, args);
+          cards = addAssistantCard(cards, toAssistantCard(call.function.name, args, result, pro.timezone));
           messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) });
         }
         continue;
@@ -172,7 +177,11 @@ export async function askAssistantAction(
       await track("OK");
       return {
         ok: true,
-        messages: [...history, { role: "user", content: trimmed }, { role: "assistant", content: answer }],
+        messages: [
+          ...history,
+          { role: "user", content: trimmed },
+          { role: "assistant", content: answer, ...(cards.length > 0 ? { cards } : null) },
+        ],
       };
     }
     await track("TOOL_LIMIT");

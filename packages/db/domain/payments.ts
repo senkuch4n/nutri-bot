@@ -1,6 +1,14 @@
-import { classifyMercadoPagoFailure, computeDepositAmount, DEPOSIT_AUTO_CANCEL_REASONS, mapMercadoPagoStatus, messages } from "@nutri-bot/core";
+import {
+  canRegisterAppointmentPayment,
+  classifyMercadoPagoFailure,
+  computeDepositAmount,
+  DEPOSIT_AUTO_CANCEL_REASONS,
+  mapMercadoPagoStatus,
+  messages,
+  summarizeAppointmentPayments,
+} from "@nutri-bot/core";
 import { MercadoPagoConfig, Payment as MercadoPagoPayment, Preference } from "mercadopago";
-import { prisma, type Payment as DbPayment, type Prisma } from "../index";
+import { prisma, type AppointmentStatus, type Payment as DbPayment, type Prisma } from "../index";
 import { resolveTenantSchedulingContext, type TenantRef, type TenantScope } from "./tenantScope";
 import {
   getMercadoPagoCredentials,
@@ -381,19 +389,116 @@ export function listApprovedPaymentsInRange(t: TenantRef, from: Date, to: Date) 
   });
 }
 
-/** Pago manual. Un turno de otro consultorio se trata como inexistente (tira el mismo error). */
+/** El turno se canceló (por ejemplo, venció la seña) antes de registrar el pago: no se guarda nada. */
+export class PaymentAppointmentCancelledError extends Error {
+  readonly code = "APPOINTMENT_CANCELLED";
+  constructor() {
+    super("El turno está cancelado.");
+    this.name = "PaymentAppointmentCancelledError";
+  }
+}
+
+/**
+ * Pago manual. Un turno de otro consultorio se trata como inexistente (tira el mismo error).
+ * Si el turno esperaba la seña, el pago (seña o completo) lo confirma igual que la aprobación de Mercado
+ * Pago: si no, expireStalePendingPayments lo cancelaría aunque ya esté cobrado.
+ */
 export async function registerManualPayment(
   t: TenantRef,
   appointmentId: string,
   data: { kind: "DEPOSIT" | "FULL"; amount: number },
 ): Promise<DbPayment> {
   return prisma.$transaction(async (tx) => {
-    // FOR KEY SHARE: el turno no se borra mientras se crea su pago; el tenant de un turno no cambia.
-    const owned = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Appointment"
-      WHERE id = ${appointmentId} AND "tenantId" = ${t.tenantId} FOR KEY SHARE`;
-    if (owned.length !== 1) throw new Error("Turno no encontrado");
-    return tx.payment.create({
+    const appointment = await lockAppointmentForPayment(tx, t, appointmentId);
+    if (!appointment) throw new Error("Turno no encontrado");
+    if (appointment.status === "CANCELLED") throw new PaymentAppointmentCancelledError();
+    const payment = await tx.payment.create({
       data: { appointmentId, kind: data.kind, amount: data.amount, provider: "manual", status: "APPROVED", paidAt: new Date() },
     });
+    if (appointment.status === "AWAITING_PAYMENT") await confirmPaidReservation(tx, t, appointmentId);
+    return payment;
   });
+}
+
+/** Bloquea los pagos y después el turno: el mismo orden que la conciliación y el vencimiento. */
+async function lockAppointmentForPayment(tx: Prisma.TransactionClient, t: TenantRef, appointmentId: string) {
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE "appointmentId" = ${appointmentId}
+    AND EXISTS (SELECT 1 FROM "Appointment" WHERE id = "Payment"."appointmentId" AND "tenantId" = ${t.tenantId})
+    ORDER BY id FOR UPDATE`;
+  const owned = await tx.$queryRaw<{ id: string; status: AppointmentStatus; priceSnapshot: Prisma.Decimal }[]>`
+    SELECT id, status, "priceSnapshot" FROM "Appointment"
+    WHERE id = ${appointmentId} AND "tenantId" = ${t.tenantId} FOR NO KEY UPDATE`;
+  return owned[0];
+}
+
+export interface CollectedBalance {
+  appointmentId: string;
+  paymentId: string;
+  amount: number;
+}
+
+/** «Cobrar» de un toque: registra lo que falta de cada turno, en efectivo o transferencia. El saldo sale de la
+ *  base con el turno bloqueado, así que repetir el pedido no cobra dos veces. Devuelve solo lo que cobró: los
+ *  turnos ya pagos, cancelados, ausentes o que esperan la seña se saltean. */
+export async function collectAppointmentBalances(t: TenantRef, appointmentIds: readonly string[]): Promise<CollectedBalance[]> {
+  const collected: CollectedBalance[] = [];
+  for (const appointmentId of new Set(appointmentIds)) {
+    const payment = await prisma.$transaction(async (tx) => {
+      const appointment = await lockAppointmentForPayment(tx, t, appointmentId);
+      if (!appointment) return null;
+      const approved = await tx.payment.findMany({ where: { appointmentId, status: "APPROVED" }, select: { amount: true } });
+      const summary = summarizeAppointmentPayments(Number(appointment.priceSnapshot), approved.map((p) => Number(p.amount)));
+      if (!canRegisterAppointmentPayment(appointment.status, summary)) return null;
+      const { id } = await tx.payment.create({
+        data: { appointmentId, kind: "FULL", amount: summary.balance, provider: "manual", status: "APPROVED", paidAt: new Date() },
+      });
+      return { appointmentId, paymentId: id, amount: summary.balance };
+    });
+    if (payment) collected.push(payment);
+  }
+  return collected;
+}
+
+const UNDO_WINDOW_MS = 10 * 60_000;
+
+/** «Deshacer» de un cobro recién registrado: lo anula sin borrarlo. Un pago de Mercado Pago o viejo no se toca. */
+export async function voidManualPayments(t: TenantRef, paymentIds: readonly string[], now = new Date()): Promise<number> {
+  const { count } = await prisma.payment.updateMany({
+    where: {
+      id: { in: [...paymentIds] },
+      provider: "manual",
+      status: "APPROVED",
+      createdAt: { gte: new Date(now.getTime() - UNDO_WINDOW_MS) },
+      ...tenantPaymentWhere(t),
+    },
+    data: { status: "CANCELLED" },
+  });
+  return count;
+}
+
+/** Con los pagos y el turno ya bloqueados: confirma la reserva, cierra el cobro de Mercado Pago que quedaba
+ *  abierto y le avisa a la paciente. A la profesional no: el pago lo registró ella. */
+async function confirmPaidReservation(tx: Prisma.TransactionClient, t: TenantRef, appointmentId: string): Promise<void> {
+  const { professional: pro } = await resolveTenantSchedulingContext(tx, t.tenantId);
+  await tx.appointment.updateMany({
+    where: { id: appointmentId, tenantId: t.tenantId, status: "AWAITING_PAYMENT" },
+    data: { status: "CONFIRMED", needsGoogleSync: true, bookedAt: new Date() },
+  });
+  // Si igual se paga el link, el webhook lo pasa a APPROVED: esa plata no se pierde de vista.
+  await tx.payment.updateMany({
+    where: { appointmentId, status: "PENDING", ...tenantPaymentWhere(t) },
+    data: { status: "CANCELLED" },
+  });
+  const booked = await tx.appointment.findUnique({
+    where: { id: appointmentId, tenantId: t.tenantId },
+    select: { startsAt: true, tenantPatient: { select: { whatsappJid: true } }, tenantService: { select: { name: true } } },
+  });
+  if (!booked?.tenantPatient || !booked.tenantService || booked.startsAt.getTime() <= Date.now()) return;
+  await tx.outboundMessage.createMany({ skipDuplicates: true, data: [{
+    tenantId: t.tenantId,
+    toJid: booked.tenantPatient.whatsappJid,
+    kind: "CONFIRMATION",
+    appointmentId,
+    body: messages.bookingConfirmed({ serviceName: booked.tenantService.name, startsAt: booked.startsAt, tz: pro.timezone }),
+  }] });
 }

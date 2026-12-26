@@ -7,7 +7,7 @@ export default function HomeLoading() {
     <div role="status" aria-busy="true">
       <span className="sr-only">Cargando…</span>
       <Skeleton className="mb-6 h-9 w-32" />
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="min-h-48 space-y-3 rounded-[1.75rem] bg-[#f6f5f8] p-6">
           <Skeleton className="h-7 w-48" />
           <Skeleton className="h-4 w-36" />

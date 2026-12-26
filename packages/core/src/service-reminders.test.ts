@@ -11,7 +11,6 @@ import {
   reminderMoment,
   reminderStatusItems,
   reminderStatusText,
-  serviceRemindersSummary,
   sortServiceReminders,
   validateServiceReminders,
   type ServiceReminder,
@@ -406,19 +405,12 @@ describe("relativeDayPhrase", () => {
   });
 });
 
-describe("formatReminderLead / serviceRemindersSummary", () => {
+describe("formatReminderLead", () => {
   it("formatea la anticipación", () => {
     expect(formatReminderLead(days(1))).toBe("1 día");
     expect(formatReminderLead(days(3))).toBe("3 días");
     expect(formatReminderLead(hours(1))).toBe("1 h");
     expect(formatReminderLead(hours(24))).toBe("24 h");
-  });
-
-  it("resume la lista", () => {
-    expect(serviceRemindersSummary([])).toBe("Sin recordatorios");
-    expect(serviceRemindersSummary([days(7)])).toBe("Recordatorio: 7 días antes");
-    expect(serviceRemindersSummary([days(3, true), hours(24)])).toBe("Recordatorios: 3 días (pide confirmar) y 24 h antes");
-    expect(serviceRemindersSummary([hours(24), days(7), days(2)])).toBe("Recordatorios: 7 días, 2 días y 24 h antes");
   });
 });
 
