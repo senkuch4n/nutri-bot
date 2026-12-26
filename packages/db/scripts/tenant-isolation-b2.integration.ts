@@ -9,14 +9,14 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { prisma } from "../index";
 import {
-  countInquiriesByStatus, countPendingInquiries, createDepositCheckout, createFoodMeasure, deleteFoodMeasure,
+  collectAppointmentBalances, countInquiriesByStatus, countPendingInquiries, createDepositCheckout, createFoodMeasure, deleteFoodMeasure,
   disconnectMercadoPagoAccount, enqueueAfterHoursDigest, enqueueMessage, expireStalePendingPayments, findFoodNameConflicts,
   getFood, getFoodUsage, getMercadoPagoConnectionView, getMercadoPagoCredentials, getProfessionalPdfAssets,
   getProfessionalSignatureImage, listApprovedPaymentsInRange, listFoodMeasures, listFoods, listInquiries,
   listMeasuresForPicker, listPendingPayments, markInquiryAnswered, recipesForTenant, markMercadoPagoAccountError, moveFoodMeasure,
   notifyMercadoPagoMissingForBooking, reconcilePendingPayments, recordInquiryMessage, registerManualPayment,
   removeProfessionalLogo, removeProfessionalSignature, resolveMeasureItem, setFoodActive, updateFoodMeasure,
-  updateOwnFood, updateProfessionalLogo, updateProfessionalSignature,
+  updateOwnFood, updateProfessionalLogo, updateProfessionalSignature, voidManualPayments,
 } from "../domain";
 
 if (process.env.TENANT_ISOLATION_DISPOSABLE !== "1" ||
@@ -177,6 +177,86 @@ describe("M4 pagos y Mercado Pago", () => {
     assert.equal(await expireStalePendingPayments(C), 1); // la de C, sí
     assert.deepEqual(await prisma.appointment.findUniqueOrThrow({ where: { id: fx.d.awaitingId } }), before);
     assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: fx.d.pendingPaymentId } })).status, "PENDING");
+  });
+
+  /** Turno de C que espera la seña hace una hora (ya vencido), con su cobro de Mercado Pago abierto. */
+  async function staleReservation(id: string, day: number) {
+    const base = await prisma.appointment.findUniqueOrThrow({ where: { id: fx.c.appointmentId } });
+    const startsAt = new Date(base.startsAt.getTime() + day * DAY);
+    await prisma.appointment.create({ data: {
+      id, tenantId: base.tenantId, agendaId: base.agendaId, patientId: base.patientId, serviceId: base.serviceId, createdBy: "PATIENT",
+      priceSnapshot: 1000, startsAt, endsAt: new Date(startsAt.getTime() + 30 * 60_000), status: "AWAITING_PAYMENT",
+      createdAt: new Date(Date.now() - 60 * 60_000),
+    } });
+    await prisma.payment.create({ data: { id: `${id}-mp`, appointmentId: id, kind: "DEPOSIT", amount: 500, status: "PENDING", provider: "mercadopago" } });
+  }
+  const outcome = async (id: string) => {
+    const row = await prisma.appointment.findUniqueOrThrow({ where: { id }, include: { payments: true, messages: true } });
+    return {
+      status: row.status, booked: row.bookedAt !== null,
+      paid: row.payments.filter((p) => p.provider === "manual").length,
+      link: row.payments.find((p) => p.id === `${id}-mp`)?.status,
+      messages: row.messages.map((m) => m.kind),
+    };
+  };
+  const drop = async (id: string) => {
+    await prisma.outboundMessage.deleteMany({ where: { appointmentId: id } });
+    await prisma.appointment.delete({ where: { id } });
+  };
+
+  test("registrar la seña a mano confirma el turno y el vencimiento ya no lo cancela", async () => {
+    const id = "iso-c-manual";
+    await staleReservation(id, 10);
+    await registerManualPayment(C, id, { kind: "DEPOSIT", amount: 500 });
+    const confirmed = { status: "CONFIRMED", booked: true, paid: 1, link: "CANCELLED", messages: ["CONFIRMATION"] };
+    assert.deepEqual(await outcome(id), confirmed);
+    assert.equal(await expireStalePendingPayments(C), 0);
+    assert.deepEqual(await outcome(id), confirmed);
+    await drop(id);
+  });
+
+  test("seña a mano y vencimiento a la vez: queda confirmado y cobrado, o cancelado y sin pago", async () => {
+    for (let i = 0; i < 12; i++) {
+      const id = `iso-c-race-${i}`;
+      await staleReservation(id, 20 + i);
+      const [paid, expired] = await Promise.allSettled([
+        registerManualPayment(C, id, { kind: "DEPOSIT", amount: 500 }),
+        expireStalePendingPayments(C),
+      ]);
+      assert.equal(expired.status, "fulfilled");
+      const final = await outcome(id);
+      if (paid.status === "fulfilled") {
+        assert.deepEqual(final, { status: "CONFIRMED", booked: true, paid: 1, link: "CANCELLED", messages: ["CONFIRMATION"] });
+      } else {
+        assert.equal((paid.reason as { code?: string }).code, "APPOINTMENT_CANCELLED");
+        assert.deepEqual(final, { status: "CANCELLED", booked: false, paid: 0, link: "EXPIRED", messages: ["CANCELLATION"] });
+      }
+      await drop(id);
+    }
+  });
+
+  test("cobrar el saldo: dos pedidos a la vez cobran una sola vez, y deshacer lo vuelve a dejar pendiente", async () => {
+    const id = "iso-c-balance";
+    await staleReservation(id, 40);
+    await prisma.appointment.update({ where: { id }, data: { status: "CONFIRMED" } });
+    await prisma.payment.update({ where: { id: `${id}-mp` }, data: { status: "APPROVED", paidAt: new Date() } });
+    const manual = () => prisma.payment.findMany({ where: { appointmentId: id, provider: "manual", status: "APPROVED" } });
+    for (let round = 0; round < 6; round++) {
+      const results = (await Promise.all([1, 2, 3].map(() => collectAppointmentBalances(C, [id])))).flat();
+      assert.equal(results.length, 1);
+      assert.equal(results[0]?.amount, 500);
+      assert.deepEqual((await manual()).map((p) => p.id), [results[0]?.paymentId]);
+      assert.equal(await voidManualPayments(C, [results[0]!.paymentId, `${id}-mp`]), 1); // el de Mercado Pago no se toca
+      assert.equal((await manual()).length, 0);
+    }
+    assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: `${id}-mp` } })).status, "APPROVED");
+    await drop(id);
+  });
+
+  test("cobrar y deshacer con ids de D no hacen nada", async () => {
+    const collected = await unchanged("collectAppointmentBalances turno D", () => collectAppointmentBalances(C, [fx.d.appointmentId, fx.d.awaitingId]));
+    assert.deepEqual(collected.value, []);
+    assert.equal((await unchanged("voidManualPayments pago D", () => voidManualPayments(C, [fx.d.approvedPaymentId]))).value, 0);
   });
 
   test("la cuenta de Mercado Pago de D no existe para C", async () => {
