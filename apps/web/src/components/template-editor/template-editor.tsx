@@ -7,26 +7,24 @@ import {
   PLAN_IMPORT_TEXT, WEEKDAY_LABELS, computeWeeklyTotals, formatPlanKcal, planFigure,
   type Macros, type PlanShape, type TemplateImportHint,
 } from "@nutri-bot/core";
-import { addTemplateMealAction } from "@/app/(panel)/plantillas/actions";
 import { TemplateMenu } from "@/app/(panel)/plantillas/[id]/template-menu";
 import { TEMPLATES_GRID, TEMPLATES_SIDE, TEMPLATES_SURFACE } from "@/app/(panel)/plantillas/templates-frame";
 import { copyDayAction } from "@/app/(panel)/weekly-menu-actions";
 import { FoodCatalogProvider, type FoodOption } from "@/components/food-catalog";
 import type { FoodMeasureView } from "@/components/food-measures/types";
 import { useMenuDay, type MealView } from "@/components/meals-editor";
-import { Modal } from "@/components/modal";
 import { PlanSectionsEditor } from "@/components/plan-sections/plan-sections-editor";
 import type { PlanSectionView } from "@/components/plan-sections/types";
 import { PlanSurface } from "@/components/plan-shape/plan-surface";
 import { RecipePickerSheet } from "@/components/recipe-picker/recipe-picker-sheet";
 import { useOverflowEdges } from "@/components/shell/use-overflow-edges";
-import { SubmitButton } from "@/components/submit-button";
 import { TemplateReview } from "@/components/template-import/template-review";
-import { Button, Field, Input, cn } from "@/components/ui";
+import { Button, cn } from "@/components/ui";
 import { CopyDayDialog } from "@/components/weekly-menu/copy-day-dialog";
 import { DaySelector, type DaySelection } from "@/components/weekly-menu/day-selector";
 import { copiedDayMessage } from "@/components/weekly-menu/labels";
 import { useMenuUndo } from "@/components/weekly-menu/use-menu-undo";
+import { AddMealDialog } from "./add-meal-dialog";
 import { QUIET_BUTTON, TemplateMeal } from "./template-meal";
 import { TemplateWeek } from "./template-week";
 
@@ -76,11 +74,6 @@ export function TemplateEditor({ template, shape, meals, foods, measures, sectio
   const macrosOf = showWeek ? "Promedio de la semana: " : day ? `${WEEKDAY_LABELS[day].long}: ` : "";
   const mealCount = meals.length === 0 ? "Sin comidas" : `${meals.length} comida${meals.length === 1 ? "" : "s"}`;
   const dayLoaded = day !== null && weekly.loadedDays.includes(day);
-
-  async function addMeal(formData: FormData) {
-    await addTemplateMealAction(formData);
-    setAddingMeal(false);
-  }
 
   return (
     <FoodCatalogProvider foods={foods} measures={measures}>
@@ -212,21 +205,7 @@ export function TemplateEditor({ template, shape, meals, foods, measures, sectio
         </div>
       </div>
 
-      <Modal open={addingMeal} onClose={() => setAddingMeal(false)} title="Agregar comida">
-        {/* El diálogo va en un portal: no hereda el acento negro de la pantalla. */}
-        <form action={addMeal} className="ink-accent space-y-4">
-          <input type="hidden" name="templateId" value={id} />
-          <Field label="Nombre">
-            <Input name="name" required maxLength={60} autoComplete="off" placeholder="Ej: Desayuno" />
-          </Field>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setAddingMeal(false)}>
-              Cancelar
-            </Button>
-            <SubmitButton pendingLabel="Agregando…">Agregar</SubmitButton>
-          </div>
-        </form>
-      </Modal>
+      <AddMealDialog open={addingMeal} onClose={() => setAddingMeal(false)} templateId={id} />
       <RecipePickerSheet
         open={pickerOpen}
         onOpenChange={setPickerOpen}

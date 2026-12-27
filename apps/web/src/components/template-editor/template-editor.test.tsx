@@ -18,6 +18,7 @@ import { templateMeals, templateShape } from "@/app/(panel)/plantillas/template-
 import type { MealItemView, MealView } from "@/components/meals-editor";
 import { TooltipProvider } from "@/components/primitives/tooltip";
 import type { DaySelection } from "@/components/weekly-menu/day-selector";
+import { addMealFromForm } from "./add-meal-dialog";
 import { TemplateEditor } from "./template-editor";
 
 const item = (id: string, foodName: string | null, kcal: number | null, weekday: Weekday | null = null, extra: Partial<MealItemView> = {}): MealItemView => ({
@@ -103,8 +104,10 @@ describe("TemplateEditor", () => {
     const markup = html(WEEK, { day: "WED" });
     const s = surface(markup);
     expect(text(s)).toContain("|810|kcal el miércoles, 760 en promedio|");
-    expect(s).toMatch(/<button[^>]*tabindex="-1"[^>]*data-selected="true"[\s\S]*?Mié/);
-    expect(s.match(/<button/g)).toHaveLength(7);
+    expect(s).toMatch(/data-selected="true"[\s\S]*?Mié/);
+    expect(s.match(/data-selected=/g)).toHaveLength(7);
+    // El dibujo es aria-hidden: elegir con teclado o lector de pantalla es cosa del selector.
+    expect(s).not.toMatch(/<button|<a |tabindex/);
     expect(markup).toMatch(/aria-checked="true"[^>]*aria-label="Miércoles"/);
     expect(markup).toContain('aria-label="Martes, sin cargar"');
     expect(text(markup)).toContain("|Miércoles: Proteínas 42 g ·");
@@ -152,6 +155,52 @@ describe("TemplateEditor", () => {
     expect(text(section(html([meal!]), "Cena"))).toMatch(/\|Cena\|Sin kcal\|Tarta\|Receta · [^|]*Macros incompletos\|1 porción\|sin kcal\|/);
   });
 
+  it("una receta con todo «c.n.» (a gusto) tampoco vale 0", () => {
+    const ingredients = [{ label: "Lechuga", grams: null, noQuantity: true, food: null }];
+    const raw = { ...recipe, yieldPortions: 1, photo: null, ingredients };
+    const [meal] = templateMeals([{ id: "c", name: "Cena", items: [{ id: "i", foodId: null, food: null, customLabel: null, quantityGrams: null, notes: null, portions: 1, recipe: raw }] }]);
+    expect(meal!.items[0]!.macros).toBeNull();
+    expect(templateShape("PUBLISHED", [meal!])).toMatchObject({ kcal: null, missing: "QUANTITIES" });
+    expect(text(html([meal!]))).not.toMatch(/\|0(\|| kcal)/);
+  });
+
+  describe("kcal de una receta según sus ingredientes", () => {
+    const food = (kcalPer100: number) => ({
+      name: "Alimento", group: "OTROS", kcalPer100, proteinPer100: 0, carbsPer100: 0, fatPer100: 0, fiberPer100: 0,
+    });
+    const toTaste = (withFood: boolean) => ({ label: "Sal", grams: null, noQuantity: true, food: withFood ? food(300) : null });
+    const freeText = { label: "Lo que haya", grams: null, noQuantity: false, food: null };
+    const counted = (kcalPer100: number) => ({ label: null, grams: 100, noQuantity: false, food: food(kcalPer100) });
+    const shapeOf = (ingredients: ReturnType<typeof toTaste | typeof counted>[]) => {
+      const meals = templateMeals([{
+        id: "c", name: "Cena",
+        items: [{
+          id: "i", foodId: null, food: null, customLabel: null, quantityGrams: null, notes: null, portions: 1,
+          recipe: { ...recipe, yieldPortions: 1, photo: null, ingredients },
+        }],
+      }]);
+      const { kcal, partial } = templateShape("PUBLISHED", meals);
+      return { item: meals[0]!.items[0]!.macros?.kcal ?? null, kcal, partial };
+    };
+
+    it.each([
+      ["«c.n.» con alimento", [toTaste(true)], { item: null, kcal: null, partial: false }],
+      ["«c.n.» y texto libre", [toTaste(false), freeText], { item: null, kcal: null, partial: false }],
+      ["agua con gramos: 0 de verdad", [counted(0)], { item: 0, kcal: 0, partial: false }],
+      ["contado y «c.n.»: lo contado, sin marca de parcial", [counted(200), toTaste(true)], { item: 200, kcal: 200, partial: false }],
+    ])("%s", (_name, ingredients, expected) => {
+      expect(shapeOf(ingredients)).toEqual(expected);
+    });
+  });
+
+  it("la foto de la receta, solo si tiene", () => {
+    const dinner = (photoId: string | null) => section(html([meal("c", "Cena", [item("t", null, 300, null, { foodName: null, quantityGrams: null, recipe: { ...recipe, photoId } })])]), "Cena");
+    expect(dinner("f1")).toMatch(/<img[^>]*src="\/[^"]*f1[^"]*"/);
+    expect(dinner("f1")).toMatch(/<img[^>]*alt=""/);
+    expect(dinner(null)).not.toContain("<img");
+    expect(dinner(null)).not.toContain("aspect-[4/3]");
+  });
+
   it("sin comidas: invita a agregar la primera", () => {
     const markup = html([]);
     expect(text(markup)).toContain("|Todavía no tiene comidas|Empezá por la primera del día, por ejemplo Desayuno.|Agregar comida|");
@@ -169,6 +218,7 @@ describe("TemplateEditor", () => {
     expect(text(markup)).toContain("|Importada de PDF · sin revisar · Editada el 25 dic|");
     expect(text(markup)).toContain("|Quedan 1 línea sin ubicar|Publicar plantilla|1 copa de vino|pág. 3|Mover a…|Descartar|Avisos del importador (1)|");
     expect(markup).toMatch(/<button[^>]*disabled=""[^>]*aria-describedby="[^"]+"[^>]*>Publicar plantilla/);
+    expect(markup).toMatch(/<details open=""/);
     const ready = html(DAY, { draft: true, hints: hints.slice(1) });
     expect(ready).toMatch(/<button(?![^>]*disabled="")[^>]*>Publicar plantilla/);
     expect(html(DAY)).not.toContain("Publicar plantilla");
@@ -179,5 +229,25 @@ describe("TemplateEditor", () => {
     const markup = html(DAY, { sections: [{ id: "s", title: "Agua", body: "Dos litros\npor día" }] });
     expect(text(markup)).toContain("|Agua|Dos litros\npor día|");
     expect(markup).toContain('aria-label="Más opciones de «Agua»"');
+  });
+});
+
+describe("addMealFromForm", () => {
+  const form = (name: string) => {
+    const data = new FormData();
+    data.set("name", name);
+    return data;
+  };
+  it("sin nombre (o solo espacios) no agrega nada y dice qué falta", async () => {
+    const add = vi.fn(async () => {});
+    expect(await addMealFromForm(form("   "), add)).toBe("Poné un nombre.");
+    expect(await addMealFromForm(form(""), add)).toBe("Poné un nombre.");
+    expect(add).not.toHaveBeenCalled();
+  });
+  it("con nombre la agrega", async () => {
+    const add = vi.fn<(data: FormData) => Promise<void>>(async () => {});
+    const data = form("Colación");
+    expect(await addMealFromForm(data, add)).toBeNull();
+    expect(add.mock.calls).toEqual([[data]]);
   });
 });

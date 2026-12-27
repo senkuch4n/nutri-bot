@@ -17,10 +17,12 @@ import { TextItemLabel, type MealItemView, type MealView } from "@/components/me
 import { PortionStepper } from "@/components/recipe-picker/portion-stepper";
 import type { RecipeItemView } from "@/components/recipe-picker/types";
 import { useRecipePortions } from "@/components/recipe-picker/use-recipe-item-actions";
+import { RecipePhoto } from "@/components/recipes/recipe-photo";
 import { SubmitButton } from "@/components/submit-button";
 import { Button, cn } from "@/components/ui";
 import { itemLabel } from "@/components/weekly-menu/labels";
 import { MealCardMenu } from "@/components/weekly-menu/meal-card-menu";
+import { recipePhotoUrl } from "@/lib/recipe-view";
 import { ItemKcal } from "./item-kcal";
 
 /** Acción secundaria dentro del texto: en verde, sin fondo. */
@@ -193,6 +195,9 @@ function RecipeRow({ recipe, ...props }: RowProps & { recipe: RecipeItemView }) 
   return (
     <ItemRow
       {...props}
+      photo={recipe.photoId ? (
+        <RecipePhoto photoUrl={recipePhotoUrl(recipe.photoId, "panel")} type={recipe.type} alt="" sizes="40px" className="size-10 w-10 shrink-0 rounded-md" />
+      ) : null}
       detail={[
         RECIPE_PICKER_TEXT.itemBadge,
         household ? `1 porción = ${household}` : null,
@@ -235,17 +240,21 @@ function ItemRow({
   templateId,
   item,
   where,
+  photo,
   detail,
   amount,
   macros,
   breakdown,
-}: RowProps & { detail: string | null; amount: ReactNode; macros: Macros | null; breakdown: AtwaterBreakdown | null }) {
+}: RowProps & { photo?: ReactNode; detail: string | null; amount: ReactNode; macros: Macros | null; breakdown: AtwaterBreakdown | null }) {
   const name = itemLabel(item);
   return (
     <li className="group/item grid min-h-10 grid-cols-[minmax(0,1fr)_auto_2.75rem] items-center gap-x-2 py-1 tabular-nums [@container_(min-width:34rem)]:grid-cols-[minmax(0,1fr)_auto_5rem_2.75rem]">
-      <div className={cn("col-start-1 row-start-1 min-w-0", !amount && "[@container_(min-width:34rem)]:col-span-2")}>
-        {item.foodId || item.recipe ? <p className="break-words">{name}</p> : <TextItemLabel text={name} className="text-body" />}
-        {detail ? <p className="text-pretty text-subheadline text-muted-foreground">{detail}</p> : null}
+      <div className={cn("col-start-1 row-start-1 flex min-w-0 items-center gap-3", !amount && "[@container_(min-width:34rem)]:col-span-2")}>
+        {photo}
+        <div className="min-w-0">
+          {item.foodId || item.recipe ? <p className="break-words">{name}</p> : <TextItemLabel text={name} className="text-body" />}
+          {detail ? <p className="text-pretty text-subheadline text-muted-foreground">{detail}</p> : null}
+        </div>
       </div>
       {amount ? (
         <div className="col-span-2 col-start-1 row-start-2 flex flex-wrap items-center gap-x-2.5 text-muted-foreground [@container_(min-width:34rem)]:col-span-1 [@container_(min-width:34rem)]:col-start-2 [@container_(min-width:34rem)]:row-start-1 [@container_(min-width:34rem)]:justify-end">
@@ -265,8 +274,9 @@ function ItemRow({
           variant="ghost"
           size="icon"
           aria-label={`Quitar ${name} de ${where}`}
-          // Con mouse espera a que se apunte el renglón; con el dedo o el teclado está siempre.
-          className="size-11 rounded-full text-muted-foreground aria-busy:opacity-100 aria-busy:[&>svg:last-child]:hidden [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover/item:opacity-100 lg:[@media(pointer:fine)]:size-8"
+          // Con mouse espera a que se apunte el renglón, y sin verse no se puede tocar. Si algún puntero es el dedo
+          // (también en una notebook táctil) o con el foco del teclado, está a la vista.
+          className="size-11 rounded-full text-muted-foreground aria-busy:opacity-100 aria-busy:[&>svg:last-child]:hidden [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:focus-visible:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover/item:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover/item:opacity-100 lg:[@media(pointer:fine)]:size-8 [@media(any-pointer:coarse)]:!pointer-events-auto [@media(any-pointer:coarse)]:!size-11 [@media(any-pointer:coarse)]:!opacity-100"
         >
           <X aria-hidden />
         </SubmitButton>

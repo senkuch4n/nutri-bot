@@ -74,7 +74,7 @@ export function TemplateReview({ templateId, hints, meals, sections }: TemplateR
       ) : null}
 
       {notices.length > 0 ? (
-        <details className={cn("group border-t border-black/[0.08] pt-1", unplaced.length === 0 && "mt-3")}>
+        <details open className={cn("group border-t border-black/[0.08] pt-1", unplaced.length === 0 && "mt-3")}>
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg font-medium [&::-webkit-details-marker]:hidden">
             <ChevronDown className="size-4 -rotate-90 transition-transform duration-release ease-out-soft group-open:rotate-0 motion-reduce:transition-none" aria-hidden />
             {PLAN_IMPORT_TEXT.hintsTitle(notices.length)}

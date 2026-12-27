@@ -43,7 +43,8 @@ const SURFACE_MIN_SCALE = 1200;
 
 /**
  * Pila grande de la superficie: nombre y kcal en cada comida; en una semana, siete columnas con su día. Con `open` la columna
- * también elige el día, para el mouse: con teclado y lector de pantalla se elige en el selector de al lado.
+ * también elige el día, para el mouse. No es un botón: el dibujo es aria-hidden, y con teclado y lector de pantalla el día se
+ * elige en el selector de al lado.
  */
 export function SurfacePiles({
   shape,
@@ -75,10 +76,8 @@ export function SurfacePiles({
         );
         if (!open || !weekday) return <div key={i} className="flex min-w-0 flex-col">{content}</div>;
         return (
-          <button
+          <div
             key={i}
-            type="button"
-            tabIndex={-1}
             data-selected={weekday === open.day}
             onClick={() => open.onDay(weekday)}
             className={cn(
@@ -87,7 +86,7 @@ export function SurfacePiles({
             )}
           >
             {content}
-          </button>
+          </div>
         );
       })}
     </div>
