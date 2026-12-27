@@ -3,7 +3,7 @@ import type { Macros } from "./nutrition";
 import { computeWeeklyTotals, type Weekday } from "./weekly-menu";
 import {
   describePlanColumn, describePlanShape, filterPlans, formatPlanKcal, groupPlans, planEditedText, planFigure, planKcalUnit,
-  planMealShapes, planScales, planSearchText, planShape, planTrack, shortMealNames, type PlanShapeItem, type PlanShapeMeal, type PlanShapeSource,
+  planMealShapes, planSearchText, planShape, planTrack, shortMealNames, type PlanShapeItem, type PlanShapeMeal, type PlanShapeSource,
 } from "./plan-shape";
 
 const kcal = (value: number): Macros => ({ kcal: value, protein: 0, carbs: 0, fat: 0, fiber: 0 });
@@ -285,21 +285,14 @@ describe("la biblioteca", () => {
   });
   const day = (value: number | null) => [meal("Cena", [item(value)])];
 
-  it("una escala para las comidas y otra para los días enteros: la de la columna más alta de cada tipo", () => {
-    const week = plan("Semana", [meal("Cena", [item(500, "MON"), item(2500, "TUE")], { mode: "PER_DAY" })]);
-    const options = plan("Opciones", [meal("Cena", [item(100), item(900)], { isOptions: true })]);
-    expect(planScales([plan("Un día", day(700)), options, week])).toEqual({ meal: 900, day: 2500 });
-    expect(planScales([plan("Texto", day(null))])).toEqual({ meal: 1, day: 1 });
-  });
-
   it("agrupa en el orden de los estantes, de menos a más kcal; sin kcal al final y los empates por nombre", () => {
     const groups = groupPlans([
       plan("Nueva", []), plan("Texto", day(null)), plan("Zeta", day(1500)), plan("Ágil", day(1500)), plan("Alta", day(2500)),
       plan("Opciones", [meal("Cena", [item(1)], { isOptions: true })]),
     ]);
     expect(groups.map((g) => [g.kind, g.title, g.plans.map((p) => p.title)])).toEqual([
-      ["DAY", "Un día", ["Ágil", "Zeta", "Alta", "Texto"]],
-      ["OPTIONS", "Para elegir", ["Opciones"]],
+      ["DAY", "Planes de un día", ["Ágil", "Zeta", "Alta", "Texto"]],
+      ["OPTIONS", "Opciones para elegir", ["Opciones"]],
       ["UNFINISHED", "Para terminar", ["Nueva"]],
     ]);
   });

@@ -192,7 +192,20 @@ export function planShape({ status, meals: source }: PlanShapeSource): PlanShape
 }
 
 export const PLAN_SHAPE_TEXT = {
-  kinds: { DAY: "Un día", WEEK: "Semana completa", OPTIONS: "Para elegir", UNFINISHED: "Para terminar" } satisfies Record<PlanKind, string>,
+  kinds: {
+    DAY: "Planes de un día", WEEK: "Planes de la semana", OPTIONS: "Opciones para elegir", UNFINISHED: "Para terminar",
+  } satisfies Record<PlanKind, string>,
+  /** Qué es cada estante. */
+  about: {
+    DAY: "El mismo menú todos los días",
+    WEEK: "Un menú para cada día",
+    OPTIONS: "Varias opciones por comida, se elige una",
+    UNFINISHED: "Les falta algo para poder usarlas",
+  } satisfies Record<PlanKind, string>,
+  toReview: "Borrador para revisar",
+  noMeals: "Todavía no tiene comidas",
+  howToRead: "En cada plan, la columna más alta es la comida con más kcal. Los colores dicen de dónde salen:",
+  mealCount: (n: number) => (n === 1 ? "1 comida" : `${n} comidas`),
   missing: {
     MEALS: "Sin comidas",
     FOODS: "Sin alimentos",
@@ -302,13 +315,6 @@ export function describePlanColumn(name: string, column: PlanMealShape | PlanDay
 /** Hasta dónde llega una columna: en una comida para elegir, la opción con más kcal. */
 export function planPeak(column: PlanMealShape | PlanDayShape): number {
   return ("range" in column ? column.range?.max : undefined) ?? column.kcal ?? 0;
-}
-
-/** Las kcal de la columna más alta de la lista: una escala para las comidas y otra para los días enteros de las semanas. */
-export function planScales(plans: readonly { shape: PlanShape }[]): { meal: number; day: number } {
-  const of = (weekly: boolean) =>
-    Math.max(1, ...plans.filter(({ shape }) => shape.weekly === weekly).flatMap(({ shape }) => (weekly ? shape.days : shape.days[0]!.meals).map(planPeak)));
-  return { meal: of(false), day: of(true) };
 }
 
 /** Las kcal que llenan un riel de la plantilla abierta: su columna más alta llega al 85 % y arriba queda lugar para la cifra. */

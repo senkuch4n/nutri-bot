@@ -16,19 +16,20 @@ export default function PlantillasLoading() {
         <span className="order-3 h-11 w-full rounded-full bg-white/85 lg:order-none lg:w-60 lg:max-[1240px]:w-40" />
         <span className="h-11 w-40 rounded-full bg-white/50" />
       </BrandSurface>
-      {/* Los estantes: rieles todavía sin medir (templates-view.tsx). */}
+      {/* Los planes: su nombre, sus kcal y el piso de sus columnas, que se levantan al llegar (templates-view.tsx). */}
       <div className="mt-6 lg:mt-8">
-        <Skeleton className="h-6 w-24" />
-        <div className="mt-[1.125rem] grid grid-cols-2 gap-x-6 gap-y-7 sm:grid-cols-3 lg:gap-x-[3.25rem]">
-          {[5, 6, 5, 4, 5, 5].map((columns, i) => (
+        <Skeleton className="h-5 w-[36rem] max-w-full" />
+        <Skeleton className="mt-7 h-6 w-40" />
+        <div className="mt-5 grid gap-x-12 gap-y-9 sm:grid-cols-2 min-[1241px]:grid-cols-3">
+          {Array.from({ length: 6 }, (_, i) => (
             <div key={i}>
-              <div className="flex h-[6.5rem] gap-1 lg:h-[8.5rem] lg:gap-1.5">
-                {Array.from({ length: columns }, (_, n) => (
-                  <span key={n} className="w-[calc((100%-1.875rem)/6)] rounded-[0.4375rem] bg-[oklch(0.48_0.11_var(--brand-hue)/0.08)] lg:rounded-lg" />
+              <Skeleton className="h-5 w-44" />
+              <Skeleton className="mt-2 h-5 w-56 max-w-full" />
+              <div className="mt-1 flex h-40 items-end gap-1.5 pb-8 lg:h-44">
+                {Array.from({ length: 5 }, (_, n) => (
+                  <span key={n} className="h-1.5 flex-1 rounded-full bg-[oklch(0.48_0.11_var(--brand-hue)/0.12)]" />
                 ))}
               </div>
-              <Skeleton className="mt-4 h-7 w-24" />
-              <Skeleton className="mt-2 h-5 w-36 max-w-full" />
             </div>
           ))}
         </div>

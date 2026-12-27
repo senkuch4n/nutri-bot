@@ -322,18 +322,20 @@ function useNotch(columns: readonly Column[], selected: string | null, onSelect:
   useEffect(() => lag.on("change", follow), [lag, follow]);
 
   /** Elige una columna sin mover el piso: ya lo lleva la mano. */
-  function choose(index: number, live: boolean) {
+  function choose(index: number) {
     const { id } = columns[index]!;
     if (goal.current === id) return;
     goal.current = id;
-    onSelect(id, live);
+    onSelect(id, true);
   }
 
   function finish(index: number, velocity?: number) {
     drag.current = null;
     lag.stop();
     setPressed(null);
-    choose(index, false);
+    // Aunque ya sea esta: avisa que se soltó.
+    goal.current = columns[index]!.id;
+    onSelect(goal.current, false);
     glide(index, velocity);
     listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus({ preventScroll: true });
   }
@@ -390,7 +392,7 @@ function useNotch(columns: readonly Column[], selected: string | null, onSelect:
     const index = nearestColumn(at.boxes, now.center, 0);
     if (columns[index]!.id !== goal.current) {
       // Lo de abajo cambia mientras se arrastra, no recién al soltar.
-      choose(index, true);
+      choose(index);
       animateSingleValue(size, at.boxes[index]!.width, springs.standard);
     }
   }

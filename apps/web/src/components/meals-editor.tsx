@@ -101,19 +101,19 @@ function prefersReducedMotion(): boolean {
 
 /**
  * Día elegido del menú semanal. Vive en la URL (?dia=) para que una recarga o una revalidación lo conserven. `goToMeal`
- * cambia de día y lleva la comida a la vista (desde el resumen de la semana).
+ * cambia de día y lleva la comida a la vista (desde el resumen de la semana). Con `inAddress` false, de la dirección se ocupa quien lo usa.
  */
-export function useMenuDay(initialDay: DaySelection, isWeekly: boolean) {
+export function useMenuDay(initialDay: DaySelection, isWeekly: boolean, inAddress = true) {
   const [selected, setSelected] = useState<DaySelection>(initialDay);
   const [scrollTo, setScrollTo] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isWeekly) return;
+    if (!isWeekly || !inAddress) return;
     const url = new URL(window.location.href);
     if (url.searchParams.get("dia") === toDayParam(selected)) return;
     url.searchParams.set("dia", toDayParam(selected));
     window.history.replaceState(null, "", url.toString());
-  }, [selected, isWeekly]);
+  }, [selected, isWeekly, inAddress]);
 
   useEffect(() => {
     if (!scrollTo) return;

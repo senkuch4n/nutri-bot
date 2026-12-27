@@ -2,11 +2,13 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { PLAN_IMPORT_TEXT, PLAN_SHAPE_TEXT, describePlanShape, filterPlans, formatPlanKcal, groupPlans, planScales, type PlanShape } from "@nutri-bot/core";
+import { AnimatePresence, LayoutGroup, m } from "motion/react";
+import { PLAN_IMPORT_TEXT, PLAN_SHAPE_TEXT, describePlanShape, filterPlans, formatPlanKcal, groupPlans, planKcalUnit, type PlanShape } from "@nutri-bot/core";
 import { BrandSurface } from "@/components/brand-surface";
-import { PlanSkyline } from "@/components/plan-shape/plan-columns";
+import { MACROS, PlanSkyline } from "@/components/plan-shape/plan-columns";
 import { SearchPill } from "@/components/search-pill";
 import { Button, cn } from "@/components/ui";
+import { fades, springs } from "@/lib/motion";
 import { NewTemplateDialog } from "./new-template-dialog";
 import { PlantillasTabs } from "./plantillas-tabs";
 import { TEMPLATES_BAND } from "./templates-frame";
@@ -25,7 +27,7 @@ export interface TemplateView {
   shape: PlanShape;
 }
 
-/** Todas las plantillas en estantes, cada una dibujada como el horizonte de su día y sobre una misma escala. */
+/** Todas las plantillas en estantes, cada una con su nombre y el dibujo de su día. */
 export function TemplatesView({ templates }: { templates: readonly TemplateView[] }) {
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -90,11 +92,11 @@ export function TemplatesView({ templates }: { templates: readonly TemplateView[
   );
 }
 
-/** Los estantes con lo que coincide con la búsqueda. */
+/** Los estantes con lo que coincide con la búsqueda. Al filtrar, cada plan va desde donde se lo ve hasta su nuevo lugar. */
 export function TemplateShelves({ templates, query, onClear }: { templates: readonly TemplateView[]; query: string; onClear: () => void }) {
   const groups = groupPlans(filterPlans(templates, query));
-  // De todas y no de lo encontrado: al buscar, las columnas no cambian de alto.
-  const scales = planScales(templates);
+  const measured = groups.some((group) => group.plans.some(({ shape }) => shape.kcal !== null));
+  let order = 0;
 
   if (groups.length === 0) {
     return (
@@ -106,45 +108,91 @@ export function TemplateShelves({ templates, query, onClear }: { templates: read
       </div>
     );
   }
-  return groups.map((group) => (
-    <section key={group.kind} aria-label={group.title} className="mt-8 first:mt-0">
-      <h2 className="text-title-3 font-medium">{group.title}</h2>
-      <ul className="-mx-3 mt-1.5 grid grid-cols-2 gap-y-1 sm:grid-cols-3 lg:gap-x-7 lg:gap-y-3 lg:max-[1240px]:gap-x-3">
-        {group.plans.map((template) => (
-          <li key={template.id} className="min-w-0">
-            <ShelfTemplate template={template} scales={scales} />
+  return (
+    <LayoutGroup id="template-shelves">
+      {measured ? <HowToRead /> : null}
+      <div className="relative">
+        <AnimatePresence initial={false} mode="popLayout">
+          {groups.map((group) => (
+            <m.section key={group.kind} aria-label={group.title} exit={GONE} className="mt-10 first:mt-0">
+              <m.div layout="position" transition={springs.standard} className="flex flex-wrap items-baseline gap-x-3">
+                <h2 className="text-title-3 font-medium">{group.title}</h2>
+                <p className="text-callout text-muted-foreground">{T.about[group.kind]}</p>
+              </m.div>
+              <ul className="relative -mx-4 mt-2 grid gap-x-2 gap-y-2 sm:grid-cols-2 min-[1241px]:grid-cols-3 min-[1241px]:gap-x-4">
+                <AnimatePresence initial={false} mode="popLayout">
+                  {group.plans.map((template) => (
+                    <m.li
+                      key={template.id}
+                      layout="position"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={GONE}
+                      transition={{ ...springs.standard, opacity: fades.fast }}
+                      // Con fondo (el del panel): al filtrar, un plan pasa por encima de otro y no se mezclan sus textos.
+                      className="row-span-2 grid min-w-0 grid-rows-subgrid rounded-[1.375rem] bg-[#f6f5f8] lg:bg-background"
+                    >
+                      <ShelfTemplate template={template} order={order++} />
+                    </m.li>
+                  ))}
+                </AnimatePresence>
+              </ul>
+            </m.section>
+          ))}
+        </AnimatePresence>
+      </div>
+    </LayoutGroup>
+  );
+}
+
+const GONE = { opacity: 0, transition: { duration: 0.1 } };
+
+/** Los tres verdes, dichos una sola vez para toda la lista. */
+function HowToRead() {
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-callout text-muted-foreground">
+      <p>{T.howToRead}</p>
+      <ul className="flex flex-wrap gap-x-4">
+        {MACROS.map(({ key: macro, label, color }) => (
+          <li key={macro} className="flex items-center gap-1.5 text-foreground">
+            <span aria-hidden className="size-2.5 rounded-full [forced-color-adjust:none]" style={{ background: color }} />
+            {label}
           </li>
         ))}
       </ul>
-    </section>
-  ));
+    </div>
+  );
 }
 
-function ShelfTemplate({ template: { id, title, draft, imported, shape }, scales }: { template: TemplateView; scales: { meal: number; day: number } }) {
-  const missing = shape.kcal === null ? T.missing[shape.missing ?? "QUANTITIES"] : null;
-  const draftText = draft ? PLAN_IMPORT_TEXT.draftChip : null;
-  const small = "block text-callout text-muted-foreground";
+function ShelfTemplate({ template: { id, title, draft, imported, shape }, order }: { template: TemplateView; order: number }) {
+  const { kcal, weekly, partial, missing } = shape;
+  const meals = shape.days[0]!.meals.length;
+  const count = weekly || meals === 0 ? "" : `, ${T.mealCount(meals)}`;
+  const notes = [partial ? T.partial : null, imported].filter(Boolean).join(" · ");
   return (
     <Link
       href={`/plantillas/${id}`}
       aria-label={[`${title}${draft ? `, ${PLAN_IMPORT_TEXT.draftChip.toLowerCase()}` : ""}`, imported, describePlanShape(shape)].filter(Boolean).join(". ")}
-      className="press-sm flex h-full flex-col rounded-[1.375rem] p-3 hover:bg-[oklch(0.48_0.11_var(--brand-hue)/0.055)] pressed:bg-[oklch(0.48_0.11_var(--brand-hue)/0.1)] focus-visible:-outline-offset-2"
+      className="group/plan press-sm row-span-2 grid grid-rows-subgrid gap-y-1 rounded-[1.375rem] px-4 pb-4 pt-3.5 hover:bg-[oklch(0.48_0.11_var(--brand-hue)/0.055)] pressed:bg-[oklch(0.48_0.11_var(--brand-hue)/0.1)] focus-visible:-outline-offset-2"
     >
-      <PlanSkyline
-        shape={shape}
-        scales={scales}
-        className="h-[6.5rem] shrink-0 [--gap:0.25rem] [--r:0.4375rem] lg:h-[8.5rem] lg:[--gap:0.375rem] lg:[--r:0.75rem] lg:max-[1240px]:[--gap:0.25rem]"
-      />
-      {shape.kcal === null ? null : (
-        <span className="mt-3.5 block text-title-1 font-medium tracking-[-0.03em] tabular-nums">
-          {formatPlanKcal(shape.kcal)}
-          <span className="text-callout font-normal text-muted-foreground"> kcal</span>
+      <span className="block min-w-0">
+        <span className="block text-balance text-body-lg font-semibold [overflow-wrap:anywhere]">{title}</span>
+        {draft ? <span className="block font-medium text-warning">{T.toReview}</span> : null}
+        <span className="block text-callout tabular-nums text-muted-foreground">
+          {kcal !== null ? (
+            <>
+              <span className="text-body-lg font-medium text-foreground">{formatPlanKcal(kcal)}</span> {planKcalUnit(shape)}
+              {count}
+            </>
+          ) : missing === "MEALS" ? (
+            T.noMeals
+          ) : (
+            `${T.missing[missing ?? "QUANTITIES"]}${count}`
+          )}
         </span>
-      )}
-      <span className={cn("block text-balance [overflow-wrap:anywhere]", shape.kcal === null ? "mt-3.5" : "mt-1.5")}>{title}</span>
-      {missing || draftText ? <span className={small}>{draftText && missing ? `${draftText}, ${missing.toLowerCase()}` : (draftText ?? missing)}</span> : null}
-      {shape.partial ? <span className={small}>{T.partial}</span> : null}
-      {imported ? <span className={small}>{imported}</span> : null}
+        {notes ? <span className="block text-callout text-muted-foreground">{notes}</span> : null}
+      </span>
+      <PlanSkyline shape={shape} order={order} className={kcal === null ? "h-24" : "h-40 lg:h-44"} />
     </Link>
   );
 }

@@ -28,7 +28,9 @@ import type { DaySelection } from "@/components/weekly-menu/day-selector";
 import { copiedDayMessage } from "@/components/weekly-menu/labels";
 import { useMenuUndo } from "@/components/weekly-menu/use-menu-undo";
 import { notify } from "@/lib/notify";
+import { toDayParam } from "@/components/weekly-menu/day-param";
 import { AddMealDialog } from "./add-meal-dialog";
+import { addressWriter } from "./address";
 import { QUIET_BUTTON } from "./add-to-meal";
 import type { Side } from "./energy-motion";
 import { MealTabs } from "./meal-tabs";
@@ -62,12 +64,13 @@ export function TemplateEditor({ template, meals: saved, foods, measures, sectio
   const [, startEdit] = useTransition();
   const shape = useMemo(() => templateShape(draft ? "DRAFT" : "PUBLISHED", meals), [draft, meals]);
   const weekly = computeWeeklyTotals(meals);
-  const { selected, setSelected, goToMeal } = useMenuDay(initialDay, weekly.isWeekly);
+  const { selected, setSelected, goToMeal } = useMenuDay(initialDay, weekly.isWeekly, false);
   const day = weekly.isWeekly && selected !== "WEEK" ? selected : null;
   const showWeek = weekly.isWeekly && day === null;
   const [from, setFrom] = useState<Side>(0);
   const [live, setLive] = useState(false);
-  const { meal, pick, pickNext } = useMeal(meals, initialMeal, setFrom);
+  const { meal, picked, pick, pickNext } = useMeal(meals, initialMeal, setFrom);
+  useAddress(picked, weekly.isWeekly ? toDayParam(selected) : null, live);
   const pickDay = (next: Weekday) => {
     setFrom(day ? sideOf(WEEKDAYS.indexOf(day), WEEKDAYS.indexOf(next)) : 0);
     setSelected(next);
@@ -299,7 +302,7 @@ export function TemplateEditor({ template, meals: saved, foods, measures, sectio
 const sideOf = (from: number, to: number) => Math.sign(to - from) as Side;
 
 /**
- * La comida elegida. Queda en la dirección (?comida=) sin pedir nada al servidor. `onSide`: de qué lado llega. `pickNext`: elige la
+ * La comida elegida. `onSide`: de qué lado llega. `pickNext`: elige la
  * próxima que aparezca, para que la recién agregada quede abierta.
  */
 function useMeal(meals: readonly TemplateMealView[], initial: string | null, onSide: (side: Side) => void) {
@@ -311,9 +314,6 @@ function useMeal(meals: readonly TemplateMealView[], initial: string | null, onS
     const at = (of: string | undefined) => meals.findIndex((other) => other.id === of);
     onSide(sideOf(at(meal?.id), at(id)));
     setPicked(id);
-    const url = new URL(window.location.href);
-    url.searchParams.set("comida", id);
-    window.history.replaceState(null, "", url.toString());
   }
 
   useEffect(() => {
@@ -324,7 +324,14 @@ function useMeal(meals: readonly TemplateMealView[], initial: string | null, onS
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando cambian las comidas.
   }, [meals, known]);
 
-  return { meal, pick, pickNext: () => setKnown(new Set(meals.map(({ id }) => id))) };
+  return { meal, picked, pick, pickNext: () => setKnown(new Set(meals.map(({ id }) => id))) };
+}
+
+/** ?comida= y ?dia=, sin pedir nada al servidor. `live`: se está arrastrando. */
+function useAddress(comida: string | null, dia: string | null, live: boolean) {
+  const [writer] = useState(() => addressWriter(() => window.location.href, (href) => window.history.replaceState(null, "", href)));
+  useEffect(() => writer.update({ comida, dia }, live), [writer, comida, dia, live]);
+  useEffect(() => writer.cancel, [writer]);
 }
 
 /** `passed`: la franja ya quedó arriba de lo que se ve. `endRef` va justo debajo de ella. */
