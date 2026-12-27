@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Macros } from "./nutrition";
 import { computeWeeklyTotals, type Weekday } from "./weekly-menu";
 import {
-  describePlanColumn, describePlanShape, filterPlans, formatPlanKcal, groupPlans, planEditedText, planFigure, planKcalUnit,
+  PLAN_SHAPE_TEXT, describePlanColumn, describePlanShape, filterPlans, formatPlanKcal, groupPlans, planEditedText, planFigure, planKcalUnit,
   planMealShapes, planSearchText, planShape, planTrack, shortMealNames, type PlanShapeItem, type PlanShapeMeal, type PlanShapeSource,
 } from "./plan-shape";
 
@@ -44,7 +44,7 @@ describe("planShape", () => {
 
   it("para elegir: cada comida vale el promedio de sus opciones con cantidades", () => {
     const s = shape([meal("Merienda", [item(100), item(200), item(null)], { isOptions: true })]);
-    expect(s).toMatchObject({ kind: "OPTIONS", kcal: 150, partial: false });
+    expect(s).toMatchObject({ kind: "DAY", optionsOnly: true, kcal: 150, partial: false });
     expect(s.days[0]!.meals[0]).toMatchObject({ kcal: 150, options: { counted: 2, total: 3 } });
   });
 
@@ -279,20 +279,24 @@ describe("planEditedText", () => {
 });
 
 describe("la biblioteca", () => {
+  it("cuenta los resultados", () => {
+    expect([1, 0, 12].map(PLAN_SHAPE_TEXT.count)).toEqual(["1 menú", "0 menús", "12 menús"]);
+  });
+
   const plan = (title: string, meals: PlanShapeMeal[], extra: { day?: number; status?: PlanShapeSource["status"] } = {}) => ({
     title, shape: shape(meals, extra.status), updatedAt: new Date(Date.UTC(2026, 0, extra.day ?? 1)),
     searchText: planSearchText({ title, notes: null, meals: [], foods: [] }),
   });
   const day = (value: number | null) => [meal("Cena", [item(value)])];
 
-  it("agrupa en el orden de los estantes, de menos a más kcal; sin kcal al final y los empates por nombre", () => {
+  it("agrupa en el orden de la lista, de menos a más kcal; sin kcal al final y los empates por nombre", () => {
     const groups = groupPlans([
       plan("Nueva", []), plan("Texto", day(null)), plan("Zeta", day(1500)), plan("Ágil", day(1500)), plan("Alta", day(2500)),
-      plan("Opciones", [meal("Cena", [item(1)], { isOptions: true })]),
+      plan("Opciones", [meal("Cena", [item(1)], { isOptions: true })]), plan("Semanal", [meal("Cena", [item(1, "MON")], { mode: "PER_DAY" })]),
     ]);
     expect(groups.map((g) => [g.kind, g.title, g.plans.map((p) => p.title)])).toEqual([
-      ["DAY", "Planes de un día", ["Ágil", "Zeta", "Alta", "Texto"]],
-      ["OPTIONS", "Opciones para elegir", ["Opciones"]],
+      ["DAY", "Un día", ["Ágil", "Zeta", "Alta", "Texto", "Opciones"]],
+      ["WEEK", "Semana completa", ["Semanal"]],
       ["UNFINISHED", "Para terminar", ["Nueva"]],
     ]);
   });

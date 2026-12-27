@@ -36,6 +36,16 @@ describe("addressWriter", () => {
     expect(href).toContain("comida=d");
   });
 
+  it("al irse por un link escribe ya lo que estaba esperando, una sola vez; sin nada pendiente, nada", () => {
+    const { update, flush } = addressWriter(() => href, replace);
+    flush();
+    update({ comida: "x", dia: null }, false);
+    flush();
+    vi.advanceTimersByTime(SETTLE_MS);
+    flush();
+    expect(replace.mock.calls).toEqual([["https://numa.test/plantillas/1?dia=lun&comida=x"]]);
+  });
+
   it("si ya dice eso no escribe, y al irse de la pantalla tampoco", () => {
     const { update, cancel } = addressWriter(() => href, replace);
     update({ comida: null, dia: "lun" }, false);

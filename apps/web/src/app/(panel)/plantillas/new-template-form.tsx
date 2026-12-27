@@ -12,7 +12,7 @@ export function NewTemplateForm({ onCancel }: { onCancel?: () => void }) {
   return (
     <form action={action} className="space-y-4">
       <Field label="Nombre">
-        <Input name="title" placeholder="Ej: Plan bajo en sodio" required />
+        <Input name="title" placeholder="Ej: Bajo en sodio" required />
       </Field>
       <input type="hidden" name="notes" value="" />
       <FormError message={state.error} />
@@ -23,7 +23,7 @@ export function NewTemplateForm({ onCancel }: { onCancel?: () => void }) {
           </Button>
         ) : null}
         <Button type="submit" loading={pending}>
-          {pending ? "Creando…" : "Crear plantilla"}
+          {pending ? "Creando…" : "Crear menú"}
         </Button>
       </div>
     </form>

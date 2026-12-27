@@ -1,7 +1,6 @@
-// La lista, la plantilla abierta y sus esqueletos comparten el marco: la franja está siempre en el mismo lugar, arriba, y crece
-// cuando hay una plantilla abierta.
+// El marco del editor de una plantilla y de su esqueleto. La lista tiene el suyo (templates.css).
 
-/** Sin el fundido de entrada del panel (globals.css, #contenido): la franja no parpadea al pasar de la lista a una plantilla. */
+/** Sin el fundido de entrada del panel (globals.css, #contenido): la franja no parpadea al llegar los datos. */
 export const TEMPLATES_FRAME = "!animate-none";
 
 /** Más ancha que el contenido: a 1,25 rem del borde del workspace (0,75 en pantallas angostas). Los márgenes descuentan el de <main>. */

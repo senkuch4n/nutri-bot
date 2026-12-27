@@ -4,13 +4,13 @@ import { cn } from "@/lib/utils";
 // HU-032a-2 (SDD 8.1, D13): pestañas de Plantillas. Son links (cada una es una ruta), con el aspecto del
 // control segmentado del panel y `aria-current="page"` en la activa.
 const TABS = [
-  { value: "planes", label: "Planes", href: "/plantillas" },
+  { value: "menus", label: "Menús", href: "/plantillas" },
   { value: "disenos", label: "Diseños de PDF", href: "/plantillas/disenos" },
 ] as const;
 
 export function PlantillasTabs({ active, className }: { active: (typeof TABS)[number]["value"]; className?: string }) {
   return (
-    <nav aria-label="Secciones de plantillas" className={cn("mb-6", className)}>
+    <nav aria-label="Secciones de Plantillas" className={cn("mb-6", className)}>
       <ul className="inline-grid grid-flow-col auto-cols-fr items-stretch rounded-full bg-secondary p-0.5">
         {TABS.map((tab) => {
           const current = tab.value === active;

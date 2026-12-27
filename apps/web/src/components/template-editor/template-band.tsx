@@ -41,7 +41,7 @@ export function TemplateBand({
         <div className="flex min-w-0 flex-col lg:pb-6">
           <div className="-mx-2 flex items-center justify-between lg:mr-0">
             <Link
-              href="/plantillas"
+              href={`/plantillas?menu=${id}`}
               className="press-none inline-flex h-11 items-center gap-1 rounded-full pl-2 pr-3.5 text-body-lg font-medium hover:bg-overlay-hover pressed:bg-overlay-pressed"
             >
               <ChevronLeft className="size-[1.125rem]" strokeWidth={1.75} aria-hidden />

@@ -72,7 +72,7 @@ describe("TemplateEditor", () => {
       { label: "Desayuno, 10 kcal, suma parcial, proteínas 10 g, carbohidratos 20 g, grasas 3 g", selected: true },
       { label: "Cena, 400 kcal, proteínas 21 g, carbohidratos 40 g, grasas 6 g", selected: false },
     ]);
-    expect(s).toMatch(/<a [^>]*href="\/plantillas"[^>]*>[\s\S]*?Plantillas<\/a>/);
+    expect(s).toMatch(/<a [^>]*href="\/plantillas\?menu=t1"[^>]*>[\s\S]*?Plantillas<\/a>/);
     expect(s).toContain('aria-label="Más opciones de la plantilla"');
   });
 

@@ -1,158 +1,172 @@
+import { createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { PLAN_IMPORT_TEXT, planSearchText, planShape, type PlanShapeMeal } from "@nutri-bot/core";
+import { filterPlans, groupPlans, planShape, planSearchText } from "@nutri-bot/core";
 
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("./actions", () => ({ createTemplateAction: vi.fn() }));
 
-import { TemplateShelves, TemplatesView, type TemplateView } from "./templates-view";
+import { MenuList } from "./menu-list";
+import type { MenuMeal, MenuView } from "./menu-view";
+import { NoMatches, TemplatesView } from "./templates-view";
 
-const macros = (kcal: number) => ({ kcal, protein: 0, carbs: 0, fat: 0, fiber: 0 });
-const meal = (name: string, kcals: (number | null)[], extra: Partial<PlanShapeMeal> = {}): PlanShapeMeal => ({
-  id: name, name, mode: "EVERY_DAY", isOptions: false,
-  items: kcals.map((kcal, i) => ({ id: `${name}${i}`, weekday: null, macros: kcal === null ? null : macros(kcal) })),
+type Food = MenuMeal["servings"][number]["foods"][number];
+const food = (name: string, extra: Partial<Food> = {}): Food => ({ id: name, name, note: null, amount: null, grams: null, ...extra });
+const serving = (foods: Food[], kcal: number | null, partial = false) => ({ kcal, partial, foods });
+const meal = (name: string, servings: MenuMeal["servings"], extra: Partial<MenuMeal> = {}): MenuMeal => ({ id: name, name, perDay: servings.length > 1, options: false, servings, ...extra });
+const menu = (id: string, title: string, meals: MenuMeal[], shape: Partial<MenuView["shape"]>, extra: Partial<MenuView> = {}): MenuView => ({
+  id, title, notes: null, draft: false, imported: false, notices: 0, texts: [], firstDay: "MON", days: null, meals,
+  searchText: planSearchText({ title, notes: null, meals: meals.map((m) => m.name), foods: meals.flatMap((m) => m.servings.flatMap((s) => s.foods.map((f) => f.name))) }),
+  shape: { ...planShape({ status: "PUBLISHED", meals: [] }), kind: "DAY", missing: null, ...shape },
   ...extra,
 });
-const template = (
-  id: string, title: string, meals: PlanShapeMeal[],
-  { draft = false, imported = null as string | null, foods = [] as string[] } = {},
-): TemplateView => ({
-  id, title, draft, imported,
-  searchText: planSearchText({ title, notes: null, meals: meals.map((m) => m.name), foods }),
-  shape: planShape({ status: draft ? "DRAFT" : "PUBLISHED", meals }),
-});
-
-const LIBRARY = [
-  template("dia", "Descenso gradual", [meal("Desayuno", [400]), meal("Cena", [1200.4])], { foods: ["Zapallo hervido"] }),
-  template("semana", "Vegetariana", [
-    meal("Almuerzo", [], { mode: "PER_DAY", items: [{ id: "x", weekday: "MON", macros: macros(700) }] }),
-  ], { imported: PLAN_IMPORT_TEXT.importedPublished }),
-  template("elegir", "Meriendas", [meal("Merienda", [100, 200], { isOptions: true })]),
-  template("borrador", "Plan viejo", [meal("Cena", [null])], { draft: true, imported: PLAN_IMPORT_TEXT.importedUnreviewed }),
-  template("nueva", "Plan nuevo", []),
+const none = serving([], null);
+const MENUS = [
+  menu("semana", "Vegetariana", [
+    meal("Desayuno", [serving([food("Avena")], 300)]),
+    meal("Almuerzo", [none, serving([food("Lentejas")], 612), serving([food("Garbanzos")], 580), none, none, none, none]),
+  ], { kind: "WEEK", weekly: true, kcal: 896 }, {
+    firstDay: "TUE", days: [null, 912, 880, null, null, null, null].map((kcal) => ({ kcal, partial: false })),
+  }),
+  menu("dia", "Descenso gradual", [
+    meal("Desayuno", [serving([food("Leche", { amount: "1 taza", grams: "200 g" }), food("Pan", { grams: "50 g", note: "Tostado" })], 412.4)]),
+    meal("Cena", [serving([food("Sopa a gusto")], null)]),
+    meal("Colación", [serving([food("Fruta"), food("Yogur")], 120)], { options: true }),
+  ], { kcal: 1820, partial: true }, { notes: "Con horarios ordenados.", texts: [{ id: "s", title: "Recomendaciones", body: "Agua.\nCaminar." }] }),
+  menu("texto", "Sin cuentas", [meal("Cena", [serving([food("Lo de siempre")], null)])], { kcal: null, missing: "QUANTITIES" }),
+  menu("borrador", "Descenso anterior", [meal("Cena", [serving([food("Zapallo")], 200)])], { kind: "UNFINISHED", kcal: 1300 }, { draft: true, imported: true, notices: 7 }),
+  menu("nuevo", "Menú nuevo", [], { kind: "UNFINISHED", kcal: null, missing: "MEALS" }),
 ];
-const view = (templates = LIBRARY) => renderToStaticMarkup(<TemplatesView templates={templates} />);
-const shelves = (query: string) => renderToStaticMarkup(<TemplateShelves templates={LIBRARY} query={query} onClear={() => {}} />);
-const tile = (html: string, id: string) => new RegExp(`<a [^>]*href="/plantillas/${id}"[\\s\\S]*?</a>`).exec(html)?.[0] ?? "";
-const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
-const headings = (html: string) => [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((m) => m[1]);
+const view = (props: Partial<Parameters<typeof TemplatesView>[0]> = {}) => renderToStaticMarkup(<TemplatesView menus={MENUS} {...props} />);
+// Las cifras que se mueven son dibujo (aria-hidden): el número entero va aparte, para leerse.
+const words = (html: string) => html.replace(/<span[^>]*data-digits[^>]*>(?:<span[^>]*><span[^>]*>.<\/span><\/span>)*<\/span>/g, "").replace(/<[^>]+>/g, " ").replace(/ /g, " ").replace(/\s+/g, " ").trim();
+const rows = (html: string) => [...html.matchAll(/<div[^>]*role="option"[\s\S]*?<\/div>/g)].map((m) => m[0]);
+const reader = (html: string) => /<article[\s\S]*<\/article>/.exec(html)![0];
 
-describe("TemplatesView", () => {
-  it("la franja lleva el título y todas las plantillas van en estantes, sin ninguna destacada", () => {
+describe("la lista", () => {
+  it("dice qué es, con dos secciones: Menús y Diseños de PDF", () => {
     const html = view();
     expect(html).toMatch(/<h1[^>]*>Plantillas<\/h1>/);
-    expect(html.match(/href="\/plantillas\/dia"/g)).toHaveLength(1);
-    expect(html).not.toContain("Ver plantilla");
+    expect(html).toMatch(/<a [^>]*(aria-current="page"[^>]*href="\/plantillas"|href="\/plantillas"[^>]*aria-current="page")[^>]*>Menús<\/a>/);
+    expect(html).toMatch(/<a [^>]*href="\/plantillas\/disenos"[^>]*>Diseños de PDF<\/a>/);
+    expect(html).toContain("Menús listos para reutilizar con tus pacientes.");
+    expect(html).toContain("Nuevo menú");
+    expect(words(html)).not.toMatch(/\bplan(es)?\b/i);
   });
 
-  it("dice cuántas hay y lleva al borrador", () => {
+  it("agrupa los menús, de menos a más kcal, con sus comidas y su total", () => {
     const html = view();
-    expect(html).toContain("5 plantillas");
-    expect(html).toMatch(/<a [^>]*href="\/plantillas\/borrador"[^>]*>1 borrador para revisar<\/a>/);
-    expect(view([LIBRARY[0]!])).toContain("1 plantilla<");
-    expect(view([LIBRARY[0]!])).not.toContain("para revisar");
+    expect([...html.matchAll(/role="group" aria-labelledby="([^"]+)"/g)]).toHaveLength(3);
+    expect(rows(html).map(words)).toEqual([
+      "Descenso gradual 3 comidas, suma parcial 1.820 kcal por día",
+      "Sin cuentas 1 comida Sin cantidades",
+      "Vegetariana 2 comidas por día 896 kcal por día en promedio",
+      "Descenso anterior Borrador importado de PDF 1.300 kcal por día",
+      "Menú nuevo Sin comidas",
+    ]);
+    for (const title of ["Un día", "Semana completa", "Para terminar"]) expect(html).toContain(`>${title}<`);
   });
 
-  it("las pestañas siguen ahí, con Planes elegida", () => {
-    expect(view()).toMatch(/aria-current="page"[^>]*href="\/plantillas"|href="\/plantillas"[^>]*aria-current="page"/);
-    expect(view()).toContain('href="/plantillas/disenos"');
-  });
-
-  it("sin plantillas: explica para qué sirven y ofrece crear una, sin buscador", () => {
-    const html = view([]);
-    expect(html).toContain("Todavía no creaste ninguna plantilla");
-    expect(html).toContain("Nueva plantilla");
+  it("sin menús explica para qué sirven y ofrece crear uno, sin buscador ni lista", () => {
+    const html = view({ menus: [] });
+    expect(html).toContain("Todavía no hay menús.");
+    expect(html).toContain("Armá un menú una vez y usalo con cada paciente que lo necesite");
+    expect(html).toContain("Crear mi primer menú");
     expect(html).not.toContain('type="search"');
-  });
-});
-
-describe("TemplateShelves", () => {
-  it("un estante por tipo y cada plantilla es un link con el dibujo dicho en palabras", () => {
-    const html = shelves("");
-    expect(headings(html)).toEqual(["Planes de un día", "Planes de la semana", "Opciones para elegir", "Para terminar"]);
-    // Qué es cada estante, en palabras.
-    expect(html).toContain(">El mismo menú todos los días<");
-    expect(html).toContain(">Un menú para cada día<");
-    expect(html.match(/<a /g)).toHaveLength(LIBRARY.length);
-    expect(tile(html, "dia")).toContain('aria-label="Descenso gradual. 1.600 kcal por día. Desayuno 400, Cena 1.200"');
-    expect(tile(html, "semana")).toContain("Almuerzo. Lunes 700, martes sin cargar");
+    expect(html).not.toContain('role="listbox"');
   });
 
-  it("sin kcal dice por qué, y no muestra un cero", () => {
-    const draft = tile(shelves(""), "borrador");
-    expect(draft).toContain('aria-label="Plan viejo, borrador. Importada de PDF · sin revisar. Sin cantidades. Cena sin kcal"');
-    expect(words(draft)).toContain("Borrador para revisar");
-    expect(words(draft)).toContain("Sin cantidades, 1 comida");
-    expect(draft).toContain(`>${PLAN_IMPORT_TEXT.importedUnreviewed}<`);
-    expect(draft).not.toMatch(/>0</);
-    expect(words(tile(shelves(""), "nueva"))).toBe("Plan nuevo Todavía no tiene comidas");
-    expect(tile(shelves(""), "semana")).toContain(`>${PLAN_IMPORT_TEXT.importedPublished}<`);
-  });
-
-  it("primero el nombre, después cuánto es, y debajo de cada columna qué comida es", () => {
-    const day = tile(shelves(""), "dia");
-    expect(words(day)).toBe("Descenso gradual 1.600 kcal por día, 2 comidas 400 Desayuno 1.200 Cena");
-    expect(words(tile(shelves(""), "semana"))).toMatch(/^Vegetariana 700 kcal por día en promedio .*Lun .*Mar .*Dom$/);
-    expect(day).not.toMatch(/truncate|line-clamp/);
-  });
-
-  it("los nombres largos se acortan sin las palabras de enlace, y con muchas comidas cada una tiene su renglón", () => {
-    const many = ["Desayuno", "Colación de la mañana", "Almuerzo", "Merienda", "Pre entreno", "Cena", "Colación de la noche"].map((name) => meal(name, [100]));
-    const html = (meals: PlanShapeMeal[]) => renderToStaticMarkup(<TemplateShelves templates={[template("m", "Muchas", meals)]} query="" onClear={() => {}} />);
-    expect(words(tile(html(many), "m"))).toContain("Colación mañana");
-    expect(html(many)).toContain("data-rows");
-    expect(words(tile(html(many), "m"))).toMatch(/Desayuno 100 Colación mañana 100 Almuerzo 100/);
-    expect(html(many.slice(0, 6))).not.toContain("data-rows");
-    // Los días de la semana entran siempre en un renglón.
-    expect(tile(shelves(""), "semana")).not.toContain("data-rows");
-  });
-
-  it("dice que el alto se compara dentro de cada plan, porque cada uno llena su dibujo", () => {
-    expect(shelves("")).toContain("En cada plan, la columna más alta es la comida con más kcal.");
-  });
-
-  it("los tres verdes se explican una sola vez, y solo si hay algo medido", () => {
-    for (const label of ["Proteínas", "Carbohidratos", "Grasas"]) expect(shelves("").split(label)).toHaveLength(2);
-    const empty = renderToStaticMarkup(<TemplateShelves templates={[LIBRARY[4]!]} query="" onClear={() => {}} />);
-    expect(empty).not.toContain("Proteínas");
-  });
-
-  it("la columna más alta de cada plan llena el dibujo, y sus verdes dicen de dónde sale la energía", () => {
-    const macro = { kcal: 100, protein: 10, carbs: 10, fat: 0, fiber: 0 };
-    const html = renderToStaticMarkup(
-      <TemplateShelves
-        templates={[template("p", "Pollo", [
-          meal("Cena", [], { items: [{ id: "x", weekday: null, macros: macro }] }), meal("Colación", [], { items: [{ id: "y", weekday: null, macros: { ...macro, kcal: 50 } }] }),
-        ])]}
-        query="" onClear={() => {}}
-      />,
-    );
-    const heights = html.match(/height:[^;"]*/g)!;
-    expect(heights.filter((h) => h.startsWith("height:max"))).toEqual(["height:max(100.00%, 0.375rem)", "height:max(50.00%, 0.375rem)"]);
-    expect(heights.filter((h) => !h.startsWith("height:max"))).toEqual(["height:100.00%", "height:50.00%", "height:100.00%", "height:50.00%"]);
-  });
-
-  it("avisa cuando la suma no cuenta todo", () => {
-    const html = renderToStaticMarkup(
-      <TemplateShelves templates={[template("p", "Parcial", [meal("Cena", [300, null])])]} query="" onClear={() => {}} />,
-    );
-    expect(words(tile(html, "p"))).toContain("300 kcal por día, 1 comida Suma parcial");
-    expect(tile(html, "p")).toContain("300 kcal por día, suma parcial");
-  });
-
-  it("busca por alimento sin tildes y deja solo los estantes con resultados", () => {
-    const html = shelves("ZAPALLO");
-    expect(headings(html)).toEqual(["Planes de un día"]);
-    expect(html.match(/<a /g)).toHaveLength(1);
-  });
-
-  it("busca por el nombre de una comida", () => {
-    expect(shelves("cena").match(/<a /g)).toHaveLength(2);
+  it("busca por alimento, deja los grupos con resultados y dice dónde está", () => {
+    const groups = groupPlans(filterPlans(MENUS, "LENTEJÁS"));
+    const html = renderToStaticMarkup(<MenuList groups={groups} query="LENTEJÁS" current="dia" onPick={vi.fn()} onKeyDown={vi.fn()} listRef={createRef()} />);
+    expect(rows(html).map(words)).toEqual(["Vegetariana Almuerzo del martes: lentejas 896 kcal por día en promedio"]);
+    expect(html).not.toContain(">Un día<");
+    // El elegido no está entre los resultados: la lista no dice que lo esté.
+    expect(html).not.toContain("aria-activedescendant");
   });
 
   it("sin resultados repite lo buscado y ofrece borrarlo", () => {
-    const html = shelves(" sushi ");
-    expect(html).toContain("No hay plantillas con “sushi”.");
+    const html = renderToStaticMarkup(<NoMatches query=" sushi " onClear={vi.fn()} />);
+    expect(html).toContain("No hay menús con “sushi”");
     expect(html).toContain("Borrar la búsqueda</button>");
-    expect(html).not.toContain("<a ");
+  });
+});
+
+describe("la elección", () => {
+  const selected = (html: string) => rows(html).filter((r) => r.includes('aria-selected="true"')).map((r) => /id="menu-([^"]+)"/.exec(r)![1]);
+  it("sin nada en la dirección muestra el primero de la lista, sin abrirlo en el teléfono", () => {
+    const html = view();
+    expect(selected(html)).toEqual(["dia"]);
+    expect(html).toContain('data-open="false"');
+    expect(html).toMatch(/role="listbox"[^>]*aria-activedescendant="menu-dia"/);
+  });
+  it("con un menú en la dirección abre ese", () => {
+    const html = view({ initialMenu: "semana" });
+    expect(selected(html)).toEqual(["semana"]);
+    expect(html).toContain('data-open="true"');
+    expect(reader(html)).toMatch(/<h2[^>]*>Vegetariana<\/h2>/);
+  });
+  it("uno que ya no existe no rompe: vuelve al primero", () => {
+    const html = view({ initialMenu: "borrado" });
+    expect(selected(html)).toEqual(["dia"]);
+    expect(html).toContain('data-open="false"');
+  });
+});
+
+describe("el menú abierto", () => {
+  it("se lee: total, nota, comidas con kcal, alimentos con medida y gramos, y sus textos", () => {
+    const html = reader(view({ initialMenu: "dia" }));
+    const text = words(html);
+    expect(text).toContain("1.820 kcal por día, suma parcial Con horarios ordenados.");
+    expect(text).toContain("Desayuno 412 kcal Leche 1 taza 200 g Pan Tostado 50 g");
+    expect(text).toContain("Cena Sopa a gusto");
+    expect(text).toContain("Colación Elegí una, 120 kcal en promedio Fruta Yogur");
+    expect(text).toContain("Recomendaciones Agua. Caminar.");
+    expect(html).toMatch(/<a [^>]*href="\/plantillas\/dia"[^>]*>Editar<\/a>/);
+  });
+
+  it("lo que no se sabe no se muestra como 0", () => {
+    const text = words(reader(view({ initialMenu: "texto" })));
+    expect(text).toContain("Sin cantidades");
+    expect(text).not.toMatch(/\b0 kcal/);
+  });
+
+  it("una semana abre en su primer día cargado, y Editar lleva a ese día", () => {
+    const html = reader(view({ initialMenu: "semana" }));
+    expect(html).toMatch(/role="radiogroup"[^>]*aria-label="Día de la semana"/);
+    expect(html).toMatch(/aria-checked="true"[^>]*aria-label="Martes"|aria-label="Martes"[^>]*aria-checked="true"/);
+    expect(html).toContain('aria-label="Lunes, sin cargar"');
+    expect(words(html)).toContain("Martes, 912 kcal");
+    expect(words(html)).toContain("Lentejas");
+    expect(words(html)).not.toContain("Garbanzos");
+    expect(html).toContain('href="/plantillas/semana?dia=mar"');
+  });
+
+  it("un día con algo sin contar lo dice, como el total", () => {
+    const [week] = MENUS;
+    const partial = { ...week!, days: week!.days!.map((day) => ({ ...day, partial: day.kcal !== null })) };
+    expect(words(reader(view({ menus: [partial] })))).toContain("Martes, 912 kcal, suma parcial");
+  });
+
+  it("un borrador también muestra las notas de la profesional", () => {
+    const draft = { ...MENUS[3]!, notes: "Con horarios fijos" };
+    expect(words(reader(view({ menus: [draft] })))).toContain("para poder usarlo. Con horarios fijos");
+  });
+
+  it("uno sin terminar dice qué falta y su acción es terminarlo", () => {
+    const draft = reader(view({ initialMenu: "borrador" }));
+    expect(words(draft)).toContain("Borrador. Revisá los 7 avisos y publicalo para poder usarlo.");
+    expect(draft).toMatch(/<a [^>]*href="\/plantillas\/borrador"[^>]*>Revisar borrador<\/a>/);
+    const blank = reader(view({ initialMenu: "nuevo" }));
+    expect(words(blank)).toContain("Sin comidas Agregá las comidas para poder usarlo.");
+    expect(blank).toMatch(/>Agregar comidas<\/a>/);
+  });
+
+  it("no ofrece lo que todavía no existe", () => {
+    expect(view({ initialMenu: "dia" })).not.toMatch(/Usar con un paciente|Ver como PDF|Importar un PDF/);
+  });
+
+  it("el blur del borde es dibujo: no lo lee nadie", () => {
+    for (const m of view().matchAll(/<div[^>]*class="[^"]*edge-blur[^"]*"[^>]*>/g)) expect(m[0]).toContain("aria-hidden");
   });
 });

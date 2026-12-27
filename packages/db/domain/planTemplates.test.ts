@@ -368,6 +368,10 @@ describe("listTemplatesWithMeals", () => {
     expect(items).toMatchObject({ customLabel: true, quantityGrams: true, weekday: true, portions: true });
     expect(items.food.select).toMatchObject({ name: true, kcalPer100: true });
     expect(items.recipe.select).toMatchObject({ name: true, yieldPortions: true });
+    // Lo que se lee en Plantillas: medidas caseras, textos y cuántos avisos del importador quedan.
+    expect(items).toMatchObject({ notes: true, measureQty: true, measureName: true, measurePlural: true, measureGrams: true });
+    expect(args.select.sections).toEqual({ orderBy: { order: "asc" }, select: { id: true, title: true, body: true } });
+    expect(args.select.importHints).toBe(true);
     // La lista no necesita los micronutrientes: son un JSON por alimento.
     expect(JSON.stringify(items)).not.toContain("nutrients");
   });

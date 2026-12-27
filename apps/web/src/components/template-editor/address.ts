@@ -9,7 +9,17 @@ type Params = Record<string, string | null>;
  */
 export function addressWriter(read: () => string, replace: (href: string) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const cancel = () => clearTimeout(timer);
+  let waiting: Params | null = null;
+  const cancel = () => {
+    clearTimeout(timer);
+    waiting = null;
+  };
+  /** Escribe ya lo que estaba esperando. */
+  const flush = () => {
+    const params = waiting;
+    cancel();
+    if (params) write(params);
+  };
 
   function write(params: Params) {
     const url = new URL(read());
@@ -19,9 +29,12 @@ export function addressWriter(read: () => string, replace: (href: string) => voi
 
   return {
     cancel,
+    flush,
     update(params: Params, live: boolean) {
       cancel();
-      if (!live) timer = setTimeout(() => write(params), SETTLE_MS);
+      if (live) return;
+      waiting = params;
+      timer = setTimeout(flush, SETTLE_MS);
     },
   };
 }

@@ -71,8 +71,8 @@ export interface PlanDayShape extends PlanMeasure {
   meals: PlanMealShape[];
 }
 
-/** El estante de la plantilla. */
-export type PlanKind = "DAY" | "WEEK" | "OPTIONS" | "UNFINISHED";
+/** El grupo de la plantilla en la lista. */
+export type PlanKind = "DAY" | "WEEK" | "UNFINISHED";
 /** Por qué no hay kcal. */
 export type PlanMissing = "MEALS" | "FOODS" | "DAYS" | "QUANTITIES";
 
@@ -185,27 +185,13 @@ export function planShape({ status, meals: source }: PlanShapeSource): PlanShape
 
   let kind: PlanKind = "DAY";
   if (status === "DRAFT" || (missing !== null && missing !== "QUANTITIES")) kind = "UNFINISHED";
-  else if (optionsOnly) kind = "OPTIONS";
   else if (weekly) kind = "WEEK";
 
   return { kind, weekly, optionsOnly, days, kcal, macros, partial: kcal !== null && meals.some((meal) => isPartial(meal.isOptions, meal.items)), missing };
 }
 
 export const PLAN_SHAPE_TEXT = {
-  kinds: {
-    DAY: "Planes de un día", WEEK: "Planes de la semana", OPTIONS: "Opciones para elegir", UNFINISHED: "Para terminar",
-  } satisfies Record<PlanKind, string>,
-  /** Qué es cada estante. */
-  about: {
-    DAY: "El mismo menú todos los días",
-    WEEK: "Un menú para cada día",
-    OPTIONS: "Varias opciones por comida, se elige una",
-    UNFINISHED: "Les falta algo para poder usarlas",
-  } satisfies Record<PlanKind, string>,
-  toReview: "Borrador para revisar",
-  noMeals: "Todavía no tiene comidas",
-  howToRead: "En cada plan, la columna más alta es la comida con más kcal. Los colores dicen de dónde salen:",
-  mealCount: (n: number) => (n === 1 ? "1 comida" : `${n} comidas`),
+  kinds: { DAY: "Un día", WEEK: "Semana completa", UNFINISHED: "Para terminar" } satisfies Record<PlanKind, string>,
   missing: {
     MEALS: "Sin comidas",
     FOODS: "Sin alimentos",
@@ -213,12 +199,10 @@ export const PLAN_SHAPE_TEXT = {
     QUANTITIES: "Sin cantidades",
   } satisfies Record<PlanMissing, string>,
   noKcal: "sin kcal",
-  partial: "Suma parcial",
   search: "Nombre o alimento",
   clearSearch: "Borrar la búsqueda",
-  noMatches: (query: string) => `No hay plantillas con “${query}”.`,
-  count: (n: number, total: number) => `${n === total ? total : `${n} de ${total}`} ${total === 1 ? "plantilla" : "plantillas"}`,
-  drafts: (n: number) => (n === 1 ? "1 borrador para revisar" : `${n} borradores para revisar`),
+  noMatches: (query: string) => `No hay menús con “${query}”`,
+  count: (n: number) => (n === 1 ? "1 menú" : `${n} menús`),
 } as const;
 
 const integerFormat = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0, useGrouping: true });
@@ -338,15 +322,16 @@ export function shortMealNames(names: readonly string[]): string[] {
 const collator = new Intl.Collator("es", { sensitivity: "base" });
 const KINDS = Object.keys(PLAN_SHAPE_TEXT.kinds) as PlanKind[];
 
-/** Los estantes con algo, cada uno de menos a más kcal (sin kcal, al final). */
-export function groupPlans<T extends { title: string; shape: PlanShape }>(plans: readonly T[]): { kind: PlanKind; title: string; plans: T[] }[] {
+/** Los grupos con algo, cada uno de menos a más kcal (sin kcal, al final). Entre los de un día, los que son solo opciones van después. */
+export function groupPlans<T extends { title: string; shape: Pick<PlanShape, "kind" | "kcal" | "optionsOnly"> }>(plans: readonly T[]): { kind: PlanKind; title: string; plans: T[] }[] {
+  const loose = ({ shape }: T) => Number(shape.kind === "DAY" && shape.optionsOnly);
   const order = ({ shape }: T) => shape.kcal ?? Number.MAX_VALUE;
   return KINDS.map((kind) => ({
     kind,
     title: PLAN_SHAPE_TEXT.kinds[kind],
     plans: plans
       .filter((plan) => plan.shape.kind === kind)
-      .sort((a, b) => order(a) - order(b) || collator.compare(a.title, b.title)),
+      .sort((a, b) => loose(a) - loose(b) || order(a) - order(b) || collator.compare(a.title, b.title)),
   })).filter((group) => group.plans.length > 0);
 }
 

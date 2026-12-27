@@ -1,0 +1,147 @@
+/* Plantillas: la lista y, al lado, el menú que se lee. Ocupa todo el workspace; cada lado tiene su scroll. */
+#contenido:has(> .menus-screen) {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+/* Sin el fundido de entrada del panel (globals.css): queda aplicado para siempre y, sin placa de video, Chrome pinta de negro las
+   esquinas redondeadas del workspace. */
+#contenido > .menus-screen {
+  animation: none;
+}
+.menus-screen {
+  --bar: 4.5rem;
+  position: relative;
+  height: calc(100dvh - 3.5rem); /* menos la barra del panel */
+  overflow: clip;
+  background: hsl(var(--background));
+}
+@media (min-width: 768px) {
+  .menus-screen {
+    display: grid;
+    grid-template-columns: 21rem minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+@media (min-width: 1024px) {
+  #contenido:has(> .menus-screen) {
+    flex: 1;
+  }
+  .menus-screen {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+}
+@media (min-width: 1200px) {
+  .menus-screen {
+    grid-template-columns: 25rem minmax(0, 1fr);
+  }
+}
+
+/* En el teléfono el menú entra desde la derecha, sobre la lista (use-push.ts). Acá, solo cómo queda en cada extremo. */
+@media (max-width: 767px) {
+  .menus-screen {
+    --bar: 3.75rem;
+  }
+  .menus-list,
+  .menu-reader {
+    position: absolute;
+    inset: 0;
+  }
+  .menu-reader {
+    z-index: 3;
+    background: hsl(var(--background));
+  }
+  .menus-screen[data-open="false"] .menu-reader {
+    visibility: hidden;
+    transform: translateX(100%);
+  }
+  .menus-screen[data-open="true"] .menus-list {
+    visibility: hidden;
+  }
+}
+
+/* La columna que se lee: centrada, pero en una pantalla muy ancha se queda cerca de la lista. */
+.menu-column {
+  max-width: 42.5rem;
+  margin-inline: max(0px, min((100% - 42.5rem) / 2, 8rem)) auto;
+}
+
+/* Una comida: su nombre al costado y lo que se come al lado; en una columna angosta, arriba. */
+.menu-meals {
+  container-type: inline-size;
+}
+.menu-meal {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  column-gap: 1.5rem;
+  padding-block: 1.25rem;
+  border-top: 1px solid hsl(var(--border));
+}
+@container (max-width: 30rem) {
+  .menu-meal {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.375rem;
+  }
+  .menu-meal > header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .menu-meal > header > div {
+    text-align: right;
+  }
+}
+
+/* El nombre en la barra se enfoca cuando el título grande ya pasó por debajo. */
+.menu-bar-title {
+  opacity: 0;
+  filter: blur(6px);
+  transform: translateY(0.5rem);
+  transition:
+    opacity 200ms ease-out,
+    filter 280ms var(--ease-out),
+    transform 280ms var(--ease-out);
+}
+[data-titled] > .menu-bar-title {
+  opacity: 1;
+  filter: none;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-bar-title {
+    filter: none;
+    transform: none;
+    transition: opacity var(--duration-fade) ease-out;
+  }
+}
+
+/* «Nuevo menú»: lo de atrás pierde el foco mientras el diálogo lo toma. Solo para este diálogo: el scrim es el de todos. */
+:root:has(.new-menu-dialog) [data-scrim] {
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.new-menu-dialog > :not(button) {
+  animation: new-menu-focus 280ms var(--ease-out) backwards;
+}
+@keyframes new-menu-focus {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .new-menu-dialog > :not(button) {
+    animation: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root:has(.new-menu-dialog) [data-scrim] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
