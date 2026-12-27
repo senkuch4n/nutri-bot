@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({ prisma: {} as Record<string, any> }));
 vi.mock("../index", () => ({ prisma: mocks.prisma }));
 
 import {
-  TemplateNotPublishedError, applyTemplateToPatient, listTemplates, getTemplate, createTemplate,
+  TemplateNotPublishedError, applyTemplateToPatient, listTemplates, listTemplatesWithMeals, getTemplate, createTemplate,
   updateTemplate, deleteTemplate, addTemplateMeal, deleteTemplateMeal, getTemplateMeal,
   addTemplateMealItem, deleteTemplateMealItem,
 } from "./planTemplates";
@@ -176,6 +176,51 @@ describe("direct template ownership", () => {
   });
 });
 
+describe("markTemplateReviewed: la fecha de la última edición", () => {
+  const OLD = new Date("2026-01-01T00:00:00Z");
+  type Row = { id: string; tenantId: string; status: string; origin: string; reviewedAt: Date | null; updatedAt: Date };
+  const row = (extra: Partial<Row> = {}): Row =>
+    ({ id: "tpl1", tenantId: "tenantA", status: "PUBLISHED", origin: "MANUAL", reviewedAt: null, updatedAt: OLD, ...extra });
+
+  /** updateMany sobre filas en memoria, con el @updatedAt de Prisma. */
+  async function touch(before: Row, id = "tpl1", tenantId: string | undefined = "tenantA") {
+    const rows = [{ ...before }];
+    p().planTemplate.updateMany.mockImplementation(async ({ where, data }: { where: Partial<Row>; data: Partial<Row> }) => {
+      const hit = rows.filter((r) => Object.entries(where).every(([key, value]) => r[key as keyof Row] === value));
+      for (const r of hit) Object.assign(r, { updatedAt: new Date() }, data);
+      return { count: hit.length };
+    });
+    await markTemplateReviewed(id, tenantId);
+    return rows[0]!;
+  }
+
+  it("una plantilla hecha a mano: cambia updatedAt y no se marca revisada", async () => {
+    const after = await touch(row());
+    expect(after.updatedAt.getTime()).toBeGreaterThan(OLD.getTime());
+    expect(after).toEqual({ ...row(), updatedAt: after.updatedAt });
+  });
+
+  it("un borrador importado sin revisar: cambian las dos fechas y nada más", async () => {
+    const draft = row({ status: "DRAFT", origin: "IMPORT" });
+    const after = await touch(draft);
+    expect(after.reviewedAt).toBeInstanceOf(Date);
+    expect(after.updatedAt.getTime()).toBeGreaterThan(OLD.getTime());
+    expect(after).toEqual({ ...draft, reviewedAt: after.reviewedAt, updatedAt: after.updatedAt });
+  });
+
+  it("un borrador ya revisado conserva la fecha de su revisión", async () => {
+    const after = await touch(row({ status: "DRAFT", origin: "IMPORT", reviewedAt: OLD }));
+    expect(after.reviewedAt).toBe(OLD);
+    expect(after.updatedAt.getTime()).toBeGreaterThan(OLD.getTime());
+  });
+
+  it("una plantilla de otro consultorio o que no existe: no escribe nada", async () => {
+    const foreign = row({ tenantId: "tenantB", status: "DRAFT", origin: "IMPORT" });
+    expect(await touch(foreign)).toEqual(foreign);
+    expect(await touch(row(), "missing")).toEqual(row());
+  });
+});
+
 
 // HU-025b-1: applyTemplateToPatient ya no tiene camino sin tenant. Los casos de copia corren con el
 // consultorio de la plantilla y de la paciente (los dos mockeados como propios).
@@ -304,6 +349,27 @@ describe("HU-020 listTemplates", () => {
     p().planTemplate.findMany.mockResolvedValue([]);
     await listTemplates({ status: "PUBLISHED" });
     expect(p().planTemplate.findMany.mock.calls[0][0].where).toEqual({ status: "PUBLISHED" });
+  });
+});
+
+describe("listTemplatesWithMeals", () => {
+  it("una sola consulta, solo del consultorio, con la fecha de edición y las comidas en orden", async () => {
+    const rows = [template];
+    p().planTemplate.findMany.mockResolvedValue(rows);
+    expect(await listTemplatesWithMeals("tenantA")).toBe(rows);
+    expect(p().planTemplate.findMany).toHaveBeenCalledOnce();
+    const args = p().planTemplate.findMany.mock.calls[0][0];
+    expect(args.where).toEqual({ tenantId: "tenantA" });
+    expect(args.select).toMatchObject({ id: true, title: true, notes: true, status: true, origin: true, reviewedAt: true, updatedAt: true });
+    expect(args.select.meals.orderBy).toEqual({ order: "asc" });
+    expect(args.select.meals.select).toMatchObject({ id: true, name: true, mode: true, isOptions: true });
+    expect(args.select.meals.select.items.orderBy).toEqual({ order: "asc" });
+    const items = args.select.meals.select.items.select;
+    expect(items).toMatchObject({ customLabel: true, quantityGrams: true, weekday: true, portions: true });
+    expect(items.food.select).toMatchObject({ name: true, kcalPer100: true });
+    expect(items.recipe.select).toMatchObject({ name: true, yieldPortions: true });
+    // La lista no necesita los micronutrientes: son un JSON por alimento.
+    expect(JSON.stringify(items)).not.toContain("nutrients");
   });
 });
 
