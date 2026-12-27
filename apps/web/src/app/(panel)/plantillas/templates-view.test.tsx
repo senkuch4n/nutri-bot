@@ -18,7 +18,8 @@ const template = (
 ): TemplateView => ({
   id, title, draft, imported,
   updatedAt: new Date(Date.UTC(2026, 0, day)),
-  searchText: planSearchText({ title, notes: null, foods }),
+  edited: `Editada el ${day} ene`,
+  searchText: planSearchText({ title, notes: null, meals: meals.map((m) => m.name), foods }),
   shape: planShape({ status: draft ? "DRAFT" : "PUBLISHED", meals }),
 });
 
@@ -33,14 +34,17 @@ const LIBRARY = [
 ];
 const view = (templates = LIBRARY) => renderToStaticMarkup(<TemplatesView templates={templates} />);
 const shelves = (query: string) => renderToStaticMarkup(<TemplateShelves templates={LIBRARY} currentId="dia" query={query} onClear={() => {}} />);
-const surface = (html: string) => /<section aria-label="La última que editaste"[\s\S]*?Ver plantilla<\/a>/.exec(html)?.[0] ?? "";
+const surface = (html: string) => /<section aria-label="Descenso gradual"[\s\S]*?Ver plantilla<\/a>/.exec(html)?.[0] ?? "";
 const tile = (html: string, id: string) => new RegExp(`<a [^>]*href="/plantillas/${id}"[\\s\\S]*?</a>`).exec(html)?.[0] ?? "";
 const headings = (html: string) => [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((m) => m[1]);
 
 describe("TemplatesView", () => {
   it("la superficie muestra la última editada que está terminada, con sus comidas, sus kcal y el link", () => {
     const html = surface(view());
-    expect(html).toContain("Descenso gradual");
+    // La fecha de la que se ve: hay un borrador editado después, y pudo editarla otra persona del equipo.
+    expect(html).toContain(">Editada el 5 ene<");
+    expect(view()).not.toContain("La última que editaste");
+    expect(html).toMatch(/<h2[^>]*>Descenso gradual<\/h2>/);
     expect(html).toMatch(/Desayuno[\s\S]*400[\s\S]*Cena[\s\S]*1\.200/);
     expect(html).toContain("1.600");
     expect(html).toContain("kcal por día");
@@ -65,7 +69,7 @@ describe("TemplatesView", () => {
     expect(html).toContain("Todavía no creaste ninguna plantilla");
     expect(html).toContain("Nueva plantilla");
     expect(html).not.toContain('type="search"');
-    expect(html).not.toContain("La última que editaste");
+    expect(html).not.toContain("Editada el");
   });
 });
 
@@ -103,6 +107,10 @@ describe("TemplateShelves", () => {
     const html = shelves("ZAPALLO");
     expect(headings(html)).toEqual(["Un día"]);
     expect(html.match(/<a /g)).toHaveLength(1);
+  });
+
+  it("busca por el nombre de una comida", () => {
+    expect(shelves("cena").match(/<a /g)).toHaveLength(2);
   });
 
   it("la escala es la de toda la biblioteca: buscar no cambia el alto de las pilas", () => {

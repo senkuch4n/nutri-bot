@@ -11,7 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/primitives/dropdown-menu";
-import { Alert, Button, Card } from "@/components/ui";
+import { Button } from "@/components/ui";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import { LinkRecipeDialog } from "./link-recipe-dialog";
@@ -20,10 +20,13 @@ import type { TemplateReviewProps } from "./types";
 
 /** Textos sin ubicar más largos que esto se muestran plegados (line-clamp-3). */
 const LONG_UNPLACED = 200;
+const ROW = "flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-black/[0.08] py-2.5";
+const PILL = "rounded-full bg-background max-lg:h-11";
+const PLAIN = "rounded-full max-lg:h-11";
 
 /**
- * HU-020 (SDD 7.2): bloque de revisión de un borrador importado de PDF: banner con "Publicar
- * plantilla", avisos del importador y "Texto sin ubicar". Solo se monta si la plantilla es borrador.
+ * HU-020 (SDD 7.2): revisión de un borrador importado de PDF: "Publicar plantilla", el texto sin ubicar que
+ * la frena y los avisos del importador. Solo se monta si la plantilla es borrador.
  */
 export function TemplateReview({ templateId, hints, meals, sections }: TemplateReviewProps) {
   const [pending, startTransition] = useTransition();
@@ -41,56 +44,49 @@ export function TemplateReview({ templateId, hints, meals, sections }: TemplateR
   }
 
   return (
-    <div className="mb-8 space-y-4">
-      <Alert tone="warning">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 flex-1 text-pretty">{PLAN_IMPORT_TEXT.banner}</p>
-          <div className="flex flex-col items-start gap-1 sm:items-end">
-            <Button
-              type="button"
-              size="lg"
-              loading={pending}
-              disabled={blocked > 0}
-              aria-describedby={blocked > 0 ? blockedId : undefined}
-              onClick={publish}
-            >
-              {pending ? PLAN_IMPORT_TEXT.publishing : PLAN_IMPORT_TEXT.publishButton}
-            </Button>
-            {blocked > 0 ? (
-              <p id={blockedId} className="text-footnote text-muted-foreground">
-                {PLAN_IMPORT_TEXT.publishBlocked(blocked)}
-              </p>
-            ) : null}
-          </div>
+    <section
+      aria-label="Revisión del borrador"
+      className="mt-5 rounded-[1.375rem] bg-warning-muted px-5 py-4 more-contrast:border more-contrast:border-input"
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="min-w-0">
+          <p className="text-pretty">{PLAN_IMPORT_TEXT.banner}</p>
+          {blocked > 0 ? <p id={blockedId} className="mt-0.5 font-medium">{PLAN_IMPORT_TEXT.publishBlocked(blocked)}</p> : null}
         </div>
-      </Alert>
-
-      {notices.length > 0 ? (
-        <Card padding="none">
-          <details open className="group">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-6 py-3 text-headline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-              {PLAN_IMPORT_TEXT.hintsTitle(notices.length)}
-              <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
-            </summary>
-            <ul className="divide-y border-t">
-              {notices.map((hint) => (
-                <HintRow key={hint.id} templateId={templateId} hint={hint} />
-              ))}
-            </ul>
-          </details>
-        </Card>
-      ) : null}
+        <Button
+          type="button"
+          loading={pending}
+          disabled={blocked > 0}
+          aria-describedby={blocked > 0 ? blockedId : undefined}
+          onClick={publish}
+          className="h-11 shrink-0 rounded-full px-5 disabled:bg-background disabled:text-muted-foreground disabled:opacity-100"
+        >
+          {pending ? PLAN_IMPORT_TEXT.publishing : PLAN_IMPORT_TEXT.publishButton}
+        </Button>
+      </div>
 
       {unplaced.length > 0 ? (
-        <Card title={PLAN_IMPORT_TEXT.unplacedTitle} padding="none">
-          <ul className="divide-y">
-            {unplaced.map((hint) => (
-              <UnplacedRow key={hint.id} templateId={templateId} hint={hint} meals={meals} sections={sections} />
+        <ul aria-label={PLAN_IMPORT_TEXT.unplacedTitle} className="mt-3">
+          {unplaced.map((hint) => (
+            <UnplacedRow key={hint.id} templateId={templateId} hint={hint} meals={meals} sections={sections} />
+          ))}
+        </ul>
+      ) : null}
+
+      {notices.length > 0 ? (
+        <details className={cn("group border-t border-black/[0.08] pt-1", unplaced.length === 0 && "mt-3")}>
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg font-medium [&::-webkit-details-marker]:hidden">
+            <ChevronDown className="size-4 -rotate-90 transition-transform duration-release ease-out-soft group-open:rotate-0 motion-reduce:transition-none" aria-hidden />
+            {PLAN_IMPORT_TEXT.hintsTitle(notices.length)}
+          </summary>
+          <ul>
+            {notices.map((hint) => (
+              <HintRow key={hint.id} templateId={templateId} hint={hint} />
             ))}
           </ul>
-        </Card>
+        </details>
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -107,15 +103,15 @@ function HintRow({ templateId, hint }: { templateId: string; hint: TemplateImpor
 
   const isSuggestion = hint.kind === "RECIPE_SUGGESTION";
   return (
-    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3">
-      <p className="min-w-0 flex-1 text-pretty text-callout [overflow-wrap:anywhere]">{templateHintText(hint)}</p>
-      <div className="flex shrink-0 items-center gap-2">
+    <li className={ROW}>
+      <p className="min-w-0 flex-1 text-pretty [overflow-wrap:anywhere]">{templateHintText(hint)}</p>
+      <div className="flex shrink-0 items-center gap-1">
         {isSuggestion && hint.itemId ? (
           <>
-            <Button type="button" variant="tinted" onClick={() => setLinking(true)} disabled={pending}>
+            <Button type="button" variant="secondary" className={PILL} onClick={() => setLinking(true)} disabled={pending}>
               {PLAN_IMPORT_TEXT.recipeLink}
             </Button>
-            <Button type="button" variant="ghost" loading={pending} onClick={dismiss}>
+            <Button type="button" variant="ghost" className={PLAIN} loading={pending} onClick={dismiss}>
               {PLAN_IMPORT_TEXT.recipeKeepText}
             </Button>
             <LinkRecipeDialog
@@ -128,7 +124,7 @@ function HintRow({ templateId, hint }: { templateId: string; hint: TemplateImpor
             />
           </>
         ) : (
-          <Button type="button" variant="ghost" loading={pending} onClick={dismiss}>
+          <Button type="button" variant="ghost" className={PLAIN} loading={pending} onClick={dismiss}>
             {PLAN_IMPORT_TEXT.hintDone}
           </Button>
         )}
@@ -169,20 +165,22 @@ function UnplacedRow({
   }
 
   return (
-    <li className="px-6 py-4">
-      <p className="text-footnote text-muted-foreground">{PLAN_IMPORT_TEXT.unplacedPage(hint.page)}</p>
-      <p id={textId} className={cn("mt-1 whitespace-pre-line text-body [overflow-wrap:anywhere]", long && !expanded && "line-clamp-3")}>
-        {hint.text}
-      </p>
-      {long ? (
-        <Button type="button" variant="link" aria-expanded={expanded} aria-controls={textId} onClick={() => setExpanded((v) => !v)}>
-          {expanded ? PLAN_IMPORT_TEXT.showLess : PLAN_IMPORT_TEXT.showMore}
-        </Button>
-      ) : null}
-      <div className="mt-3 flex flex-wrap gap-2">
+    <li className={ROW}>
+      <div className="min-w-0 flex-1 basis-60">
+        <p id={textId} className={cn("whitespace-pre-line text-pretty [overflow-wrap:anywhere]", long && !expanded && "line-clamp-3")}>
+          {hint.text}
+        </p>
+        {long ? (
+          <Button type="button" variant="link" aria-expanded={expanded} aria-controls={textId} onClick={() => setExpanded((v) => !v)}>
+            {expanded ? PLAN_IMPORT_TEXT.showLess : PLAN_IMPORT_TEXT.showMore}
+          </Button>
+        ) : null}
+        <p className="text-subheadline text-muted-foreground-vibrant">{PLAN_IMPORT_TEXT.unplacedPage(hint.page)}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button type="button" variant="secondary" disabled={pending}>
+            <Button type="button" variant="secondary" className={PILL} disabled={pending}>
               {PLAN_IMPORT_TEXT.moveTo}
               <ChevronDown aria-hidden />
             </Button>
@@ -194,7 +192,7 @@ function UnplacedRow({
             <DropdownMenuItem onSelect={() => setMoveTo("section")}>{PLAN_IMPORT_TEXT.moveToSection}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button type="button" variant="danger" loading={pending} onClick={discard}>
+        <Button type="button" variant="ghost" className={PLAIN} loading={pending} onClick={discard}>
           {PLAN_IMPORT_TEXT.discard}
         </Button>
       </div>

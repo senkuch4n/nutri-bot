@@ -15,6 +15,7 @@ import { useOverflowEdges } from "@/components/shell/use-overflow-edges";
 import { Badge, Button, ButtonLink, EmptyState, cn } from "@/components/ui";
 import { NewTemplateDialog } from "./new-template-dialog";
 import { PlantillasTabs } from "./plantillas-tabs";
+import { TEMPLATES_GRID, TEMPLATES_SIDE, TEMPLATES_SURFACE } from "./templates-frame";
 
 const T = PLAN_SHAPE_TEXT;
 
@@ -26,6 +27,8 @@ export interface TemplateView {
   /** HU-020: "Importada de PDF · sin revisar / · revisada", o null si se hizo a mano. */
   imported: string | null;
   updatedAt: Date;
+  /** planEditedText(…) */
+  edited: string;
   /** planSearchText(…) */
   searchText: string;
   shape: PlanShape;
@@ -80,26 +83,19 @@ export function TemplatesView({ templates }: { templates: readonly TemplateView[
       </header>
 
       {last ? (
-        <div className="lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[20rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-x-8 xl:grid-cols-[25rem_minmax(0,1fr)] xl:gap-x-11">
+        <div className={TEMPLATES_GRID}>
           <PlanSurface
-            tag={T.lastEdited}
+            tag={last.edited}
             title={last.title}
             shape={last.shape}
-            className="mb-6 h-[26rem] lg:mb-0 lg:h-auto"
+            className={TEMPLATES_SURFACE}
             action={
               <ButtonLink href={`/plantillas/${last.id}`} aria-label={`${T.open}: ${last.title}`} className="h-11 shrink-0 rounded-full px-5">
                 {T.open}
               </ButtonLink>
             }
           />
-          {/* Los márgenes negativos dejan lugar al fondo de la plantilla apuntada y llevan el scroll hasta el borde. */}
-          <div
-            ref={listRef}
-            className={cn(
-              "min-w-0 [container-type:inline-size] lg:-ml-3 lg:-mr-10 lg:overflow-y-auto lg:overscroll-contain lg:pb-8 lg:pl-3 lg:pr-10",
-              "lg:data-[more-below]:[mask-image:linear-gradient(to_top,transparent,black_3rem)]",
-            )}
-          >
+          <div ref={listRef} className={TEMPLATES_SIDE}>
             <div>
               <TemplateShelves
                 templates={templates}

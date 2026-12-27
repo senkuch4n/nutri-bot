@@ -205,8 +205,8 @@ describe("SARA2-only new food selections", () => {
     const page = await TemplatePage({ params: Promise.resolve({ id: "template" }) });
     expect(mocks.getTemplate).toHaveBeenCalledWith("template", "tenant");
     expect(mocks.listFoods).toHaveBeenCalledWith(ANY_TENANT, { activeOnly: true, source: "SARA2" });
-    expect(propsWith(page, "ownerField")[0]?.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100 }]);
-    expect(propsWith(page, "ownerField")[0]?.meals).toMatchObject([{ items: [{ foodId: "own", foodName: "Historical food" }] }]);
+    expect(propsWith(page, "foods")[0]?.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100 }]);
+    expect(propsWith(page, "foods")[0]?.meals).toMatchObject([{ items: [{ foodId: "own", foodName: "Historical food" }] }]);
   });
 
   it("limits the main food catalog to SARA2, including inactive records", async () => {

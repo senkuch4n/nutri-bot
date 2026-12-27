@@ -1,8 +1,10 @@
 /**
  * La forma de una plantilla: qué comidas tiene su día (o cada día de su semana) y cuántas kcal vale cada una. Es lo que
  * dibuja Plantillas. Las cuentas son las de weekly-menu.ts, las mismas que muestra la plantilla abierta. `null` es "no se
- * sabe" (texto libre, sin cantidades) y nunca se cuenta como cero.
+ * sabe" (texto libre, sin cantidades) y nunca se muestra como cero. En las sumas no aporta nada: el promedio de una semana
+ * cuenta igual un día cargado solo con texto libre, como la plantilla abierta.
  */
+import type { Macros } from "./nutrition";
 import { foodSearchText, matchesFoodQuery } from "./food-search";
 import type { TemplateStatusKey } from "./plan-templates";
 import {
@@ -36,6 +38,8 @@ export interface PlanDayShape {
   weekday: Weekday | null;
   kcal: number | null;
   meals: PlanMealShape[];
+  /** Hay algo sin kcal que la suma de este día no cuenta. */
+  partial: boolean;
 }
 
 /** El estante de la plantilla. */
@@ -57,6 +61,11 @@ export interface PlanShape {
   missing: PlanMissing | null;
 }
 
+/** Una receta con todos los ingredientes sin contar da 0, pero no vale 0: no se sabe. */
+export function isKcalUnknown(macros: Macros | null, incomplete = false): boolean {
+  return macros === null || (incomplete && macros.kcal === 0);
+}
+
 function mealShape(meal: PlanShapeMeal, day: Weekday): PlanMealShape[] {
   const items = itemsForDay(meal, day);
   if (items.length === 0) return [];
@@ -70,20 +79,29 @@ function mealShape(meal: PlanShapeMeal, day: Weekday): PlanMealShape[] {
 }
 
 /** Al promedio de una comida para elegir no le falta nada porque una opción no tenga kcal. */
-function isPartial(meal: PlanShapeMeal): boolean {
+function isPartial(isOptions: boolean, items: readonly PlanShapeItem[]): boolean {
   return (
-    meal.items.some((item) => item.incomplete) ||
-    (meal.items.some((item) => item.macros === null) && !(meal.isOptions && meal.items.some((item) => item.macros)))
+    items.some((item) => item.incomplete) ||
+    (items.some((item) => item.macros === null) && !(isOptions && items.some((item) => item.macros)))
   );
 }
 
-export function planShape({ status, meals }: PlanShapeSource): PlanShape {
+export function planShape({ status, meals: source }: PlanShapeSource): PlanShape {
+  const meals = source.map((meal) => ({
+    ...meal,
+    items: meal.items.map((item) => (isKcalUnknown(item.macros, item.incomplete) ? { ...item, macros: null } : item)),
+  }));
   const totals = computeWeeklyTotals(meals);
   const weekly = totals.isWeekly;
   const days = (weekly ? WEEKDAYS : WEEKDAYS.slice(0, 1)).map((day): PlanDayShape => {
     const shapes = totals.loadedDays.includes(day) ? meals.flatMap((meal) => mealShape(meal, day)) : [];
     const known = shapes.some((meal) => meal.kcal !== null);
-    return { weekday: weekly ? day : null, kcal: known ? totals.days[day].macros.kcal : null, meals: shapes };
+    return {
+      weekday: weekly ? day : null,
+      kcal: known ? totals.days[day].macros.kcal : null,
+      meals: shapes,
+      partial: known && meals.some((meal) => isPartial(meal.isOptions, itemsForDay(meal, day))),
+    };
   });
   const known = days.some((day) => day.kcal !== null);
   const kcal = known && totals.weeklyAverage ? (weekly ? totals.weeklyAverage : totals.days.MON.macros).kcal : null;
@@ -100,7 +118,7 @@ export function planShape({ status, meals }: PlanShapeSource): PlanShape {
   else if (optionsOnly) kind = "OPTIONS";
   else if (weekly) kind = "WEEK";
 
-  return { kind, weekly, optionsOnly, days, kcal, partial: kcal !== null && meals.some(isPartial), missing };
+  return { kind, weekly, optionsOnly, days, kcal, partial: kcal !== null && meals.some((meal) => isPartial(meal.isOptions, meal.items)), missing };
 }
 
 export const PLAN_SHAPE_TEXT = {
@@ -113,7 +131,6 @@ export const PLAN_SHAPE_TEXT = {
   } satisfies Record<PlanMissing, string>,
   noKcal: "sin kcal",
   partial: "Suma parcial",
-  lastEdited: "La última que editaste",
   open: "Ver plantilla",
   search: "Nombre o alimento",
   clearSearch: "Borrar la búsqueda",
@@ -133,6 +150,29 @@ export function formatPlanKcal(kcal: number): string {
 export function planKcalUnit(shape: Pick<PlanShape, "weekly" | "optionsOnly">): string {
   if (shape.optionsOnly) return "kcal en promedio";
   return shape.weekly ? "kcal por día en promedio" : "kcal por día";
+}
+
+/** El número grande de la superficie y lo que dice al lado: de la plantilla entera, o de un día de su semana. */
+export function planFigure(shape: PlanShape, weekday: Weekday | null): { kcal: number | null; text: string; partial: boolean } {
+  const day = shape.days.find((d) => weekday !== null && d.weekday === weekday);
+  if (!day || shape.kcal === null) {
+    const text = shape.kcal === null ? PLAN_SHAPE_TEXT.missing[shape.missing ?? "QUANTITIES"] : planKcalUnit(shape);
+    return { kcal: shape.kcal, text, partial: shape.partial };
+  }
+  const { lower } = WEEKDAY_LABELS[day.weekday!];
+  const average = formatPlanKcal(shape.kcal);
+  if (day.kcal !== null) return { kcal: day.kcal, text: `kcal el ${lower}, ${average} en promedio`, partial: day.partial };
+  const why = day.meals.length > 0 ? PLAN_SHAPE_TEXT.missing.QUANTITIES : "Sin cargar";
+  return { kcal: null, text: `${why} el ${lower}. ${average} ${planKcalUnit(shape)}`, partial: false };
+}
+
+/** "Editada el 25 dic", en la zona del consultorio; con el año si no es el de `now`. */
+export function planEditedText(updatedAt: Date, timeZone: string, now: Date = new Date()): string {
+  const year = (date: Date) => new Intl.DateTimeFormat("es-AR", { year: "numeric", timeZone }).format(date);
+  const date = new Intl.DateTimeFormat("es-AR", {
+    day: "numeric", month: "short", timeZone, ...(year(updatedAt) === year(now) ? {} : { year: "numeric" }),
+  }).format(updatedAt);
+  return `Editada el ${date}`;
 }
 
 function describeMeal({ name, kcal, options }: PlanMealShape): string {
@@ -189,9 +229,9 @@ export function lastEditedPlan<T extends { shape: PlanShape; updatedAt: Date }>(
   return recent.find((plan) => plan.shape.kind !== "UNFINISHED") ?? recent[0];
 }
 
-/** Texto en el que se busca: nombre, notas y alimentos (recetas y texto libre incluidos). */
-export function planSearchText(plan: { title: string; notes: string | null; foods: readonly string[] }): string {
-  return foodSearchText([plan.title, plan.notes ?? "", ...new Set(plan.foods)].join(" "));
+/** Texto en el que se busca: nombre, notas, comidas y alimentos (recetas y texto libre incluidos). */
+export function planSearchText(plan: { title: string; notes: string | null; meals: readonly string[]; foods: readonly string[] }): string {
+  return foodSearchText([plan.title, plan.notes ?? "", ...new Set([...plan.meals, ...plan.foods])].join(" "));
 }
 
 export function filterPlans<T extends { searchText: string }>(plans: readonly T[], query: string): T[] {

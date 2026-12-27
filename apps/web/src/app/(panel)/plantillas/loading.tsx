@@ -1,5 +1,6 @@
+import { BrandSurface } from "@/components/brand-surface";
 import { Skeleton } from "@/components/primitives/skeleton";
-import { TEMPLATES_FRAME } from "./templates-frame";
+import { TEMPLATES_FRAME, TEMPLATES_GRID, TEMPLATES_SURFACE } from "./templates-frame";
 
 export default function PlantillasLoading() {
   return (
@@ -13,8 +14,8 @@ export default function PlantillasLoading() {
         <Skeleton className="h-11 w-40 shrink-0 rounded-full" />
       </div>
       {/* La superficie y, al lado, los estantes (templates-view.tsx). */}
-      <div className="lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[20rem_minmax(0,1fr)] lg:gap-x-8 xl:grid-cols-[25rem_minmax(0,1fr)] xl:gap-x-11">
-        <Skeleton className="mb-6 h-[26rem] rounded-[1.75rem] lg:mb-0 lg:h-auto" />
+      <div className={TEMPLATES_GRID}>
+        <BrandSurface className={`rounded-[1.75rem] ${TEMPLATES_SURFACE}`} />
         <div className="space-y-6 overflow-hidden">
           {[6, 2, 1].map((n) => (
             <div key={n}>
