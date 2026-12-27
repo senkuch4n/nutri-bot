@@ -31,6 +31,7 @@
     "seed": "dotenv -e ../../.env -- tsx prisma/seed.ts",
     "seed:demo": "dotenv -e ../../.env -- tsx prisma/seed-demo.ts",
     "seed:panel": "dotenv -e ../../.env -- tsx prisma/seed-panel.ts",
+    "seed:plantillas": "dotenv -e ../../.env -- tsx prisma/seed-plantillas.ts",
     "seed:hu010": "dotenv -e ../../.env -- tsx prisma/seed-hu010.ts",
     "studio": "dotenv -e ../../.env -- prisma studio",
     "typecheck": "tsc --noEmit",
