@@ -1,18 +1,12 @@
-// La lista, la plantilla abierta y sus esqueletos comparten estas medidas: la superficie queda en el mismo lugar y del mismo
-// tamaño al pasar de una a la otra, y solo cambia lo que tiene al lado.
+// La lista, la plantilla abierta y sus esqueletos comparten el marco: la franja está siempre en el mismo lugar, arriba, y crece
+// cuando hay una plantilla abierta.
 
-/**
- * Desde lg la pantalla mide lo que el workspace (sidebar-layout.css: su margen, y el py-8 de <main>, del que abajo toma la
- * mitad) y no baja del alto en el que las comidas de la superficie todavía se leen. Sin el fundido de entrada del panel
- * (globals.css, #contenido): la superficie no parpadea, y entra solo lo de al lado.
- */
-export const TEMPLATES_FRAME = "!animate-none lg:-mb-4 lg:flex lg:h-[calc(100dvh-4.25rem)] lg:min-h-[34rem] lg:flex-col";
+/** Sin el fundido de entrada del panel (globals.css, #contenido): la franja no parpadea al pasar de la lista a una plantilla. */
+export const TEMPLATES_FRAME = "!animate-none";
 
-export const TEMPLATES_GRID =
-  "lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[20rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-x-8 xl:grid-cols-[25rem_minmax(0,1fr)] xl:gap-x-11";
+/** Más ancha que el contenido: a 1,25 rem del borde del workspace (0,75 en pantallas angostas). Los márgenes descuentan el de <main>. */
+export const TEMPLATES_BAND = "-mx-3 -mt-7 rounded-[1.75rem] more-contrast:outline more-contrast:outline-1 more-contrast:outline-input forced-colors:border lg:-mx-5 lg:-mt-3";
 
-export const TEMPLATES_SURFACE = "mb-6 h-[26rem] lg:mb-0 lg:h-auto";
-
-/** Lo que va al lado. Los márgenes negativos dejan lugar al fondo de lo apuntado y llevan el scroll hasta el borde. */
-export const TEMPLATES_SIDE =
-  "min-w-0 animate-fade-in [container-type:inline-size] lg:-ml-3 lg:-mr-10 lg:overflow-y-auto lg:overscroll-contain lg:pb-8 lg:pl-3 lg:pr-10 lg:data-[more-below]:[mask-image:linear-gradient(to_top,transparent,black_3rem)]";
+/** La franja con una plantilla. A la derecha entra el piso de la última columna antes de la esquina redondeada. En pantallas altas crece: lo que sobra va a las columnas y no queda vacío abajo. */
+export const TEMPLATE_HERO =
+  "px-5 pt-3 lg:grid lg:h-[clamp(24.5rem,calc(100dvh-26.5rem),44rem)] lg:grid-cols-[18.5rem_minmax(0,1fr)] lg:gap-x-10 lg:pb-0 lg:pl-6 lg:pr-[3.125rem] lg:pt-5 lg:max-[1240px]:grid-cols-[16.25rem_minmax(0,1fr)] lg:max-[1240px]:gap-x-5";

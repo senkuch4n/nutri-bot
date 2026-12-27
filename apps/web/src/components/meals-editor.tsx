@@ -565,13 +565,13 @@ function MealCard({
 const LONG_TEXT_ITEM = 120;
 
 /** HU-020 (SDD 7.3): nombre de un ítem de texto (p. ej. una combinación importada de PDF), plegable. */
-export function TextItemLabel({ text, className = "text-sm font-medium" }: { text: string; className?: string }) {
+function TextItemLabel({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   const id = useId();
   const long = text.length > LONG_TEXT_ITEM;
   return (
     <>
-      <p id={id} className={`break-words ${className}${long && !expanded ? " line-clamp-2" : ""}`}>
+      <p id={id} className={`break-words text-sm font-medium${long && !expanded ? " line-clamp-2" : ""}`}>
         {text}
       </p>
       {long ? (

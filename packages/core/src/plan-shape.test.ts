@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Macros } from "./nutrition";
 import { computeWeeklyTotals, type Weekday } from "./weekly-menu";
 import {
-  describePlanShape, filterPlans, formatPlanKcal, groupPlans, lastEditedPlan, planEditedText, planFigure, planKcalUnit, planScale,
-  planSearchText, planShape, type PlanShapeItem, type PlanShapeMeal, type PlanShapeSource,
+  describePlanColumn, describePlanShape, filterPlans, formatPlanKcal, groupPlans, planEditedText, planFigure, planKcalUnit,
+  planMealShapes, planScales, planSearchText, planShape, planTrack, type PlanShapeItem, type PlanShapeMeal, type PlanShapeSource,
 } from "./plan-shape";
 
 const kcal = (value: number): Macros => ({ kcal: value, protein: 0, carbs: 0, fat: 0, fiber: 0 });
@@ -100,6 +100,85 @@ describe("planShape", () => {
   });
 });
 
+describe("columnas", () => {
+  const macros = (kcalValue: number, protein: number, carbs: number, fat: number): Macros => ({ kcal: kcalValue, protein, carbs, fat, fiber: 1 });
+  const food = (m: Macros | null, extra: Partial<PlanShapeItem> = {}): PlanShapeItem => ({ id: `f${++uid}`, weekday: null, macros: m, ...extra });
+  const [EGG, OIL] = [macros(80, 10, 10, 0), macros(180, 0, 0, 20)];
+
+  it("cada comida dice de qué macros sale su energía (4, 4 y 9 kcal por gramo), y las partes suman uno", () => {
+    const lunch = shape([meal("Almuerzo", [food(EGG), food(OIL)])]).days[0]!.meals[0]!;
+    expect(lunch.macros).toMatchObject({ protein: 10, carbs: 10, fat: 20 });
+    expect(lunch.shares!.protein).toBeCloseTo(40 / 260);
+    expect(lunch.shares!.carbs).toBeCloseTo(40 / 260);
+    expect(lunch.shares!.fat).toBeCloseTo(180 / 260);
+  });
+
+  it("el día reparte la energía de todas sus comidas, y la semana promedia los días cargados", () => {
+    const day = shape([meal("Desayuno", [food(EGG)]), meal("Cena", [food(OIL)])]);
+    expect(day.days[0]!.macros).toMatchObject({ kcal: 260, protein: 10, fat: 20 });
+    expect(day.days[0]!.shares!.fat).toBeCloseTo(180 / 260);
+    const week = shape([meal("Cena", [food(EGG, { weekday: "MON" }), food(OIL, { weekday: "TUE" })], { mode: "PER_DAY" })]);
+    expect(planFigure(week, "MON").macros).toMatchObject({ kcal: 80, protein: 10 });
+    expect(planFigure(week, null).macros).toMatchObject({ kcal: 130, protein: 5, fat: 10 });
+    expect(week.days[2]).toMatchObject({ kcal: null, macros: null, shares: null });
+  });
+
+  it("lo que no se sabe no entra en el reparto: queda aparte, con el largo de su texto", () => {
+    const [dinner, snack] = shape([
+      meal("Cena", [food(EGG), food(null, { text: "Ensalada" })]), meal("Colación", [food(null, { text: "Una fruta" })]),
+    ]).days[0]!.meals;
+    expect(dinner).toMatchObject({ kcal: 80, partial: true, lines: [8], shares: { protein: 0.5, carbs: 0.5, fat: 0 } });
+    expect(snack).toMatchObject({ kcal: null, macros: null, shares: null, partial: false, lines: [9] });
+  });
+
+  it("0 kcal de verdad no tiene reparto, y tampoco lo que no tiene macros", () => {
+    const [water, wine] = shape([meal("Agua", [food(macros(0, 0, 0, 0))]), meal("Vino", [food(macros(120, 0, 0, 0))])]).days[0]!.meals;
+    expect(water).toMatchObject({ kcal: 0, shares: null });
+    expect(wine).toMatchObject({ kcal: 120, shares: null });
+  });
+
+  it("para elegir una: cada opción por separado, el rango y el promedio", () => {
+    const m = shape([meal("Merienda", [food(EGG), food(OIL), food(null, { text: "Mate" })], { isOptions: true })]).days[0]!.meals[0]!;
+    expect(m).toMatchObject({ kcal: 130, range: { min: 80, max: 180 }, macros: { protein: 5, fat: 10 } });
+    expect(m.choices!.map((c) => [c.kcal, c.lines])).toEqual([[80, []], [180, []], [null, [4]]]);
+    expect(m.choices![1]!.shares).toEqual({ protein: 0, carbs: 0, fat: 1 });
+    // Con una sola no hay nada que elegir.
+    expect(shape([meal("Merienda", [food(EGG)], { isOptions: true })]).days[0]!.meals[0]).toMatchObject({ choices: null, range: null });
+  });
+
+  it("una comida sin alimentos tiene su lugar vacío, y no se lee en el resumen", () => {
+    const s = shape([meal("Desayuno", [food(EGG)]), meal("Cena", [])]);
+    expect(s.days[0]!.meals[1]).toMatchObject({ name: "Cena", empty: true, kcal: null, lines: [] });
+    expect(describePlanShape(s)).toBe("80 kcal por día. Desayuno 80");
+  });
+
+  it("las comidas de un día sin cargar se pueden ver igual, para completarlo", () => {
+    const meals = [meal("Desayuno", [food(EGG)]), meal("Cena", [food(OIL, { weekday: "MON" })], { mode: "PER_DAY" })];
+    expect(planMealShapes(meals, "TUE").map((m) => [m.name, m.kcal, m.empty])).toEqual([["Desayuno", 80, false], ["Cena", null, true]]);
+  });
+
+  it("la columna dicha en palabras", () => {
+    const meals = shape([
+      meal("Almuerzo", [food(EGG), food(null)]), meal("Merienda", [food(EGG), food(OIL)], { isOptions: true }), meal("Cena", [food(null)]), meal("Colación", []),
+    ]).days[0]!.meals;
+    expect(meals.map((m) => describePlanColumn(m.name, m))).toEqual([
+      "Almuerzo, 80 kcal, suma parcial, proteínas 10 g, carbohidratos 10 g, grasas 0 g",
+      "Merienda, elegí una de 2, de 80 a 180 kcal, 130 en promedio, proteínas 5 g, carbohidratos 5 g, grasas 10 g",
+      "Cena, sin kcal",
+      "Colación, sin alimentos",
+    ]);
+    const week = shape([meal("Cena", [food(EGG, { weekday: "MON" })], { mode: "PER_DAY" })]);
+    expect(describePlanColumn("Lunes", week.days[0]!)).toBe("Lunes, 80 kcal, proteínas 10 g, carbohidratos 10 g, grasas 0 g");
+    expect(describePlanColumn("Martes", week.days[1]!)).toBe("Martes, sin cargar");
+  });
+
+  it("el riel deja lugar para la cifra de la más alta y no baja de una medida, así un plan liviano se ve liviano", () => {
+    expect(planTrack([300, null, 860], 500)).toBeCloseTo(1000);
+    expect(planTrack([100, 200], 860)).toBeCloseTo(1000);
+    expect(planTrack([], 860)).toBeCloseTo(1000);
+  });
+});
+
 describe("textos de la forma", () => {
   it("la unidad dice de qué es el número", () => {
     expect(planKcalUnit(shape([meal("Cena", [item(400)])]))).toBe("kcal por día");
@@ -136,14 +215,14 @@ describe("planFigure", () => {
   ]);
 
   it("la plantilla entera: su total y la unidad, o lo que falta", () => {
-    expect(planFigure(shape([meal("Cena", [item(400), item(null)])]), null)).toEqual({ kcal: 400, text: "kcal por día", partial: true });
-    expect(planFigure(week, null)).toEqual({ kcal: week.kcal, text: "kcal por día en promedio", partial: false });
-    expect(planFigure(shape([]), null)).toEqual({ kcal: null, text: "Sin comidas", partial: false });
+    expect(planFigure(shape([meal("Cena", [item(400), item(null)])]), null)).toMatchObject({ kcal: 400, text: "kcal por día", partial: true });
+    expect(planFigure(week, null)).toMatchObject({ kcal: week.kcal, text: "kcal por día en promedio", partial: false });
+    expect(planFigure(shape([]), null)).toEqual({ kcal: null, macros: null, text: "Sin comidas", partial: false });
   });
 
   it("un día de la semana: lo de ese día, y el promedio al lado", () => {
-    expect(planFigure(week, "WED")).toEqual({ kcal: 1000.4, text: "kcal el miércoles, 900 en promedio", partial: false });
-    expect(planFigure(week, "TUE")).toEqual({ kcal: null, text: "Sin cargar el martes. 900 kcal por día en promedio", partial: false });
+    expect(planFigure(week, "WED")).toMatchObject({ kcal: 1000.4, text: "kcal el miércoles, 900 en promedio", partial: false });
+    expect(planFigure(week, "TUE")).toEqual({ kcal: null, macros: null, text: "Sin cargar el martes. 900 kcal por día en promedio", partial: false });
   });
 
   it("un día sin kcal dice por qué", () => {
@@ -170,10 +249,11 @@ describe("la biblioteca", () => {
   });
   const day = (value: number | null) => [meal("Cena", [item(value)])];
 
-  it("la escala es la del día con más kcal, también el de una semana", () => {
+  it("una escala para las comidas y otra para los días enteros: la de la columna más alta de cada tipo", () => {
     const week = plan("Semana", [meal("Cena", [item(500, "MON"), item(2500, "TUE")], { mode: "PER_DAY" })]);
-    expect(planScale([plan("Un día", day(2000)), week])).toBe(2500);
-    expect(planScale([plan("Texto", day(null))])).toBe(1);
+    const options = plan("Opciones", [meal("Cena", [item(100), item(900)], { isOptions: true })]);
+    expect(planScales([plan("Un día", day(700)), options, week])).toEqual({ meal: 900, day: 2500 });
+    expect(planScales([plan("Texto", day(null))])).toEqual({ meal: 1, day: 1 });
   });
 
   it("agrupa en el orden de los estantes, de menos a más kcal; sin kcal al final y los empates por nombre", () => {
@@ -186,14 +266,6 @@ describe("la biblioteca", () => {
       ["OPTIONS", "Para elegir", ["Opciones"]],
       ["UNFINISHED", "Para terminar", ["Nueva"]],
     ]);
-  });
-
-  it("la última editada es una terminada; si no hay ninguna, la última de todas", () => {
-    const draft = plan("Borrador", day(1), { day: 9, status: "DRAFT" });
-    const empty = plan("Vacía", [], { day: 8 });
-    expect(lastEditedPlan([draft, plan("Vieja", day(1), { day: 2 }), plan("Reciente", day(1), { day: 5 }), empty])?.title).toBe("Reciente");
-    expect(lastEditedPlan([empty, draft])?.title).toBe("Borrador");
-    expect(lastEditedPlan([])).toBeUndefined();
   });
 
   it("busca por nombre, notas, comida o alimento, sin tildes ni mayúsculas y con todas las palabras", () => {

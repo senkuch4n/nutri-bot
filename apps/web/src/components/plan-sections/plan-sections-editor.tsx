@@ -19,6 +19,7 @@ import type { PlanSectionView } from "./types";
 
 /** Cuerpos más largos que esto se muestran plegados (line-clamp-4) con "Ver completo". */
 const LONG_BODY = 280;
+const QUIET = "-ml-2.5 mt-1 rounded-full px-2.5 text-muted-foreground hover:text-foreground max-lg:h-11";
 
 /**
  * HU-020 (D9, SDD 7.4): "Textos del plan" de una plantilla o de un plan (recomendaciones, consumo
@@ -33,7 +34,7 @@ export function PlanSectionsEditor({
   kind: "template" | "plan";
   ownerId: string;
   sections: PlanSectionView[];
-  /** "plain": sin tarjetas, como el resto de la plantilla abierta. */
+  /** "plain": sin tarjeta ni encabezado, al costado de la plantilla abierta. */
   variant?: "card" | "plain";
 }) {
   const confirm = useConfirm();
@@ -74,7 +75,7 @@ export function PlanSectionsEditor({
 
   const plain = variant === "plain";
   const addButton = (
-    <Button type="button" variant="secondary" className={plain ? "mt-4 h-11 rounded-full" : undefined} onClick={openNew} disabled={atLimit} aria-describedby={atLimit ? limitId : undefined}>
+    <Button type="button" variant={plain ? "ghost" : "secondary"} className={plain ? QUIET : undefined} onClick={openNew} disabled={atLimit} aria-describedby={atLimit ? limitId : undefined}>
       <Plus aria-hidden />
       {PLAN_SECTION_TEXT.add}
     </Button>
@@ -86,7 +87,7 @@ export function PlanSectionsEditor({
     </p>
   ) : null;
   const list = (
-    <ul className={plain ? "mt-2 space-y-2" : "space-y-3"}>
+    <ul className={plain ? "space-y-5" : "space-y-3"}>
       {sections.map((section, i) => (
         <SectionCard
           key={section.id}
@@ -120,12 +121,8 @@ export function PlanSectionsEditor({
   if (plain) {
     return (
       <section>
-        <h2 className="text-title-3 font-medium">{PLAN_SECTION_TEXT.cardTitle}</h2>
-        {sections.length === 0 ? (
-          <p className="mt-1 text-pretty text-callout text-muted-foreground">{PLAN_SECTION_TEXT.cardDescription(kind)}</p>
-        ) : (
-          list
-        )}
+        <h2 className="sr-only">{PLAN_SECTION_TEXT.cardTitle}</h2>
+        {sections.length > 0 ? list : null}
         {limit}
         {addButton}
         {dialog}
@@ -159,9 +156,9 @@ function SectionCard({
   const bodyId = `plan-section-${section.id}`;
   return (
     <li className={plain ? undefined : "rounded-lg bg-secondary/60 px-4 py-3 more-contrast:border more-contrast:border-input"}>
-      <div className="flex items-start justify-between gap-3">
-        <h3 className={cn("min-w-0 pt-2.5", plain ? "text-body font-semibold" : "text-headline", "[overflow-wrap:anywhere]")}>{section.title}</h3>
-        <MoreActionsMenu actions={actions} label={`Más opciones de «${section.title}»`} />
+      <div className={plain ? "flex items-center gap-1" : "flex items-start justify-between gap-3"}>
+        <h3 className={cn("min-w-0", !plain && "pt-2.5", plain ? "text-body-lg font-medium" : "text-headline", "[overflow-wrap:anywhere]")}>{section.title}</h3>
+        <MoreActionsMenu actions={actions} label={`Más opciones de «${section.title}»`} className={plain ? "h-7 w-9 rounded-full [&_svg]:!size-[1.125rem]" : undefined} />
       </div>
       <p
         id={bodyId}

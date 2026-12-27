@@ -24,7 +24,7 @@ export function TemplateWeek({
   const everyDay = meals.filter((meal) => meal.mode === "EVERY_DAY");
   const perDay = meals.filter((meal) => meal.mode === "PER_DAY");
   return (
-    <div className="mt-3 divide-y">
+    <div className="divide-y [&>section:first-child]:pt-0">
       {everyDay.length > 0 ? (
         <section className="py-3">
           <h2 className="text-title-3 font-medium">Todos los días</h2>

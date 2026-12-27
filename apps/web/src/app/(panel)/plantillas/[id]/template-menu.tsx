@@ -1,15 +1,15 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useConfirm } from "@/components/confirm";
 import { Modal } from "@/components/modal";
 import { MoreActionsMenu } from "@/components/more-actions-menu";
 import { deleteTemplateAction, updateTemplateAction } from "../actions";
 import { TemplateMetaForm } from "./template-meta-form";
 
-/** Lo que se hace pocas veces con la plantilla abierta: cambiarle el nombre o las notas, y borrarla. */
-export function TemplateMenu({ id, title, notes }: { id: string; title: string; notes: string | null }) {
+/** Lo que se hace con la plantilla entera: sumarle una comida, cambiarle el nombre o las notas, y borrarla. */
+export function TemplateMenu({ id, title, notes, onAddMeal }: { id: string; title: string; notes: string | null; onAddMeal: () => void }) {
   const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
   const [deleting, startDelete] = useTransition();
@@ -26,11 +26,12 @@ export function TemplateMenu({ id, title, notes }: { id: string; title: string; 
 
   return (
     <>
-      <p role="status" className="text-callout text-muted-foreground">{deleting ? "Borrando…" : null}</p>
+      <p role="status" className="ml-auto text-callout text-foreground/80">{deleting ? "Borrando…" : null}</p>
       <MoreActionsMenu
         label="Más opciones de la plantilla"
-        className="rounded-full bg-secondary text-foreground hover:bg-fill-hover pressed:bg-fill-pressed"
+        className="rounded-full text-foreground [&_svg]:!size-[1.125rem]"
         actions={[
+          { key: "meal", label: "Agregar comida", icon: <Plus />, onSelect: onAddMeal },
           { key: "meta", label: "Nombre y notas", icon: <Pencil />, onSelect: () => setEditing(true) },
           { key: "delete", label: "Borrar plantilla", icon: <Trash2 />, destructive: true, onSelect: remove },
         ]}

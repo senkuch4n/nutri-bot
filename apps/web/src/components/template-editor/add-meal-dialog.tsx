@@ -13,21 +13,30 @@ export async function addMealFromForm(formData: FormData, add: (formData: FormDa
   return null;
 }
 
-export function AddMealDialog({ open, onClose, templateId }: { open: boolean; onClose: () => void; templateId: string }) {
+interface AddMealProps {
+  onClose: () => void;
+  onAdded: () => void;
+  templateId: string;
+}
+
+export function AddMealDialog({ open, ...form }: AddMealProps & { open: boolean }) {
   return (
-    <Modal open={open} onClose={onClose} title="Agregar comida">
-      <AddMealForm templateId={templateId} onClose={onClose} />
+    <Modal open={open} onClose={form.onClose} title="Agregar comida">
+      <AddMealForm {...form} />
     </Modal>
   );
 }
 
-function AddMealForm({ templateId, onClose }: { templateId: string; onClose: () => void }) {
+function AddMealForm({ templateId, onClose, onAdded }: AddMealProps) {
   const [error, setError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
   async function submit(formData: FormData) {
     const missing = await addMealFromForm(formData, addTemplateMealAction);
-    if (!missing) return onClose();
+    if (!missing) {
+      onAdded();
+      return onClose();
+    }
     setError(missing);
     nameRef.current?.focus();
   }

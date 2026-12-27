@@ -1,5 +1,9 @@
-import { PLAN_IMPORT_TEXT, isKcalUnknown, planShape, type PlanShape, type TemplateStatusKey } from "@nutri-bot/core";
+import {
+  PLAN_IMPORT_TEXT, isKcalUnknown, planMealShapes, planShape, type PlanMealShape, type PlanShape, type PlanShapeMeal, type TemplateStatusKey,
+  type Weekday,
+} from "@nutri-bot/core";
 import type { MealView } from "@/components/meals-editor";
+import { itemLabel } from "@/components/weekly-menu/labels";
 import { toMealView } from "@/lib/meal-view";
 
 // Lo que la lista y la plantilla abierta calculan igual.
@@ -22,15 +26,18 @@ export function templateMeals(meals: RawMeals): MealView[] {
   }));
 }
 
-export function templateShape(status: TemplateStatusKey, meals: readonly MealView[]): PlanShape {
-  return planShape({
-    status,
-    meals: meals.map((meal) => ({
-      ...meal,
-      items: meal.items.map(({ id, weekday, macros, recipe }) => ({ id, weekday, macros, incomplete: recipe?.macrosIncomplete })),
+const toShapeMeals = (meals: readonly MealView[]): PlanShapeMeal[] =>
+  meals.map((meal) => ({
+    ...meal,
+    items: meal.items.map((item) => ({
+      id: item.id, weekday: item.weekday, macros: item.macros, incomplete: item.recipe?.macrosIncomplete, text: itemLabel(item),
     })),
-  });
-}
+  }));
+
+export const templateShape = (status: TemplateStatusKey, meals: readonly MealView[]): PlanShape => planShape({ status, meals: toShapeMeals(meals) });
+
+/** Todas las comidas como quedan ese día, también si el día no está cargado. */
+export const templateMealShapes = (meals: readonly MealView[], day: Weekday): PlanMealShape[] => planMealShapes(toShapeMeals(meals), day);
 
 /** HU-020: "Importada de PDF · sin revisar / · revisada" (publicada: solo "Importada de PDF"). */
 export function importedLabel({ origin, status, reviewedAt }: { origin: string; status: TemplateStatusKey; reviewedAt: Date | null }): string | null {

@@ -1,39 +1,34 @@
 import { BrandSurface } from "@/components/brand-surface";
 import { Skeleton } from "@/components/primitives/skeleton";
-import { TEMPLATES_FRAME, TEMPLATES_GRID, TEMPLATES_SURFACE } from "../templates-frame";
+import { cn } from "@/lib/utils";
+import { TEMPLATES_BAND, TEMPLATES_FRAME, TEMPLATE_HERO } from "../templates-frame";
 
 export default function PlantillaLoading() {
   return (
     <div role="status" aria-busy="true" className={TEMPLATES_FRAME}>
       <span className="sr-only">Cargando…</span>
-      <div className="flex items-center justify-between max-lg:-mt-8 max-lg:mb-1 max-lg:h-14 lg:mb-4 lg:h-11">
-        <Skeleton className="h-6 w-28" />
-        <Skeleton className="size-11 rounded-full" />
-      </div>
-      {/* La superficie, ya en su lugar, y al lado las comidas (components/template-editor). */}
-      <div className={TEMPLATES_GRID}>
-        <BrandSurface className={`rounded-[1.75rem] ${TEMPLATES_SURFACE} max-lg:h-[32rem]`} />
-        <div className="max-w-[42rem] space-y-8 overflow-hidden">
-          <div className="space-y-2">
-            <Skeleton className="h-5 w-4/5" />
-            <Skeleton className="h-4 w-3/5" />
-            <Skeleton className="h-4 w-28" />
-          </div>
-          {[4, 5, 3].map((n) => (
-            <div key={n}>
-              <div className="flex justify-between">
-                <Skeleton className="h-6 w-32" />
-                <Skeleton className="h-6 w-20" />
-              </div>
-              <div className="mt-4 space-y-5">
-                {Array.from({ length: n }, (_, i) => (
-                  <div key={i} className="flex justify-between">
-                    <Skeleton className="h-5 w-2/5" />
-                    <Skeleton className="h-5 w-16" />
-                  </div>
-                ))}
-              </div>
-            </div>
+      {/* La franja ya con su alto y los rieles en su lugar (template-band.tsx): al llegar, las columnas se levantan ahí. */}
+      <BrandSurface className={cn(TEMPLATES_BAND, TEMPLATE_HERO)}>
+        <div className="flex flex-col lg:pb-6">
+          <span className="my-2.5 h-6 w-28 rounded-lg bg-white/50" />
+          <span className="mt-1 h-8 w-56 max-w-full rounded-lg bg-white/50 lg:mt-3" />
+          <span className="mt-4 h-[4.5rem] w-44 rounded-2xl bg-white/50 lg:mt-auto lg:h-20" />
+          <span className="mt-4 h-11 w-64 max-w-full rounded-lg bg-white/50 lg:mt-9" />
+        </div>
+        <div className="mt-5 flex h-60 gap-2 pb-10 lg:mt-0 lg:h-auto lg:gap-2.5 lg:pb-11 lg:pt-1">
+          {Array.from({ length: 5 }, (_, i) => (
+            <span key={i} className="flex-1 rounded-2xl bg-white/[0.62] lg:rounded-[1.375rem]" />
+          ))}
+        </div>
+      </BrandSurface>
+      <div className="mt-6 max-w-[38rem] lg:mt-8">
+        <div className="flex justify-between pr-9 lg:pr-11">
+          <Skeleton className="h-8 w-40" />
+          <Skeleton className="h-8 w-16" />
+        </div>
+        <div className="mt-5 space-y-5">
+          {["w-3/5", "w-2/5", "w-1/2", "w-2/5"].map((width, i) => (
+            <Skeleton key={i} className={cn("h-5", width)} />
           ))}
         </div>
       </div>
