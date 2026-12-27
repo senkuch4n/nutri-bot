@@ -8,9 +8,9 @@ const TABS = [
   { value: "disenos", label: "Diseños de PDF", href: "/plantillas/disenos" },
 ] as const;
 
-export function PlantillasTabs({ active }: { active: (typeof TABS)[number]["value"] }) {
+export function PlantillasTabs({ active, className }: { active: (typeof TABS)[number]["value"]; className?: string }) {
   return (
-    <nav aria-label="Secciones de plantillas" className="mb-6">
+    <nav aria-label="Secciones de plantillas" className={cn("mb-6", className)}>
       <ul className="inline-grid grid-flow-col auto-cols-fr items-stretch rounded-full bg-secondary p-0.5">
         {TABS.map((tab) => {
           const current = tab.value === active;

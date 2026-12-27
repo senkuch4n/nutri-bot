@@ -3,14 +3,14 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { Modal } from "@/components/modal";
-import { Button } from "@/components/ui";
+import { Button, cn } from "@/components/ui";
 import { NewTemplateForm } from "./new-template-form";
 
-export function NewTemplateDialog({ variant = "primary" }: { variant?: "primary" | "secondary" }) {
+export function NewTemplateDialog({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant={variant} onClick={() => setOpen(true)}>
+      <Button onClick={() => setOpen(true)} className={cn("h-11 rounded-full px-5 lg:max-xl:px-4", className)}>
         <Plus aria-hidden />
         Nueva plantilla
       </Button>
@@ -20,7 +20,10 @@ export function NewTemplateDialog({ variant = "primary" }: { variant?: "primary"
         title="Nueva plantilla"
         description="Ponele un nombre; las comidas se cargan en el paso siguiente."
       >
-        <NewTemplateForm onCancel={() => setOpen(false)} />
+        {/* El diálogo va en un portal: no hereda el acento negro de la pantalla. */}
+        <div className="ink-accent">
+          <NewTemplateForm onCancel={() => setOpen(false)} />
+        </div>
       </Modal>
     </>
   );

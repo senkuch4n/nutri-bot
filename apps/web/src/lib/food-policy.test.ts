@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
 
 const mocks = vi.hoisted(() => ({
-  access: vi.fn(), listTemplates: vi.fn().mockResolvedValue([]),
+  access: vi.fn(), listTemplates: vi.fn().mockResolvedValue([]), listTemplatesWithMeals: vi.fn().mockResolvedValue([]),
   TemplateContainsHistoricalFoodError: class TemplateContainsHistoricalFoodError extends Error {},
   TemplateApplicationUnavailableError: class TemplateApplicationUnavailableError extends Error {},
   listPatientPlans: vi.fn().mockResolvedValue([]), listDiaryEntries: vi.fn().mockResolvedValue([]),
@@ -156,13 +156,15 @@ describe("patient record template picker", () => {
 describe("private template pages", () => {
   it("lists only the authorized tenant's templates", async () => {
     await TemplatesPage();
-    expect(mocks.listTemplates).toHaveBeenCalledWith({ tenantId: "tenant" });
+    expect(mocks.listTemplatesWithMeals.mock.calls).toEqual([["tenant"]]);
+    expect(mocks.listTemplates).not.toHaveBeenCalled();
   });
 
   it("does not query templates without a tenant context (requirePageContext → /inicio)", async () => {
     mocks.access.mockResolvedValue(null);
     await expect(TemplatesPage()).rejects.toThrow("no_context");
     await expect(TemplatePage({ params: Promise.resolve({ id: "other" }) })).rejects.toThrow("no_context");
+    expect(mocks.listTemplatesWithMeals).not.toHaveBeenCalled();
     expect(mocks.listTemplates).not.toHaveBeenCalled();
     expect(mocks.getTemplate).not.toHaveBeenCalled();
   });
