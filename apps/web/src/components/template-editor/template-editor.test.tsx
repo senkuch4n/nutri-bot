@@ -50,7 +50,6 @@ function html(meals: MealView[], { day = "MON", mealId = null, draft = false, hi
     <TooltipProvider>
       <TemplateEditor
         template={{ id: "t1", title: "Descenso gradual", notes, draft, imported: draft ? "Importada de PDF · sin revisar" : null, edited: "Editada el 25 dic" }}
-        shape={templateShape(draft ? "DRAFT" : "PUBLISHED", meals)}
         meals={meals} foods={[]} measures={{}} sections={sections} hints={hints} initialDay={day} initialMeal={mealId}
       />
     </TooltipProvider>,
@@ -93,10 +92,13 @@ describe("TemplateEditor", () => {
 
   it("un renglón es qué, cuánto y sus kcal; lo que se puede hacer está adentro, cerrado", () => {
     const breakfast = section(html(DAY), "Desayuno");
-    expect(text(breakfast)).toMatch(/\|Desayuno\|suma parcial\|10\|kcal\|Té\|sin azúcar\|150 g\|10\|kcal\|/);
-    expect(text(breakfast)).toContain("|Una fruta|sin kcal|");
+    expect(text(breakfast)).toMatch(/\|Desayuno\|Proteínas\|10\|g\|Carbohidratos\|20\|g\|Grasas\|3\|g\|Suma parcial: algo no tiene kcal\.\|/);
+    expect(text(breakfast)).toContain("|Té|, |150 g, sin azúcar|, |10|kcal|, 100 % de la comida|");
+    expect(text(breakfast)).toContain("|Una fruta|, |sin kcal|");
+    // Su nombre y sus kcal ya están en la columna: acá no se repiten a la vista.
+    expect(breakfast).toMatch(/<h2 class="sr-only">Desayuno<\/h2>/);
     expect(breakfast.match(/<button[^>]*aria-expanded="false"[^>]*aria-controls=/g)).toHaveLength(2);
-    expect(breakfast.match(/<div id="[^"]*" inert=""/g)).toHaveLength(2);
+    expect(breakfast.match(/<div id="[^"]*"[^>]*inert=""/g)).toHaveLength(2);
     expect(breakfast).toContain('aria-label="Quitar Té de Desayuno"');
     expect(text(breakfast)).toContain("|Proteínas| |10,4 g|Carbohidratos| |20 g|Grasas| |3 g|Fibra |4 g|".replaceAll("| |", " ").replace("Fibra |", "Fibra "));
     expect(breakfast).toContain('aria-label="Más acciones de Desayuno"');
@@ -112,9 +114,9 @@ describe("TemplateEditor", () => {
 
   it("las cantidades se editan en el renglón: medida casera y porciones de receta", () => {
     const dinner = section(html(DAY, { mealId: "c" }), "Cena");
-    expect(text(dinner)).toContain("|Pan|2 rebanadas|50 g|100|");
+    expect(text(dinner)).toContain("|Pan|, |2 rebanadas, 50 g|, |100|kcal|, 25 % de la comida|");
     expect(dinner).toMatch(/role="group" aria-label="[^"]*Pan[^"]*"/);
-    expect(text(dinner)).toContain("|Tarta|receta, 1 porción = 1 porción mediana|1½ porciones|300|");
+    expect(text(dinner)).toContain("|Tarta|, |1½ porciones, receta, 1 porción = 1 porción mediana|, |300|kcal|, 75 % de la comida|");
     expect(dinner).toContain('aria-label="Porciones de Tarta"');
   });
 
@@ -123,7 +125,12 @@ describe("TemplateEditor", () => {
     expect(tabs(markup)[0]!.label).toContain("Merienda, elegí una de 3, de 100 a 200 kcal, 150 en promedio");
     expect(text(band(markup))).toContain("|100 a 200|");
     expect(text(band(markup))).toContain("|150|kcal en promedio|");
-    expect(text(section(markup, "Merienda"))).toContain("|Merienda|elegí una, de 100 a 200 kcal|promedio |150|kcal|");
+    expect(text(section(markup, "Merienda"))).toContain("|Elegí una. Al día suma el promedio, 150 kcal.|");
+    // Con más columnas el rango no entra arriba: lo dice abajo.
+    const many = html(["a", "b", "c", "d"].map((id) => meal(id, `Comida ${id}`, [item(`${id}1`, "Pan", 100), item(`${id}2`, "Yogur", 200)], { isOptions: true })));
+    expect(text(section(many, "Comida a"))).toContain("|Elegí una, de 100 a 200 kcal. Al día suma el promedio.|");
+    // Entre opciones la barra compara; no es una parte de la comida.
+    expect(text(section(many, "Comida a"))).not.toContain("% de la comida");
   });
 
   it("una semana: las columnas son los días, y las comidas del elegido van abajo, en chico", () => {
@@ -135,11 +142,25 @@ describe("TemplateEditor", () => {
     expect(tabs(s)[2]).toMatchObject({ label: expect.stringContaining("Miércoles, 810 kcal"), selected: true });
     const meals = tabs(markup.slice(markup.indexOf(s) + s.length));
     expect(meals.map((tab) => [tab.label!.split(",")[0], tab.selected])).toEqual([["Desayuno", true], ["Cena", false], ["Almuerzo", false]]);
-    expect(text(section(markup, "Desayuno"))).toContain("|todos los días, suma parcial|");
-    expect(text(section(html(WEEK, { day: "WED", mealId: "a" }), "Almuerzo del miércoles"))).toMatch(/\|Almuerzo\|400\|kcal\|Pollo\|/);
+    expect(text(section(markup, "Desayuno"))).toContain("|Igual todos los días. Suma parcial: algo no tiene kcal.|");
+    expect(text(section(html(WEEK, { day: "WED", mealId: "a" }), "Almuerzo del miércoles"))).toMatch(/\|Almuerzo del miércoles\|Proteínas\|10\|g\|[\s\S]*\|Pollo\|, \|150 g\|, \|400\|kcal\|/);
     expect(text(markup)).toContain("|Copiar |este día |a…|");
     expect(text(markup)).toContain("|Ver la semana|");
     expect(text(markup)).not.toContain("|Sopa|");
+  });
+
+  it("los nombres de las comidas van enteros; en una columna angosta, sin las palabras de enlace", () => {
+    const s = band(html([meal("a", "Colación de la mañana", [item("x", "Pera", 90)]), meal("b", "Colación de la noche", [])]));
+    expect(text(s)).toContain("|Colación de la mañana|Colación mañana|");
+    expect(text(s)).toContain("|Colación de la noche|Colación noche|");
+    expect(s).not.toMatch(/truncate|line-clamp/);
+  });
+
+  it("el piso y el riel de la elegida son uno solo, y lo que se arrastra no llega al teclado ni al lector", () => {
+    const s = band(html(DAY));
+    expect(s.match(/<path/g)!.length - (s.match(/<svg[^>]*lucide[\s\S]*?<\/svg>/g) ?? []).join("").split("<path").length + 1).toBe(1);
+    expect(s).toMatch(/<svg aria-hidden="true"[^>]*><path/);
+    expect(s.match(/data-column="/g)).toHaveLength(2);
   });
 
   it("un día con todas las comidas vacías: cada una tiene su columna y se puede elegir", () => {
@@ -169,8 +190,7 @@ describe("TemplateEditor", () => {
     expect(protein + carbs + fat).toBeCloseTo(16.4 / 43.7, 1);
     const markup = html(meals);
     expect(tabs(markup)[0]!.label).toBe("Cena, 144 kcal, proteínas 2 g, carbohidratos 12 g, grasas 0 g, alcohol 13 g");
-    expect(text(band(markup))).toContain("|Alcohol|13 g|");
-    expect(text(section(markup, "Cena"))).toContain("|con 13 g de alcohol|");
+    expect(text(section(markup, "Cena"))).toContain("|Grasas|0|g|Alcohol|13|g|");
     expect(html(DAY)).not.toMatch(/alcohol/i);
   });
 
@@ -210,7 +230,7 @@ describe("TemplateEditor", () => {
       id: "c", name: "Cena", items: [{ id: "i", foodId: null, food: null, customLabel: null, quantityGrams: null, notes: null, portions: 1, recipe: raw }],
     }]);
     expect(meal!.items[0]).toMatchObject({ macros: null, recipe: { name: "Tarta", macrosIncomplete: true } });
-    expect(text(section(html([meal!]), "Cena"))).toMatch(/\|Cena\|Tarta\|receta, [^|]*macros incompletos\|1 porción\|sin kcal\|/);
+    expect(text(section(html([meal!]), "Cena"))).toMatch(/\|Tarta\|, \|1 porción, receta, [^|]*macros incompletos\|, \|sin kcal\|/);
   });
 
   it("una receta con todo «c.n.» (a gusto) tampoco vale 0", () => {

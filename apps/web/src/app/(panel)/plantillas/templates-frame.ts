@@ -5,8 +5,15 @@
 export const TEMPLATES_FRAME = "!animate-none";
 
 /** Más ancha que el contenido: a 1,25 rem del borde del workspace (0,75 en pantallas angostas). Los márgenes descuentan el de <main>. */
-export const TEMPLATES_BAND = "-mx-3 -mt-7 rounded-[1.75rem] more-contrast:outline more-contrast:outline-1 more-contrast:outline-input forced-colors:border lg:-mx-5 lg:-mt-3";
+const WIDE = "-mx-3 lg:-mx-5";
+export const TEMPLATES_BAND = `${WIDE} -mt-7 rounded-[1.75rem] more-contrast:outline more-contrast:outline-1 more-contrast:outline-input forced-colors:border lg:-mt-3`;
 
-/** La franja con una plantilla. A la derecha entra el piso de la última columna antes de la esquina redondeada. En pantallas altas crece: lo que sobra va a las columnas y no queda vacío abajo. */
-export const TEMPLATE_HERO =
-  "px-5 pt-3 lg:grid lg:h-[clamp(24.5rem,calc(100dvh-26.5rem),44rem)] lg:grid-cols-[18.5rem_minmax(0,1fr)] lg:gap-x-10 lg:pb-0 lg:pl-6 lg:pr-[3.125rem] lg:pt-5 lg:max-[1240px]:grid-cols-[16.25rem_minmax(0,1fr)] lg:max-[1240px]:gap-x-5";
+/** La plantilla abierta es una sola grilla: a la izquierda su nombre y debajo sus notas; a la derecha las columnas y debajo los alimentos. */
+const COLUMNS =
+  "lg:grid lg:grid-cols-[18.5rem_minmax(0,1fr)] lg:gap-x-10 lg:px-6 lg:max-[1240px]:grid-cols-[16.25rem_minmax(0,1fr)] lg:max-[1240px]:gap-x-5";
+
+/** La franja con una plantilla: el mismo margen de los cuatro lados. En pantallas altas crece: lo que sobra va a las columnas. */
+export const TEMPLATE_HERO = `px-5 pt-3 lg:h-[clamp(24.5rem,calc(100dvh-26.5rem),40rem)] lg:pb-0 lg:pt-5 ${COLUMNS}`;
+
+/** Lo de abajo, en las mismas columnas. */
+export const TEMPLATE_BODY = `px-3 lg:grid-rows-[auto_minmax(0,1fr)] lg:items-start ${WIDE} ${COLUMNS}`;

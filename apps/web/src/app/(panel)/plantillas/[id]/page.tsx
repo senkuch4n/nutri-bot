@@ -40,7 +40,6 @@ export default async function TemplateDetailPage({
           imported: importedLabel(template),
           edited: planEditedText(template.updatedAt, timezone),
         }}
-        shape={shape}
         meals={meals}
         foods={foods.map((f) => ({ id: f.id, name: f.name, group: f.group, source: f.source, kcalPer100: Number(f.kcalPer100) }))}
         measures={measures}

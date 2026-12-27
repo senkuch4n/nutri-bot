@@ -3,7 +3,7 @@ import type { Macros } from "./nutrition";
 import { computeWeeklyTotals, type Weekday } from "./weekly-menu";
 import {
   describePlanColumn, describePlanShape, filterPlans, formatPlanKcal, groupPlans, planEditedText, planFigure, planKcalUnit,
-  planMealShapes, planScales, planSearchText, planShape, planTrack, type PlanShapeItem, type PlanShapeMeal, type PlanShapeSource,
+  planMealShapes, planScales, planSearchText, planShape, planTrack, shortMealNames, type PlanShapeItem, type PlanShapeMeal, type PlanShapeSource,
 } from "./plan-shape";
 
 const kcal = (value: number): Macros => ({ kcal: value, protein: 0, carbs: 0, fat: 0, fiber: 0 });
@@ -199,10 +199,19 @@ describe("columnas", () => {
     expect(describePlanColumn("Martes", week.days[1]!)).toBe("Martes, sin cargar");
   });
 
-  it("el riel deja lugar para la cifra de la más alta y no baja de una medida, así un plan liviano se ve liviano", () => {
-    expect(planTrack([300, null, 860], 500)).toBeCloseTo(1000);
-    expect(planTrack([100, 200], 860)).toBeCloseTo(1000);
-    expect(planTrack([], 860)).toBeCloseTo(1000);
+  it("en la plantilla abierta la columna más alta llega al 85 % del riel, sea de cuántas kcal sea", () => {
+    expect(449 / planTrack([198, null, 449])).toBeCloseTo(0.85);
+    expect(1650 / planTrack([1650, 1200])).toBeCloseTo(0.85);
+    // Sin nada que medir no divide por cero.
+    expect(planTrack([])).toBeGreaterThan(0);
+    expect(planTrack([null, 0])).toBeGreaterThan(0);
+  });
+
+  it("un nombre largo se acorta sin las palabras de enlace, si se sigue distinguiendo de los otros", () => {
+    expect(shortMealNames(["Desayuno", "Colación de la mañana", "Colación de la noche", "Post entrenamiento"]))
+      .toEqual(["Desayuno", "Colación mañana", "Colación noche", "Post entrenamiento"]);
+    expect(shortMealNames(["Vianda para el trabajo", "Vianda del trabajo"])).toEqual(["Vianda para el trabajo", "Vianda del trabajo"]);
+    expect(shortMealNames(["A la tarde", "De la"])).toEqual(["A la tarde", "De la"]);
   });
 });
 

@@ -112,7 +112,8 @@ function alcoholMeal<T extends PlanShapeMeal>(meal: T): T {
   };
 }
 
-function energyShares(macros: Macros | null, alcohol: number): EnergyShares | null {
+/** De dónde sale la energía de unos macros y unos gramos de alcohol; null si no aportan. */
+export function energyShares(macros: Macros | null, alcohol: number): EnergyShares | null {
   if (!macros) return null;
   const { shares, main } = energySource({ protein: macros.protein, carbs: macros.carbs, fat: macros.fat, alcohol });
   const of = (key: keyof EnergyShares) => (shares.find((share) => share.key === key)?.percent ?? 0) / 100;
@@ -310,9 +311,22 @@ export function planScales(plans: readonly { shape: PlanShape }[]): { meal: numb
   return { meal: of(false), day: of(true) };
 }
 
-/** Las kcal que llenan un riel con la cifra arriba: deja lugar sobre la más alta. `floor` es una columna alta habitual. */
-export function planTrack(kcals: readonly (number | null)[], floor: number): number {
-  return Math.max(floor, ...kcals.map((kcal) => kcal ?? 0)) / 0.86;
+/** Las kcal que llenan un riel de la plantilla abierta: su columna más alta llega al 85 % y arriba queda lugar para la cifra. */
+export function planTrack(kcals: readonly (number | null)[]): number {
+  return Math.max(1, ...kcals.map((kcal) => kcal ?? 0)) / 0.85;
+}
+
+const LINKING = new Set(["a", "al", "con", "de", "del", "el", "en", "la", "las", "los", "para", "por"]);
+
+/** Nombres para donde no entra el completo: "Colación de la mañana" → "Colación mañana". Si dos quedan iguales, van completos. */
+export function shortMealNames(names: readonly string[]): string[] {
+  const isLinking = (word: string) => LINKING.has(word.toLocaleLowerCase("es-AR"));
+  const short = names.map((name) => {
+    const words = name.trim().split(/\s+/);
+    if (words.length < 3 || isLinking(words[0]!)) return name;
+    return words.filter((word, i) => i === words.length - 1 || !isLinking(word)).join(" ");
+  });
+  return names.map((name, i) => (short.some((other, j) => j !== i && other === short[i]) ? name : short[i]!));
 }
 
 const collator = new Intl.Collator("es", { sensitivity: "base" });

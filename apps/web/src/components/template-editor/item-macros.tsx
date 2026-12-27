@@ -8,7 +8,7 @@ import { Button } from "@/components/ui";
 /** Los macros de un renglón abierto y, si es un alimento en gramos, la cuenta de Atwater que en un plan muestra KcalBreakdownPopover. */
 export function ItemMacros({ name, macros, breakdown }: { name: string; macros: Macros; breakdown: AtwaterBreakdown | null }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 px-3 pb-2.5 text-subheadline tabular-nums text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-3 pb-0.5 text-subheadline tabular-nums text-muted-foreground">
       {MACROS.map(({ key, label, color }) => (
         <span key={key} className="flex items-center gap-1.5 whitespace-nowrap">
           <span aria-hidden className="size-2 rounded-full [forced-color-adjust:none]" style={{ background: color }} />
