@@ -31,6 +31,7 @@ const toShapeMeals = (meals: readonly MealView[]): PlanShapeMeal[] =>
     ...meal,
     items: meal.items.map((item) => ({
       id: item.id, weekday: item.weekday, macros: item.macros, incomplete: item.recipe?.macrosIncomplete, text: itemLabel(item),
+      alcohol: item.kcalBreakdown?.parts.find((part) => part.key === "alcohol")?.grams,
     })),
   }));
 

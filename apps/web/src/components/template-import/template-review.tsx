@@ -33,6 +33,8 @@ export function TemplateReview({ templateId, hints, meals, sections }: TemplateR
   const whyId = useId();
   const unplaced = hints.filter((h): h is Extract<TemplateImportHint, { kind: "UNPLACED" }> => h.kind === "UNPLACED");
   const notices = hints.filter((h) => h.kind !== "UNPLACED");
+  // Son para leer, y abiertos dejan la comida lejos. Arrancan abiertos solo si alguno pide decidir: vincular una receta.
+  const [noticesOpen] = useState(() => notices.some((h) => h.kind === "RECIPE_SUGGESTION"));
   const blocked = unplacedCount(hints);
 
   function publish() {
@@ -77,7 +79,7 @@ export function TemplateReview({ templateId, hints, meals, sections }: TemplateR
       ) : null}
 
       {notices.length > 0 ? (
-        <details open className="group mt-1">
+        <details open={noticesOpen} className="group mt-1">
           <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-lg text-callout text-muted-foreground hover:text-foreground max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
             {notices.length === 1 ? "1 aviso" : `${notices.length} avisos`} del importador
             <ChevronDown className="size-4 transition-transform duration-release ease-out-soft group-open:rotate-180 motion-reduce:transition-none" aria-hidden />

@@ -1,9 +1,9 @@
 "use client";
 
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import {
-  MEASURE_QTY_MAX, MEASURE_QTY_MIN, MEASURE_TEXT, RECIPE_PICKER_TEXT, WEEKDAY_LABELS, formatGrams, formatPlanKcal, formatPortions,
+  MEASURE_QTY_MAX, MEASURE_QTY_MIN, MEASURE_TEXT, RECIPE_PICKER_TEXT, WEEKDAY_LABELS, formatGrams, formatPlanKcal, formatPortions, hasAlcohol,
   itemsForDay, measureAmountText, measureItemGrams, measureStepperAriaLabel, scaleMacros, stepMeasureQty,
   type AtwaterBreakdown, type Macros, type MealMode, type PlanMealShape, type Weekday,
 } from "@nutri-bot/core";
@@ -52,14 +52,18 @@ export function TemplateMeal({
   const items = day ? itemsForDay(meal, day) : meal.items;
   const where = perDay ? `${meal.name} del ${WEEKDAY_LABELS[day].lower}` : meal.name;
   const aside = [
-    meal.isOptions ? "elegí una" : null,
+    meal.isOptions
+      ? `elegí una${shape.range ? `, de ${formatPlanKcal(shape.range.min)} a ${formatPlanKcal(shape.range.max)} kcal` : ""}`
+      : null,
     weekly && meal.mode === "EVERY_DAY" ? "todos los días" : null,
     shape.partial ? "suma parcial" : null,
+    hasAlcohol(shape) ? `con ${Math.round(shape.alcohol)} g de alcohol` : null,
   ].filter(Boolean).join(", ");
   const quiet = "text-callout text-muted-foreground";
+  const { sectionRef, onRemove } = useFocusAfterRemove(items);
 
   return (
-    <section id={`meal-${meal.id}`} aria-label={where} className="scroll-mt-20 [--edge:2.25rem] lg:scroll-mt-6 lg:[--edge:2.75rem]">
+    <section ref={sectionRef} id={`meal-${meal.id}`} tabIndex={-1} aria-label={where} className="scroll-mt-20 outline-none [--edge:2.25rem] lg:scroll-mt-6 lg:[--edge:2.75rem]">
       <header className="grid grid-cols-[minmax(0,1fr)_auto_var(--edge)] items-baseline gap-x-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
           <h2 className="text-title-1 font-medium [overflow-wrap:anywhere]">{meal.name}</h2>
@@ -92,7 +96,7 @@ export function TemplateMeal({
       {items.length > 0 ? (
         <ul className="-mx-3 mt-2">
           {items.map((item) => {
-            const props = { templateId, item, where, open: openItem === item.id, onToggle: () => setOpenItem((id) => (id === item.id ? null : item.id)) };
+            const props = { templateId, item, where, onRemove, open: openItem === item.id, onToggle: () => setOpenItem((id) => (id === item.id ? null : item.id)) };
             if (item.recipe) return <RecipeRow key={item.id} {...props} recipe={item.recipe} />;
             if (item.measure) return <MeasureRow key={item.id} {...props} measure={item.measure} />;
             return (
@@ -123,7 +127,36 @@ export function TemplateMeal({
   );
 }
 
-type RowProps = { templateId: string; item: MealItemView; where: string; open: boolean; onToggle: () => void };
+/** Al quitar un alimento el foco se iría con su renglón: pasa al que ocupa su lugar, al anterior o a «Agregar». */
+function useFocusAfterRemove(items: readonly MealItemView[]) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const removed = useRef<{ id: string; index: number } | null>(null);
+  useEffect(() => {
+    const gone = removed.current;
+    if (!gone || items.some(({ id }) => id === gone.id)) return;
+    removed.current = null;
+    // Si mientras tanto se fue a otro lado, se queda ahí.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const rows = sectionRef.current?.querySelectorAll<HTMLElement>("li > button") ?? [];
+    const next = rows[Math.min(gone.index, rows.length - 1)] ?? sectionRef.current?.querySelector<HTMLElement>("[data-add-to-meal]");
+    next?.focus();
+  }, [items]);
+  return {
+    sectionRef,
+    onRemove: (id: string) => {
+      removed.current = { id, index: items.findIndex((item) => item.id === id) };
+    },
+  };
+}
+
+type RowProps = {
+  templateId: string;
+  item: MealItemView;
+  where: string;
+  open: boolean;
+  onToggle: () => void;
+  onRemove: (id: string) => void;
+};
 
 const STEPPER =
   "gap-0 rounded-full bg-background p-0.5 shadow-card max-lg:bg-secondary max-lg:shadow-none [&_button]:size-8 [&_button]:bg-transparent [&_button:hover]:bg-muted [&_button_svg]:size-[0.9375rem] [&>span]:min-w-24 [&>span]:px-1 [&>span]:text-callout [&>span]:font-normal max-lg:[&_button]:size-11 [@media(pointer:coarse)]:[&_button]:size-11";
@@ -196,6 +229,7 @@ function ItemRow({
   where,
   open,
   onToggle,
+  onRemove,
   photo,
   detail,
   amount,
@@ -266,7 +300,7 @@ function ItemRow({
         <div className="min-h-0 overflow-hidden">
           <div className="flex items-center justify-between gap-2 px-3 pb-2 pt-0.5">
             {stepper}
-            <form action={deleteTemplateMealItemAction} className="ml-auto">
+            <form action={deleteTemplateMealItemAction} onSubmit={() => onRemove(item.id)} className="ml-auto">
               <input type="hidden" name="itemId" value={item.id} />
               <input type="hidden" name="templateId" value={templateId} />
               <SubmitButton variant="ghost" pendingLabel="Quitando…" aria-label={`Quitar ${name} de ${where}`} className={cn(QUIET_BUTTON, "px-4")}>

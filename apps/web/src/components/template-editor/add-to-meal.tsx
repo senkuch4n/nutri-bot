@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import { RECIPE_PICKER_TEXT } from "@nutri-bot/core";
 import { addTemplateMealItemAction } from "@/app/(panel)/plantillas/actions";
@@ -46,7 +46,7 @@ export function AddToMeal({
     return (
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button ref={buttonRef} type="button" variant="ghost" aria-label={`Agregar a ${where}`} className={cn(QUIET_BUTTON, "-ml-2.5")}>
+          <Button ref={buttonRef} data-add-to-meal type="button" variant="ghost" aria-label={`Agregar a ${where}`} className={cn(QUIET_BUTTON, "-ml-2.5")}>
             <Plus aria-hidden />
             Agregar
           </Button>
@@ -95,14 +95,34 @@ export function AddToMeal({
 }
 
 function AddText({ submitLabel, children }: { submitLabel: string; children: ReactNode }) {
+  const [error, setError] = useState<string | null>(null);
+  const textRef = useRef<HTMLInputElement>(null);
+
   async function submit(formData: FormData) {
     await addTemplateMealItemAction(formData);
   }
+  // En onSubmit y no en la action: React vacía el formulario después de una action, y se perdería la nota.
+  function check(event: FormEvent<HTMLFormElement>) {
+    const missing = freeTextError(new FormData(event.currentTarget));
+    setError(missing);
+    if (!missing) return;
+    event.preventDefault();
+    textRef.current?.focus();
+  }
+
   return (
-    <form action={submit} className="space-y-4">
+    <form action={submit} onSubmit={check} noValidate className="space-y-4">
       {children}
-      <Field label="Texto" hint="Sin kcal: no suma al día.">
-        <Input name="customLabel" required autoComplete="off" placeholder="Ej: Ensalada a gusto" />
+      <Field label="Texto" hint="Sin kcal: no suma al día." error={error ?? undefined}>
+        <Input
+          ref={textRef}
+          name="customLabel"
+          required
+          autoComplete="off"
+          placeholder="Ej: Ensalada a gusto"
+          aria-invalid={error ? true : undefined}
+          onChange={() => setError(null)}
+        />
       </Field>
       <Field label="Nota" hint="Opcional">
         <Input name="notes" autoComplete="off" />
@@ -112,4 +132,9 @@ function AddText({ submitLabel, children }: { submitLabel: string; children: Rea
       </SubmitButton>
     </form>
   );
+}
+
+/** En blanco, qué falta: la action lo ignora sin avisar. */
+export function freeTextError(formData: FormData): string | null {
+  return String(formData.get("customLabel") ?? "").trim() ? null : "Escribí el texto.";
 }

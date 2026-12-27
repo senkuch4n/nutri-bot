@@ -141,9 +141,36 @@ describe("columnas", () => {
     const m = shape([meal("Merienda", [food(EGG), food(OIL), food(null, { text: "Mate" })], { isOptions: true })]).days[0]!.meals[0]!;
     expect(m).toMatchObject({ kcal: 130, range: { min: 80, max: 180 }, macros: { protein: 5, fat: 10 } });
     expect(m.choices!.map((c) => [c.kcal, c.lines])).toEqual([[80, []], [180, []], [null, [4]]]);
-    expect(m.choices![1]!.shares).toEqual({ protein: 0, carbs: 0, fat: 1 });
+    expect(m.choices![1]!.shares).toEqual({ protein: 0, carbs: 0, fat: 1, alcohol: 0 });
     // Con una sola no hay nada que elegir.
     expect(shape([meal("Merienda", [food(EGG)], { isOptions: true })]).days[0]!.meals[0]).toMatchObject({ choices: null, range: null });
+  });
+
+  it("opciones que se redondean igual no son un rango", () => {
+    const m = shape([meal("Merienda", [item(100.2), item(100.4)], { isOptions: true })]).days[0]!.meals[0]!;
+    expect(m.range).toBeNull();
+    expect(describePlanColumn("Merienda", m)).toMatch(/^Merienda, elegí una de 2, 100 kcal,/);
+    expect(shape([meal("Merienda", [item(100.4), item(100.6)], { isOptions: true })]).days[0]!.meals[0]!.range).toEqual({ min: 100.4, max: 100.6 });
+  });
+
+  it("un día con todas las comidas vacías las muestra igual", () => {
+    const s = shape([meal("Desayuno", []), meal("Cena", [])]);
+    expect(s).toMatchObject({ missing: "FOODS", kcal: null });
+    expect(s.days[0]!.meals.map((m) => [m.name, m.empty])).toEqual([["Desayuno", true], ["Cena", true]]);
+    expect(describePlanShape(s)).toBe("Sin alimentos");
+  });
+
+  it("el alcohol tiene su parte de la energía, con las mismas cuentas que los macros", () => {
+    const wine = (weekday: Weekday | null = null) => food(macros(150, 0, 2, 0), { alcohol: 20, weekday });
+    const [dinner, choose] = shape([meal("Cena", [food(EGG), wine()]), meal("Para elegir", [food(EGG), wine()], { isOptions: true })]).days[0]!.meals;
+    expect(dinner!.alcohol).toBe(20);
+    expect(dinner!.shares!.alcohol).toBeCloseTo(140 / (40 + 48 + 140));
+    expect(choose!.alcohol).toBe(10);
+    expect(choose!.choices!.map((c) => c.alcohol)).toEqual([0, 20]);
+    const week = shape([meal("Cena", [wine("MON"), food(EGG, { weekday: "TUE" })], { mode: "PER_DAY" })]);
+    expect(week.days.slice(0, 3).map((d) => d.alcohol)).toEqual([20, 0, 0]);
+    expect(describePlanColumn("Lunes", week.days[0]!)).toContain(", grasas 0 g, alcohol 20 g");
+    expect(describePlanColumn("Martes", week.days[1]!)).not.toContain("alcohol");
   });
 
   it("una comida sin alimentos tiene su lugar vacío, y no se lee en el resumen", () => {

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { planPeak, type EnergyShares, type PlanDayShape, type PlanMealShape, type PlanShape } from "@nutri-bot/core";
+import { hasAlcohol, planPeak, type EnergyShares, type PlanDayShape, type PlanMealShape, type PlanShape } from "@nutri-bot/core";
 import { cn } from "@/lib/utils";
 
 // La columna de una plantilla: una comida, o un día entero de una semana. Es tan alta como sus kcal y está hecha de lo que da esa
@@ -12,8 +12,8 @@ export const MACROS = [
   { key: "fat", label: "Grasas", color: "oklch(0.86 0.065 var(--brand-hue))" },
 ] as const;
 const [PROTEIN, CARBS, FAT] = MACROS;
-/** Energía que no viene de los tres, como la del alcohol. */
-const OTHER = "oklch(0.74 0.005 286)";
+/** Energía que no viene de los tres: la del alcohol, que casi nunca está. */
+export const ALCOHOL = "oklch(0.74 0.005 286)";
 
 export const RAIL_ON_WHITE = "[--rail:oklch(0.48_0.11_var(--brand-hue)/0.08)]";
 const RAIL =
@@ -34,10 +34,11 @@ function Fill({ kcal, shares, max, rise, children }: Omit<Measured, "lines"> & {
         // Al abrir, la columna se levanta desde el piso.
         rise && "motion-safe:[@starting-style]:!h-0",
       )}
-      style={{ height: `max(${percent(kcal / max)}, 0.375rem)`, background: shares ? FAT.color : OTHER }}
+      style={{ height: `max(${percent(kcal / max)}, 0.375rem)`, background: shares && !shares.alcohol ? FAT.color : ALCOHOL }}
     >
       {shares ? (
         <>
+          {shares.alcohol ? <span className={layer} style={{ height: percent(1 - shares.alcohol), background: FAT.color }} /> : null}
           <span className={layer} style={{ height: percent(shares.protein + shares.carbs), background: CARBS.color }} />
           <span className={layer} style={{ height: percent(shares.protein), background: PROTEIN.color }} />
         </>
@@ -144,6 +145,15 @@ export function PlanColumn({
                   </span>
                 </span>
               ))}
+              {hasAlcohol(column) ? (
+                <span className="min-h-0 [container-type:size]" style={{ height: percent(column.shares.alcohol) }}>
+                  {/* Angosta dice el nombre y no los gramos: sin él, el gris no se entiende. */}
+                  <span className="hidden h-full items-center justify-center gap-1 whitespace-nowrap px-3 text-subheadline tabular-nums text-foreground [@container_(min-height:1.375rem)]:flex [@container_(min-width:8.75rem)]:justify-between">
+                    <span>Alcohol</span>
+                    <b className="hidden font-medium [@container_(min-width:8.75rem)]:inline">{Math.round(column.alcohol)} g</b>
+                  </span>
+                </span>
+              ) : null}
             </span>
           ) : null}
         </Inside>

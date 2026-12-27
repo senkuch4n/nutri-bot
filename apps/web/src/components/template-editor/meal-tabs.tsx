@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { LayoutGroup, m } from "motion/react";
 import { PLAN_SHAPE_TEXT, describePlanColumn, formatPlanKcal, planPeak, type PlanMealShape } from "@nutri-bot/core";
-import { MACROS } from "@/components/plan-shape/plan-columns";
+import { ALCOHOL, MACROS } from "@/components/plan-shape/plan-columns";
 import { cn } from "@/components/ui";
 import { springs } from "@/lib/motion";
 
@@ -51,7 +51,7 @@ export function MealTabs({
                   {shape.kcal !== null ? formatPlanKcal(shape.kcal) : shape.empty ? "vacía" : PLAN_SHAPE_TEXT.noKcal}
                 </span>
                 <span aria-hidden className="mx-auto mt-1 flex h-1 overflow-hidden rounded-full" style={{ width: `${((shape.kcal ?? 0) / max) * 80}%` }}>
-                  {shape.shares ? MACROS.map(({ key, color }) => <span key={key} style={{ width: `${shape.shares![key] * 100}%`, background: color }} />) : null}
+                  {shape.shares ? [...MACROS, { key: "alcohol" as const, color: ALCOHOL }].map(({ key, color }) => <span key={key} style={{ width: `${shape.shares![key] * 100}%`, background: color }} />) : null}
                 </span>
               </Tabs.Trigger>
             );

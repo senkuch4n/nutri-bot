@@ -66,6 +66,16 @@ export function TemplateEditor({ template, shape, meals, foods, measures, sectio
   const [addingMeal, setAddingMeal] = useState(false);
   const { endRef, passed } = useBandPassed();
 
+  // Pasar de un día a la semana (y volver) saca de la pantalla lo que se tocó: el foco sigue a lo que llega en su lugar.
+  const weekRef = useRef<HTMLElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    (showWeek ? weekRef.current : document.getElementById(`meal-${meal?.id}`))?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al pasar de una vista a la otra.
+  }, [showWeek]);
+
   const figure = planFigure(shape, day);
   const shapes = templateMealShapes(meals, day ?? "MON");
   const dayLoaded = day !== null && weekly.loadedDays.includes(day);
@@ -151,7 +161,9 @@ export function TemplateEditor({ template, shape, meals, foods, measures, sectio
               <TemplateWeek
                 meals={meals}
                 shape={shape}
+                ref={weekRef}
                 onSelect={(nextDay, mealId) => {
+                  moved.current = true;
                   if (mealId) pick(mealId);
                   goToMeal(nextDay, mealId ?? meal.id);
                 }}
@@ -166,7 +178,14 @@ export function TemplateEditor({ template, shape, meals, foods, measures, sectio
                       <span>Copiar <span className="max-sm:hidden">este día </span>a…</span>
                     </Button>
                   ) : null}
-                  <Button variant="ghost" onClick={() => setSelected("WEEK")} className={cn(QUIET_BUTTON, "-mr-2.5")}>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      moved.current = true;
+                      setSelected("WEEK");
+                    }}
+                    className={cn(QUIET_BUTTON, "-mr-2.5")}
+                  >
                     <CalendarRange aria-hidden />
                     Ver la semana
                   </Button>

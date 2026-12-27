@@ -16,6 +16,8 @@ import {
 export interface PlanShapeItem extends WeeklyMenuItem {
   /** Receta con ingredientes sin contar: sus kcal son un mínimo. */
   incomplete?: boolean;
+  /** Gramos de alcohol: dan energía y no están en los macros. */
+  alcohol?: number;
   /** Cómo se llama. De lo que no tiene kcal se dibuja su largo, como un renglón escrito. */
   text?: string;
 }
@@ -28,17 +30,20 @@ export interface PlanShapeSource {
   meals: readonly PlanShapeMeal[];
 }
 
-/** De qué macros sale la energía, de 0 a 1. */
+/** De dónde sale la energía, de 0 a 1. */
 export interface EnergyShares {
   protein: number;
   carbs: number;
   fat: number;
+  alcohol: number;
 }
 
 /** Lo que mide una columna. Con `kcal` null no hay nada que medir. */
 export interface PlanMeasure {
   kcal: number | null;
   macros: Macros | null;
+  /** Gramos. */
+  alcohol: number;
   /** Reparto de lo que se cuenta; null si no hay macros (agua) o no se sabe. */
   shares: EnergyShares | null;
   /** Hay algo sin kcal que esta suma no cuenta. */
@@ -56,13 +61,13 @@ export interface PlanMealShape extends PlanMeasure {
   options: { counted: number; total: number } | null;
   /** Cada opción por separado, si hay más de una y alguna se puede medir. */
   choices: Omit<PlanMeasure, "partial">[] | null;
-  /** De la opción con menos kcal a la que tiene más, si no son iguales. */
+  /** De la opción con menos kcal a la que tiene más, si no se leen iguales. */
   range: { min: number; max: number } | null;
 }
 export interface PlanDayShape extends PlanMeasure {
   /** null: el mismo día siempre. */
   weekday: Weekday | null;
-  /** Todas las comidas; ninguna si el día no está cargado. */
+  /** Todas las comidas; ninguna si es un día de una semana y no está cargado. */
   meals: PlanMealShape[];
 }
 
@@ -99,14 +104,24 @@ function knownMeals(meals: readonly PlanShapeMeal[]): PlanShapeMeal[] {
   }));
 }
 
-function energyShares(macros: Macros | null): EnergyShares | null {
-  if (!macros) return null;
-  const { shares, main } = energySource({ protein: macros.protein, carbs: macros.carbs, fat: macros.fat, alcohol: null });
-  const of = (key: keyof EnergyShares) => (shares.find((share) => share.key === key)?.percent ?? 0) / 100;
-  return main ? { protein: of("protein"), carbs: of("carbs"), fat: of("fat") } : null;
+/** Las mismas comidas midiendo el alcohol, para sumarlo y promediarlo con las reglas de los macros (weekly-menu.ts). */
+function alcoholMeal<T extends PlanShapeMeal>(meal: T): T {
+  return {
+    ...meal,
+    items: meal.items.map((item) => ({ ...item, macros: item.macros && { kcal: 0, protein: item.alcohol ?? 0, carbs: 0, fat: 0, fiber: 0 } })),
+  };
 }
 
-const measure = (macros: Macros | null) => ({ kcal: macros?.kcal ?? null, macros, shares: energyShares(macros) });
+function energyShares(macros: Macros | null, alcohol: number): EnergyShares | null {
+  if (!macros) return null;
+  const { shares, main } = energySource({ protein: macros.protein, carbs: macros.carbs, fat: macros.fat, alcohol });
+  const of = (key: keyof EnergyShares) => (shares.find((share) => share.key === key)?.percent ?? 0) / 100;
+  return main ? { protein: of("protein"), carbs: of("carbs"), fat: of("fat"), alcohol: of("alcohol") } : null;
+}
+
+const measure = (macros: Macros | null, alcohol = 0) => ({
+  kcal: macros?.kcal ?? null, macros, alcohol: macros ? alcohol : 0, shares: energyShares(macros, alcohol),
+});
 const linesOf = (items: readonly PlanShapeItem[]) => items.filter((item) => item.macros === null).map((item) => item.text?.length ?? 0);
 
 function mealShape(meal: PlanShapeMeal, day: Weekday): PlanMealShape {
@@ -117,13 +132,13 @@ function mealShape(meal: PlanShapeMeal, day: Weekday): PlanMealShape {
   return {
     id: meal.id,
     name: meal.name,
-    ...measure(counted > 0 ? macros : null),
+    ...measure(counted > 0 ? macros : null, mealTotalForDay(alcoholMeal(meal), day).macros.protein),
     partial: counted > 0 && isPartial(meal.isOptions, items),
     lines: linesOf(items),
     empty: items.length === 0,
     options: meal.isOptions ? { counted, total: items.length } : null,
-    choices: meal.isOptions && counted > 0 && items.length > 1 ? items.map((item) => ({ ...measure(item.macros), lines: linesOf([item]) })) : null,
-    range: min !== max ? { min, max } : null,
+    choices: meal.isOptions && counted > 0 && items.length > 1 ? items.map((item) => ({ ...measure(item.macros, item.alcohol), lines: linesOf([item]) })) : null,
+    range: formatPlanKcal(min) !== formatPlanKcal(max) ? { min, max } : null,
   };
 }
 
@@ -143,13 +158,14 @@ function isPartial(isOptions: boolean, items: readonly PlanShapeItem[]): boolean
 export function planShape({ status, meals: source }: PlanShapeSource): PlanShape {
   const meals = knownMeals(source);
   const totals = computeWeeklyTotals(meals);
+  const alcohol = computeWeeklyTotals(meals.map(alcoholMeal)).days;
   const weekly = totals.isWeekly;
   const days = (weekly ? WEEKDAYS : WEEKDAYS.slice(0, 1)).map((day): PlanDayShape => {
-    const shapes = totals.loadedDays.includes(day) ? meals.map((meal) => mealShape(meal, day)) : [];
+    const shapes = !weekly || totals.loadedDays.includes(day) ? meals.map((meal) => mealShape(meal, day)) : [];
     const known = shapes.some((meal) => meal.kcal !== null);
     return {
       weekday: weekly ? day : null,
-      ...measure(known ? totals.days[day].macros : null),
+      ...measure(known ? totals.days[day].macros : null, alcohol[day].macros.protein),
       meals: shapes,
       lines: shapes.flatMap((meal) => meal.lines),
       partial: known && meals.some((meal) => isPartial(meal.isOptions, itemsForDay(meal, day))),
@@ -256,9 +272,14 @@ export function describePlanShape(shape: PlanShape): string {
   return parts.filter(Boolean).join(". ");
 }
 
+/** El alcohol se nombra solo donde dice algo: desde un 2 % de la energía. */
+export function hasAlcohol({ shares }: Pick<PlanMeasure, "shares">): boolean {
+  return (shares?.alcohol ?? 0) >= 0.02;
+}
+
 /** Una columna (una comida o un día entero) en palabras, con lo que sus colores muestran. */
 export function describePlanColumn(name: string, column: PlanMealShape | PlanDayShape): string {
-  const { kcal, macros, partial } = column;
+  const { kcal, macros, alcohol, partial } = column;
   const meal = "empty" in column ? column : null;
   if (kcal === null || !macros) {
     if (meal ? meal.empty : column.lines.length === 0) return `${name}, ${meal ? "sin alimentos" : "sin cargar"}`;
@@ -273,6 +294,7 @@ export function describePlanColumn(name: string, column: PlanMealShape | PlanDay
     `proteínas ${grams(macros.protein)}`,
     `carbohidratos ${grams(macros.carbs)}`,
     `grasas ${grams(macros.fat)}`,
+    hasAlcohol(column) ? `alcohol ${grams(alcohol)}` : null,
   ].filter(Boolean).join(", ");
 }
 

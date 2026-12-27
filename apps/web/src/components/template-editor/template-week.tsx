@@ -1,5 +1,6 @@
 "use client";
 
+import type { RefObject } from "react";
 import { PLAN_SHAPE_TEXT, WEEKDAYS, WEEKDAY_LABELS, formatPlanKcal, itemsForDay, type PlanShape, type Weekday } from "@nutri-bot/core";
 import type { MealItemView, MealView } from "@/components/meals-editor";
 import { itemLabel } from "@/components/weekly-menu/labels";
@@ -15,16 +16,19 @@ const ROW =
 export function TemplateWeek({
   meals,
   shape,
+  ref,
   onSelect,
 }: {
   meals: MealView[];
   shape: PlanShape;
+  /** Recibe el foco al llegar desde «Ver la semana». */
+  ref: RefObject<HTMLElement | null>;
   onSelect: (day: Weekday, mealId: string | null) => void;
 }) {
   const everyDay = meals.filter((meal) => meal.mode === "EVERY_DAY");
   const perDay = meals.filter((meal) => meal.mode === "PER_DAY");
   return (
-    <div className="divide-y [&>section:first-child]:pt-0">
+    <section ref={ref} tabIndex={-1} aria-label="La semana entera" className="divide-y outline-none [&>section:first-child]:pt-0">
       {everyDay.length > 0 ? (
         <section className="py-3">
           <h2 className="text-title-3 font-medium">Todos los días</h2>
@@ -58,7 +62,7 @@ export function TemplateWeek({
           </section>
         );
       })}
-    </div>
+    </section>
   );
 }
 
