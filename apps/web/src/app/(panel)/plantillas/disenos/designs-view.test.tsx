@@ -8,7 +8,7 @@ vi.mock("@/components/confirm", () => ({ useConfirm: () => vi.fn() }));
 vi.mock("@/components/more-actions-menu", () => ({ MoreActionsMenu: ({ label }: { label: string }) => <button>{label}</button> }));
 vi.mock("./actions", () => ({}));
 
-import { isBlankDesign, toDesignViews } from "./design-view";
+import { designGroup, isBlankDesign, toDesignViews } from "./design-view";
 import { DesignsView } from "./designs-view";
 
 const saved = (id: string, content: DesignContent | null, isDefault = false) => ({ id, name: `Diseño ${id}`, isDefault, updatedAt: new Date("2026-12-28T01:00:00Z"), content });
@@ -22,7 +22,13 @@ const reader = (html: string) => /<article[\s\S]*<\/article>/.exec(html)![0];
 const title = (html: string) => /<h2[^>]*>([^<]*)<\/h2>/.exec(html)![1];
 
 describe("toDesignViews", () => {
-  it("ordena los propios, el del sistema y los archivados", () => {
+  it("separa los de planes, con el del sistema, de las fichas", () => {
+    const mixed = views([saved("ficha", blankFreeDesign()), ...ACTIVE], [saved("ficha-vieja", blankFreeDesign())]);
+    expect(mixed.map((design) => [design.id, designGroup(design)])).toEqual([
+      ["propio", "plans"], ["vacio", "plans"], ["roto", "plans"], [CLASSIC_DESIGN_ID, "plans"], ["ficha", "sheets"], ["ficha-vieja", "archived"],
+    ]);
+  });
+  it("sin fichas: los propios, el del sistema y los archivados", () => {
     expect(views().map(({ id, state }) => [id, state])).toEqual([
       ["propio", "active"], ["vacio", "active"], ["roto", "active"], [CLASSIC_DESIGN_ID, "system"], ["viejo", "archived"],
     ]);
@@ -44,6 +50,11 @@ describe("toDesignViews", () => {
 });
 
 describe("la pantalla", () => {
+  it("la lista nombra cada grupo por para qué es, y solo si tiene algo", () => {
+    const titles = (html: string) => [...html.matchAll(/<p role="presentation"[^>]*><span>([^<]*)</g)].map(([, name]) => name);
+    expect(titles(render())).toEqual(["Planes de pacientes", "Archivados"]);
+    expect(titles(render(undefined, views([saved("ficha", blankFreeDesign())])))).toEqual(["Planes de pacientes", "Fichas y folletos", "Archivados"]);
+  });
   it("abre con el que se usa, y con el de la dirección si existe", () => {
     expect(title(render())).toBe("Clásico");
     expect(title(render("propio"))).toBe("Diseño propio");
@@ -74,7 +85,7 @@ describe("la pantalla", () => {
     drawn.pages[0]!.background.color = "#EDE5D8";
     drawn.pages.push({ ...drawn.pages[0]!, id: "pagina-2" });
     const html = reader(render("libre", views([saved("libre", drawn)])));
-    expect(html).toContain("Lienzo libre de 2 hojas.");
+    expect(html).toContain("2 hojas. Editado el ");
     expect(html).toContain(">Ver PDF<");
     expect(html).not.toContain("Usar como predeterminado");
     expect(isBlankDesign(drawn)).toBe(false);

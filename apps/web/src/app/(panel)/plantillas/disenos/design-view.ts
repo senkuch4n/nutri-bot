@@ -2,13 +2,17 @@ import { CLASSIC_DESIGN_ID, DESIGN_TEXT, isFreeDesign, type DesignContent } from
 
 export type DesignState = "system" | "active" | "archived";
 
+/** Para qué es: con los de planes salen los PDF de cada paciente; las fichas las llena la profesional. */
+export type DesignGroup = "plans" | "sheets" | "archived";
+export const designGroup = ({ state, free }: Pick<DesignView, "state" | "free">): DesignGroup => (state === "archived" ? "archived" : free ? "sheets" : "plans");
+
 export interface DesignView {
   id: string;
   name: string;
   state: DesignState;
   /** Con este salen los PDF nuevos. */
   isDefault: boolean;
-  /** Lienzo libre: no se usa para los planes. */
+  /** Ficha o folleto (lienzo libre): no se usa para los planes. */
   free: boolean;
   /** Sin nada adentro; null si el contenido no se puede leer. */
   blank: boolean | null;
@@ -34,7 +38,7 @@ export function isBlankDesign(content: DesignContent): boolean {
   return body.blocks.length === 0 && header.blocks.length === 0 && footer.blocks.length === 0 && !header.accentRule && !footer.topRule;
 }
 
-/** Los diseños en el orden de la lista: los propios, el del sistema y los archivados. */
+/** Los diseños en el orden de la lista: los de planes (los propios y el del sistema), las fichas y los archivados. */
 export function toDesignViews({ active, archived, timeZone }: { active: readonly Saved[]; archived: readonly Saved[]; timeZone: string }): DesignView[] {
   const short = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", timeZone });
   const long = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeZone });
@@ -48,11 +52,12 @@ export function toDesignViews({ active, archived, timeZone }: { active: readonly
   });
   const own = active.map(view("active"));
   return [
-    ...own,
+    ...own.filter(({ free }) => !free),
     {
       id: CLASSIC_DESIGN_ID, name: DESIGN_TEXT.classicName, state: "system", free: false, blank: false, edited: null, editedLong: null, content: null,
       isDefault: !own.some(({ isDefault }) => isDefault),
     },
+    ...own.filter(({ free }) => free),
     ...archived.map(view("archived")),
   ];
 }

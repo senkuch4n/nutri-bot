@@ -4,17 +4,18 @@ import { Fragment, type CSSProperties, type KeyboardEvent, type RefObject } from
 import { DESIGN_TEXT } from "@nutri-bot/core/document-design/text";
 import { SelectionGlide } from "@/components/selection-glide";
 import { cn } from "@/components/ui";
-import type { DesignState, DesignView } from "./design-view";
+import { designGroup, type DesignGroup, type DesignView } from "./design-view";
 
 export const designRowId = (id: string) => `diseno-${id}`;
 
-const TITLES: Record<DesignState, string> = { active: "Tus diseños", system: "Del sistema", archived: "Archivados" };
+const TITLES: Record<DesignGroup, string> = { plans: "Planes de pacientes", sheets: "Fichas y folletos", archived: "Archivados" };
 
 /** Lo que hay que saber antes de abrirlo. */
 export function designAbout({ isDefault, blank, free, state }: DesignView): string | null {
   if (isDefault) return DESIGN_TEXT.defaultBadge;
-  if (state === "archived") return null;
-  return blank === null ? DESIGN_TEXT.invalidContent : free ? "Lienzo libre" : blank ? "En blanco" : null;
+  if (state === "archived") return free ? "Ficha o folleto" : null;
+  if (state === "system") return "Del sistema";
+  return blank === null ? DESIGN_TEXT.invalidContent : blank ? "En blanco" : null;
 }
 
 /** Los diseños, escritos como la lista de Menús: una sola parada del teclado, y la nube de marca detrás del elegido. */
@@ -44,12 +45,15 @@ export function DesignList({ designs, current, onPick, onKeyDown, listRef }: {
         const { id, name, state, edited } = design;
         const selected = id === current;
         const about = designAbout(design);
+        const group = designGroup(design);
+        const first = !designs[i - 1] || designGroup(designs[i - 1]!) !== group;
+        const dated = group !== "archived" && designs.some((other) => other.state === "active" && designGroup(other) === group);
         return (
           <Fragment key={id}>
-            {designs[i - 1]?.state !== state ? (
+            {first ? (
               <p role="presentation" className="flex items-baseline justify-between px-3 pb-1 pt-4 text-subheadline text-muted-foreground md:px-4">
-                <span>{TITLES[state]}</span>
-                {state === "active" ? <span aria-hidden>editado</span> : null}
+                <span>{TITLES[group]}</span>
+                {dated ? <span aria-hidden>editado</span> : null}
               </p>
             ) : null}
             <div

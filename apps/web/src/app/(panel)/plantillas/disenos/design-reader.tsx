@@ -15,10 +15,10 @@ const PILL = "h-11 shrink-0 rounded-full px-4 lg:h-9";
 /** Lo que falta saber del diseño, en una línea. */
 function aboutDesign({ state, isDefault, blank, content, editedLong }: DesignView): string {
   if (state === "archived") return "Archivado. Restauralo para volver a usarlo.";
-  const use = isDefault ? "Los PDF nuevos salen con este diseño. " : "";
+  const use = isDefault ? "Los planes de tus pacientes salen con este diseño. " : "";
   if (state === "system") return `${use}No se edita: duplicalo para cambiarlo.`;
   if (blank === null) return `${use}${DESIGN_TEXT.invalidContent}`;
-  if (content?.kind === "FREE") return `Lienzo libre${content.pages.length > 1 ? ` de ${content.pages.length} hojas` : ""}. Editado el ${editedLong}.`;
+  if (content?.kind === "FREE") return `${content.pages.length > 1 ? `${content.pages.length} hojas. ` : ""}Editado el ${editedLong}.`;
   return `${use}Editado el ${editedLong}.`;
 }
 

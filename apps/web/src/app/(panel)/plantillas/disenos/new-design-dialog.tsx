@@ -17,7 +17,7 @@ import { DesignSheet } from "./design-sheet";
 
 const focusName = (content: HTMLElement) => content.querySelector<HTMLInputElement>("input[name=name]")?.focus({ preventScroll: true });
 
-/** El «+» de la lista: nombre y qué se va a hacer: un lienzo libre o el diseño de los planes. `classic`: la hoja de Clásico, para verla antes de elegir. */
+/** El «+» de la lista: nombre y para qué es: una ficha que se arma a mano o el diseño de los planes. `classic`: la hoja de Clásico, para verla antes de elegir. */
 export function NewDesignDialog({ classic, className }: { classic: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
@@ -39,7 +39,7 @@ export function NewDesignDialog({ classic, className }: { classic: ReactNode; cl
       >
         <Plus aria-hidden />
       </Button>
-      <MorphModal open={open} onClose={() => setOpen(false)} origin={button} title={DESIGN_TEXT.newDesign} onOpenAutoFocus={focusName} className="w-[min(100%,32rem)] [--tall:31rem]">
+      <MorphModal open={open} onClose={() => setOpen(false)} origin={button} title={DESIGN_TEXT.newDesign} onOpenAutoFocus={focusName} className="w-[min(100%,32rem)] [--tall:36.5rem]">
         <NewDesignForm classic={classic} />
       </MorphModal>
     </>
@@ -84,31 +84,34 @@ function NewDesignForm({ classic }: { classic: ReactNode }) {
         <Field label="Nombre" error={nameError ?? undefined}>
           <Input name="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} autoComplete="off" placeholder={kind === "free" ? "Por ejemplo: Receta de rollitos…" : "Por ejemplo: Plan verde…"} aria-invalid={nameError ? true : undefined} />
         </Field>
-        <RadioGroup aria-label="Qué vas a hacer" value={kind} onValueChange={(value) => setKind(value as typeof kind)} className="grid-cols-2 gap-3">
-          {(
-            [
-              ["free", "Lienzo libre", "Fichas, recetas y folletos: poné cada cosa donde quieras.", <FreeStaticPage key="free" page={FREE_COVER} />],
-              ["plan", "Plan automático", "Se llena solo con el plan de cada paciente.", plan === "classic" ? classic : null],
-            ] as const
-          ).map(([value, label, hint, sheet]) => (
-            <label
-              key={value}
-              htmlFor={`${id}-${value}`}
-              className="group/start flex cursor-default flex-col overflow-hidden rounded-2xl bg-muted ring-1 ring-inset ring-transparent transition-shadow duration-200 hover:ring-border has-[[data-state=checked]]:ring-2 has-[[data-state=checked]]:ring-foreground"
-            >
-              <span aria-hidden className="block h-48 overflow-hidden px-8 pt-6 [-webkit-mask-image:linear-gradient(#000_70%,transparent)] [mask-image:linear-gradient(#000_70%,transparent)]">
-                <DesignSheet className="rounded-md shadow-card">{sheet}</DesignSheet>
-              </span>
-              <span className="flex items-start gap-2.5 p-4 pt-3">
-                <RadioGroupItem id={`${id}-${value}`} value={value} aria-describedby={`${id}-${value}-hint`} className="mt-0.5" />
-                <span className="min-w-0">
-                  <span className="block text-body font-medium">{label}</span>
-                  <span id={`${id}-${value}-hint`} className="block text-pretty text-subheadline text-muted-foreground">{hint}</span>
+        <div>
+          <p id={`${id}-kind`} className="mb-1.5 text-subheadline font-medium">¿Para qué es?</p>
+          <RadioGroup aria-labelledby={`${id}-kind`} value={kind} onValueChange={(value) => setKind(value as typeof kind)} className="grid-cols-2 gap-3">
+            {(
+              [
+                ["free", "Fichas y folletos", "Lo armás a mano: recetas, guías, lo que quieras.", <FreeStaticPage key="free" page={FREE_COVER} />],
+                ["plan", "Planes de pacientes", "Se completa solo con las comidas de cada uno.", plan === "classic" ? classic : null],
+              ] as const
+            ).map(([value, label, hint, sheet]) => (
+              <label
+                key={value}
+                htmlFor={`${id}-${value}`}
+                className="group/start flex cursor-default flex-col overflow-hidden rounded-2xl bg-muted ring-1 ring-inset ring-transparent transition-shadow duration-200 hover:ring-border has-[[data-state=checked]]:ring-2 has-[[data-state=checked]]:ring-foreground"
+              >
+                <span aria-hidden className="block h-48 overflow-hidden px-8 pt-6 [-webkit-mask-image:linear-gradient(#000_70%,transparent)] [mask-image:linear-gradient(#000_70%,transparent)]">
+                  <DesignSheet className="rounded-md shadow-card">{sheet}</DesignSheet>
                 </span>
-              </span>
-            </label>
-          ))}
-        </RadioGroup>
+                <span className="flex items-start gap-2.5 p-4 pt-3">
+                  <RadioGroupItem id={`${id}-${value}`} value={value} aria-describedby={`${id}-${value}-hint`} className="mt-0.5" />
+                  <span className="min-w-0">
+                    <span className="block text-body font-medium">{label}</span>
+                    <span id={`${id}-${value}-hint`} className="block text-pretty text-subheadline text-muted-foreground">{hint}</span>
+                  </span>
+                </span>
+              </label>
+            ))}
+          </RadioGroup>
+        </div>
         <AnimatePresence initial={false}>
           {kind === "plan" ? (
           <m.div initial={shut} animate={open} exit={shut} transition={transition}>
