@@ -5,21 +5,21 @@ import { FREE_PAGE, type FreeElement, type FreePaperKind, type FreeShapeKind, ty
 export type FreeDraft = FreeElement extends infer T ? (T extends FreeElement ? Omit<T, "id" | "x" | "y"> : never) : never;
 
 const base = { rotation: 0, opacity: 1 };
-const INK: HexColor = "#1D2B24";
+export const INK: HexColor = "#1D2B24";
 
-const text = (value: string, w: number, over: Partial<FreeText>): FreeDraft => {
+export const textDraft = (value: string, w: number, over: Partial<FreeText>): Omit<FreeText, "id" | "x" | "y"> => {
   const el = { ...base, type: "text" as const, text: value, font: "notoSans" as const, size: 14, bold: false, underline: false, color: INK, align: "left" as const, lineHeight: 1.4, letterSpacing: 0, list: "none" as const, ...over };
   return { ...el, w, h: value.split("\n").length * el.size * el.lineHeight };
 };
 
 export const TEXT_PRESETS: readonly { key: string; label: string; draft: FreeDraft & { type: "text" } }[] = (
   [
-    ["title", "Título", text("Título", 380, { size: 44, bold: true, lineHeight: 1.05 })],
-    ["subtitle", "Subtítulo", text("Subtítulo", 280, { size: 22, bold: true, lineHeight: 1.25 })],
-    ["body", "Texto", text("Escribí algo", 260, {})],
-    ["hand", "A mano", text("A mano", 220, { font: "caveat", size: 32, bold: true, lineHeight: 1.1 })],
-    ["bullets", "Lista", text("Primer ingrediente\nSegundo ingrediente\nTercer ingrediente", 260, { list: "bullet", lineHeight: 1.57 })],
-    ["steps", "Pasos", text("Primer paso\nSegundo paso\nTercer paso", 300, { list: "number", lineHeight: 1.57 })],
+    ["title", "Título", textDraft("Título", 380, { size: 44, bold: true, lineHeight: 1.05 })],
+    ["subtitle", "Subtítulo", textDraft("Subtítulo", 280, { size: 22, bold: true, lineHeight: 1.25 })],
+    ["body", "Texto", textDraft("Escribí algo", 260, {})],
+    ["hand", "A mano", textDraft("A mano", 220, { font: "caveat", size: 32, bold: true, lineHeight: 1.1 })],
+    ["bullets", "Lista", textDraft("Primer ingrediente\nSegundo ingrediente\nTercer ingrediente", 260, { list: "bullet", lineHeight: 1.57 })],
+    ["steps", "Pasos", textDraft("Primer paso\nSegundo paso\nTercer paso", 300, { list: "number", lineHeight: 1.57 })],
   ] as const
 ).map(([key, label, draft]) => ({ key, label, draft: draft as FreeDraft & { type: "text" } }));
 

@@ -54,3 +54,15 @@ export async function normalizeDesignImage(
   }
   return { data, mimeType, width: info.width, height: info.height };
 }
+
+/** Foto del recetario (WebP) → imagen de un diseño. La recortada sigue sin fondo, y sin el aire que la llevaba a 4:3. */
+export async function recipePhotoToDesignImage(input: Buffer): Promise<NormalizedDesignImage> {
+  let cutout: Buffer | null;
+  try {
+    const image = sharp(input, { failOn: "error", limitInputPixels: 50_000_000 });
+    cutout = (await image.stats()).isOpaque ? null : await image.clone().trim().resize(900, 900, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
+  } catch {
+    throw new InvalidDesignImageError();
+  }
+  return cutout ? normalizeDesignImage(cutout, "image/png") : normalizeDesignImage(input, "image/jpeg");
+}

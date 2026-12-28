@@ -38,24 +38,28 @@ import {
   saveDocumentDesign,
   setDefaultDocumentDesign,
 } from "@nutri-bot/db/domain/documentDesigns";
-import { getTemplate } from "@nutri-bot/db/domain";
-import { InvalidDesignImageError, normalizeDesignImage } from "@nutri-bot/db/media/design-image";
+import { getRecipePreview, getTemplate, recipesForTenant } from "@nutri-bot/db/domain";
+import { InvalidDesignImageError, normalizeDesignImage, recipePhotoToDesignImage } from "@nutri-bot/db/media/design-image";
 import { loadDesignBranding } from "@/lib/document-design/design-branding";
 import { DesignRenderError } from "@/lib/document-design/design-render-error";
 import { menuPlanInput } from "@/lib/document-design/menu-input";
 import { renderDesignedPlanPdf } from "@/lib/document-design/render-plan-design";
 import { SAMPLE_PLAN_INPUT, type SamplePlanInput } from "@/lib/document-design/sample-plan";
 import { renderFreeDesignPdf } from "@/lib/free-design/free-pdf";
+import type { SheetPhoto, SheetRecipe } from "@/lib/free-design/recipe-sheet";
 import { PdfRenderBusyError, runPdfRender } from "@/lib/pdf-render-queue";
 import { requireTenantContext, type TenantContext } from "@/lib/tenant-context";
 
 export type DesignActionCode = "invalid" | "not_found" | "conflict" | "limit" | "busy" | "error";
 export type DesignActionResult<T = object> = ({ ok: true } & T) | { ok: false; code: DesignActionCode; error: string };
+/** `photo`: su foto, ya copiada a las imágenes del consultorio. `photoLeftOut`: tenía, y por qué no vino. */
+export type DesignRecipe = SheetRecipe & { photo: SheetPhoto | null; photoLeftOut: "quota" | "error" | null };
 type Fail = { ok: false; code: DesignActionCode; error: string };
 
 const GALLERY = "/plantillas/disenos";
 const TEXT_NOT_FOUND = "No encontramos ese diseño.";
 const TEXT_MENU_NOT_FOUND = "No encontramos ese menú.";
+const TEXT_RECIPE_NOT_FOUND = "Esa receta ya no está publicada.";
 const TEXT_NO_ACCESS = "Acceso no autorizado";
 const TEXT_GENERIC = "No pudimos completar la acción. Probá de nuevo.";
 
@@ -311,6 +315,40 @@ export async function loadDesignMenuAction(menuId: string): Promise<DesignAction
     return input ? { ok: true, input } : fail("not_found", TEXT_MENU_NOT_FOUND);
   } catch (err) {
     return toFailure(err);
+  }
+}
+
+/**
+ * Una receta publicada para ponerla en un lienzo. Es una copia: el diseño no queda atado a la receta. Su foto pasa a ser una
+ * imagen más del consultorio (la misma receta dos veces usa la misma); si no se puede, la receta viene igual, sin foto.
+ */
+export async function loadDesignRecipeAction(recipeId: string): Promise<DesignActionResult<{ recipe: DesignRecipe }>> {
+  const ctx = await context("write");
+  if (!ctx) return fail("error", TEXT_NO_ACCESS);
+  const parsed = idSchema.safeParse(recipeId);
+  if (!parsed.success) return fail("not_found", TEXT_RECIPE_NOT_FOUND);
+  try {
+    const found = await getRecipePreview(parsed.data, ctx.tenantId);
+    if (!found || found.status !== "PUBLISHED") return fail("not_found", TEXT_RECIPE_NOT_FOUND);
+    const { name, yieldPortions, portionHousehold, ingredients, preparation, tips, sourceName } = found;
+    const recipe = { name, yieldPortions, portionHousehold, ingredients, preparation, tips, sourceName, photoCredit: found.photo?.credit ?? null };
+    return { ok: true, recipe: { ...recipe, ...(await copyRecipePhoto(ctx, found.photo?.id ?? null)) } };
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+async function copyRecipePhoto(ctx: TenantContext, photoId: string | null): Promise<Pick<DesignRecipe, "photo" | "photoLeftOut">> {
+  if (!photoId) return { photo: null, photoLeftOut: null };
+  try {
+    const bytes = await recipesForTenant(ctx.tenantId).getPhotoBytes(photoId, "full");
+    if (!bytes) return { photo: null, photoLeftOut: "error" };
+    const { id, width, height } = await createDocumentAsset(ctx, await recipePhotoToDesignImage(bytes.data));
+    return { photo: { id, width, height }, photoLeftOut: null };
+  } catch (err) {
+    const quota = err instanceof DocumentDesignError && err.code === "asset_quota";
+    if (!quota) console.error(`[design] recipe_photo_failed error=${err instanceof Error ? err.name : "unknown"}`);
+    return { photo: null, photoLeftOut: quota ? "quota" : "error" };
   }
 }
 

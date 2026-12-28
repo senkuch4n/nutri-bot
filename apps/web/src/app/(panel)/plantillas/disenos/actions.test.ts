@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   deleteDocumentAsset: vi.fn(),
   getDocumentAssetsForRender: vi.fn(),
   normalizeDesignImage: vi.fn(),
+  recipePhotoToDesignImage: vi.fn(),
+  getRecipePreview: vi.fn(),
+  getPhotoBytes: vi.fn(),
   loadDesignBranding: vi.fn(),
   renderDesignedPlanPdf: vi.fn(),
   renderFreeDesignPdf: vi.fn(),
@@ -46,15 +49,20 @@ vi.mock("@nutri-bot/db/domain/documentDesigns", () => {
       super(`document_design:${code}`);
     }
   }
-  const { access: _a, revalidate: _r, normalizeDesignImage: _n, loadDesignBranding: _l, renderDesignedPlanPdf: _p, renderFreeDesignPdf: _f, runPdfRender: _q, getPlan: _g, getTemplate: _t, patientAccess: _pa, ...domain } = mocks;
+  const { access: _a, revalidate: _r, normalizeDesignImage: _n, recipePhotoToDesignImage: _rp, getRecipePreview: _gr, getPhotoBytes: _gp, loadDesignBranding: _l, renderDesignedPlanPdf: _p, renderFreeDesignPdf: _f, runPdfRender: _q, getPlan: _g, getTemplate: _t, patientAccess: _pa, ...domain } = mocks;
   return { DocumentDesignError, ...domain };
 });
 vi.mock("@nutri-bot/db/media/design-image", () => {
   class InvalidDesignImageError extends Error {}
-  return { InvalidDesignImageError, normalizeDesignImage: mocks.normalizeDesignImage };
+  return { InvalidDesignImageError, normalizeDesignImage: mocks.normalizeDesignImage, recipePhotoToDesignImage: mocks.recipePhotoToDesignImage };
 });
 // La vista previa nunca lee planes ni pacientes: si algo los tocara, estos espías lo registran.
-vi.mock("@nutri-bot/db/domain", () => ({ getPlan: mocks.getPlan, getTemplate: mocks.getTemplate }));
+vi.mock("@nutri-bot/db/domain", () => ({
+  getPlan: mocks.getPlan,
+  getTemplate: mocks.getTemplate,
+  getRecipePreview: mocks.getRecipePreview,
+  recipesForTenant: (tenantId: string) => ({ getPhotoBytes: (...args: unknown[]) => mocks.getPhotoBytes(tenantId, ...args) }),
+}));
 vi.mock("@nutri-bot/db", () => ({ prisma: new Proxy({}, { get: (_t, key) => (mocks.patientAccess(key), {}) }) }));
 vi.mock("@/lib/document-design/design-branding", () => ({ loadDesignBranding: mocks.loadDesignBranding }));
 vi.mock("@/lib/document-design/render-plan-design", () => ({ renderDesignedPlanPdf: mocks.renderDesignedPlanPdf }));
@@ -118,6 +126,7 @@ describe("sesión y consultorio", () => {
     ["save", () => actions.saveDocumentDesignAction({ id: "d1", expectedRevision: 1, name: "X", content: blankPlanDesign() })],
     ["saveAsCopy", () => actions.saveDocumentDesignAsCopyAction({ sourceId: "d1", name: "X", content: blankPlanDesign() })],
     ["upload", () => actions.uploadDocumentAssetAction(form(png(10, 10)))],
+    ["recipe", () => actions.loadDesignRecipeAction("r1")],
     ["deleteAsset", () => actions.deleteDocumentAssetAction("a1")],
   ];
 
@@ -383,6 +392,54 @@ describe("imágenes", () => {
     mocks.deleteDocumentAsset.mockRejectedValue(derr("asset_in_use"));
     expect(await actions.deleteDocumentAssetAction("a1")).toEqual({ ok: false, code: "invalid", error: DESIGN_TEXT.assetInUse });
     expect(mocks.deleteDocumentAsset).toHaveBeenCalledWith(CTX, "a1");
+  });
+});
+
+describe("receta para el lienzo", () => {
+  const recipe = {
+    id: "r1", name: "Rollos de acelga", status: "PUBLISHED", type: null, portionHousehold: "2 rollos", yieldPortions: 4, perPortion: { kcal: 200 }, macrosIncomplete: false,
+    photo: { id: "f1", credit: "Ana" }, sourceName: "Nutriarte", preparation: "Lavar.", tips: null, ingredients: [{ name: "Acelga", household: "3 hojas", grams: 90, noQuantity: false }],
+  };
+  const image = { data: Buffer.from("jpg"), mimeType: "image/jpeg", width: 1200, height: 900 };
+  beforeEach(() => {
+    mocks.getRecipePreview.mockResolvedValue(recipe);
+    mocks.getPhotoBytes.mockResolvedValue({ data: Buffer.from("webp"), mimeType: "image/webp" });
+    mocks.recipePhotoToDesignImage.mockResolvedValue(image);
+    mocks.createDocumentAsset.mockResolvedValue({ id: ASSET, width: 1200, height: 900, reused: false });
+  });
+
+  it("trae los textos y copia la foto, todo del consultorio de la sesión", async () => {
+    expect(await actions.loadDesignRecipeAction("r1")).toEqual({
+      ok: true,
+      recipe: {
+        name: recipe.name, yieldPortions: 4, portionHousehold: "2 rollos", ingredients: recipe.ingredients, preparation: "Lavar.", tips: null, sourceName: "Nutriarte", photoCredit: "Ana",
+        photo: { id: ASSET, width: 1200, height: 900 }, photoLeftOut: null,
+      },
+    });
+    expect(mocks.getRecipePreview).toHaveBeenCalledWith("r1", "tenant-a");
+    expect(mocks.getPhotoBytes).toHaveBeenCalledWith("tenant-a", "f1", "full");
+    expect(mocks.createDocumentAsset).toHaveBeenCalledWith(CTX, image);
+  });
+
+  it.each([["inexistente o ajena", null], ["archivada", { ...recipe, status: "ARCHIVED" }]])("%s → not_found y no copia nada", async (_n, found) => {
+    mocks.getRecipePreview.mockResolvedValue(found);
+    expect(await actions.loadDesignRecipeAction("r1")).toMatchObject({ ok: false, code: "not_found" });
+    expect(mocks.createDocumentAsset).not.toHaveBeenCalled();
+  });
+
+  it("sin foto no toca las imágenes", async () => {
+    mocks.getRecipePreview.mockResolvedValue({ ...recipe, photo: null });
+    expect(await actions.loadDesignRecipeAction("r1")).toMatchObject({ ok: true, recipe: { photo: null, photoLeftOut: null, photoCredit: null } });
+    expect(mocks.createDocumentAsset).not.toHaveBeenCalled();
+  });
+
+  it("con el cupo de imágenes lleno, o una foto que no se puede leer, viene igual y lo dice", async () => {
+    mocks.createDocumentAsset.mockRejectedValue(derr("asset_quota"));
+    expect(await actions.loadDesignRecipeAction("r1")).toMatchObject({ ok: true, recipe: { name: recipe.name, photo: null, photoLeftOut: "quota" } });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.recipePhotoToDesignImage.mockRejectedValue(new InvalidDesignImageError());
+    expect(await actions.loadDesignRecipeAction("r1")).toMatchObject({ ok: true, recipe: { photo: null, photoLeftOut: "error" } });
+    log.mockRestore();
   });
 });
 

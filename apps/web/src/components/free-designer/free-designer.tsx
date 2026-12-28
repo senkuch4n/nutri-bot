@@ -8,6 +8,7 @@ import { DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensor
 import { m } from "motion/react";
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
 import { FREE_LIMITS, FREE_PAGE, blankFreePage, cleanFreeText, designContentFits, type FreeDesign, type FreeElement, type FreePage, type HexColor } from "@nutri-bot/core/document-design";
+import type { DesignRecipe } from "@/app/(panel)/plantillas/disenos/actions";
 import { BrandSurface } from "@/components/brand-surface";
 import type { LibraryDragData } from "@/components/document-designer/block-library";
 import type { CanvasAsset, CanvasBranding } from "@/components/document-designer/canvas-blocks";
@@ -26,6 +27,8 @@ import {
 import { FREE_FONTS } from "@/lib/free-design/fonts";
 import { alignElements, round2, type AlignTo, type Point } from "@/lib/free-design/geometry";
 import { TEXT_PRESETS, elementLabel, imageDraft, type FreeDraft } from "@/lib/free-design/presets";
+import { screenMeasure } from "@/lib/free-design/measure-text";
+import { recipeSheet } from "@/lib/free-design/recipe-sheet";
 import { springs } from "@/lib/motion";
 import { notify } from "@/lib/notify";
 import { DEFAULT_PDF_ACCENT } from "@/lib/pdf-theme";
@@ -210,6 +213,36 @@ function Editor({ design, assets: initialAssets, branding }: Props) {
   function insertPage(next: FreePage, after: number) {
     dispatch({ type: "change", change: (doc) => ({ ...doc, pages: [...doc.pages.slice(0, after + 1), next, ...doc.pages.slice(after + 1)] }), page: next.id, select: [] });
     showPage(next.id);
+  }
+  /** La receta ocupa la hoja en la que se está si está vacía; si no, entra en una nueva a continuación. */
+  async function addRecipe({ photo, photoLeftOut, ...recipe }: DesignRecipe): Promise<boolean> {
+    if (photo) setAssets((list) => (list.some((x) => x.id === photo.id) ? list : [photo, ...list]));
+    const measure = await screenMeasure("notoSans");
+    const { state: s } = latest.current;
+    const here = pageOf(s);
+    const empty = here.elements.length === 0;
+    const { background } = here;
+    // Sobre una hoja sin tocar va papel: los blancos encimados no se distinguen.
+    const plain = empty && background.color === "#FFFFFF" && background.texture === "none" && !background.assetId;
+    const paper: FreePage["background"] = plain ? { color: "#EDE5D8", texture: "paper", assetId: null } : background;
+    const sheets = recipeSheet(recipe, photo, paper, measure, newFreeId).map((elements): FreePage => ({ id: newFreeId(), background: paper, elements }));
+    if (empty) sheets[0]!.id = here.id;
+    if (s.doc.pages.length + sheets.length - (empty ? 1 : 0) > FREE_LIMITS.maxPages) {
+      notify.error(`Un diseño lleva hasta ${FREE_LIMITS.maxPages} hojas. Eliminá alguna para sumar la receta.`);
+      return false;
+    }
+    const at = s.doc.pages.indexOf(here);
+    dispatch({
+      type: "change",
+      change: (doc) => ({ ...doc, pages: [...doc.pages.slice(0, empty ? at : at + 1), ...sheets, ...doc.pages.slice(at + 1)] }),
+      page: sheets[0]!.id,
+      select: [],
+    });
+    showPage(sheets[0]!.id);
+    announce(`Agregaste la receta ${recipe.name}.`);
+    if (photoLeftOut === "quota") notify.info("La receta entró sin foto: ya tenés las 30 imágenes. Eliminá una para sumarla.");
+    else if (photoLeftOut) notify.info("La receta entró sin foto: no se pudo copiar.");
+    return true;
   }
   function movePage(index: number, by: -1 | 1) {
     dispatch({
@@ -408,7 +441,7 @@ function Editor({ design, assets: initialAssets, branding }: Props) {
             </div>
             <m.div key={tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={springs.quick} className="designer-panel min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {tab === "add" ? (
-                <AddPanel accent={accent} onAdd={(draft) => add(draft)} />
+                <AddPanel accent={accent} onAdd={(draft) => add(draft)} onRecipe={addRecipe} />
               ) : tab === "images" ? (
                 <ImageLibrary assets={assets} usedIds={usedIds} uploading={images.uploading} onUpload={(file) => upload(file)} onDeleted={(id) => setAssets((list) => list.filter((x) => x.id !== id))} onAdd={(id) => addImage(id)} />
               ) : tab === "page" ? (
