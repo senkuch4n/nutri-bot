@@ -41,6 +41,7 @@ import type { MealItemView, MealView } from "@/components/meals-editor";
 import type { RecipeItemView } from "@/components/recipe-picker/types";
 import { DEFAULT_PDF_ACCENT, pdfColors } from "@/lib/pdf-theme";
 import { planItemLabel, planItemQuantityText, planRecipeDetailText } from "@/lib/plan-pdf-text";
+import { MEALS_PT, mealGroups, mealsPalette, mealsTotals, pairs, weekColumns, type MealGroup } from "./meals-layout";
 import { designFontFamily, designFontWeight } from "./pdf-fonts";
 import type { DesignAssets, DesignBranding, DesignedPlanPdfInput } from "./types";
 
@@ -56,6 +57,12 @@ export type DesignRenderContext = {
 };
 
 type Style = Styles[string];
+
+/**
+ * Interlineado del cuerpo, el mismo que la hoja del editor. Todo texto con `fontSize` propio lo repite: heredado llega ya
+ * convertido a pt con el tamaño del padre, y no crece ni se achica con la letra.
+ */
+export const LINE_HEIGHT = 1.45;
 
 export const A4_WIDTH_PT = 595.28;
 /** Comida "Igual todos los días" con más ítems que esto se parte entre filas (no entra en una hoja). */
@@ -163,6 +170,7 @@ function TextView({ ctx, block }: { ctx: DesignRenderContext; block: TextBlock }
         style={{
           ...font(ctx, "body", block.weight),
           fontSize: block.sizePt,
+          lineHeight: LINE_HEIGHT,
           color: colorOf(ctx, block.color),
           textAlign: TEXT_ALIGN[block.align],
         }}
@@ -193,7 +201,7 @@ export function ZoneBlockView({ ctx, block }: { ctx: DesignRenderContext; block:
 
 function MealTitle({ ctx, block, title }: { ctx: DesignRenderContext; block: MealsBlock; title: string }) {
   const text = (
-    <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 11 }}>{title}</Text>
+    <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 11, lineHeight: LINE_HEIGHT }}>{title}</Text>
   );
   if (block.mealTitleStyle === "bar") {
     return (
@@ -211,7 +219,7 @@ function MealTitle({ ctx, block, title }: { ctx: DesignRenderContext; block: Mea
   return <View style={{ marginBottom: 4 }}>{text}</View>;
 }
 
-function RecipeRow({ ctx, block, item, recipe }: { ctx: DesignRenderContext; block: MealsBlock; item: MealItemView; recipe: RecipeItemView }) {
+function RecipeRow({ block, item, recipe }: { block: MealsBlock; item: MealItemView; recipe: RecipeItemView }) {
   return (
     <View style={ROW} wrap={false}>
       <View style={{ flex: 1, paddingRight: 8 }}>
@@ -231,14 +239,14 @@ const ROW: Style = {
   borderBottomWidth: 0.5,
   borderBottomColor: pdfColors.border,
 };
-const NOTE: Style = { fontSize: 8.5, color: pdfColors.muted, marginTop: 1 };
+const NOTE: Style = { fontSize: 8.5, lineHeight: LINE_HEIGHT, color: pdfColors.muted, marginTop: 1 };
 
-function ItemRows({ ctx, block, items }: { ctx: DesignRenderContext; block: MealsBlock; items: MealItemView[] }) {
+function ItemRows({ block, items }: { block: MealsBlock; items: MealItemView[] }) {
   return (
     <>
       {items.map((item) =>
         item.recipe ? (
-          <RecipeRow key={item.id} ctx={ctx} block={block} item={item} recipe={item.recipe} />
+          <RecipeRow key={item.id} block={block} item={item} recipe={item.recipe} />
         ) : (
           <View key={item.id} style={ROW} wrap={false}>
             <View style={{ flex: 1, paddingRight: 8 }}>
@@ -266,8 +274,8 @@ function WholeMeal({ ctx, block, meal, title }: { ctx: DesignRenderContext; bloc
       <View fixed={!keepTogether}>
         <MealTitle ctx={ctx} block={block} title={title} />
       </View>
-      {meal.isOptions ? <Text style={{ fontSize: 8.5, color: pdfColors.muted, marginTop: 4, marginBottom: 2 }}>Elegí una:</Text> : null}
-      <ItemRows ctx={ctx} block={block} items={meal.items} />
+      {meal.isOptions ? <Text style={{ fontSize: 8.5, lineHeight: LINE_HEIGHT, color: pdfColors.muted, marginTop: 4, marginBottom: 2 }}>Elegí una:</Text> : null}
+      <ItemRows block={block} items={meal.items} />
     </View>
   );
 }
@@ -284,10 +292,10 @@ function PerDayMeal({ ctx, block, meal }: { ctx: DesignRenderContext; block: Mea
       </View>
       {days.map(({ day, items }) => (
         <View key={day} style={{ marginTop: 8 }} wrap={false}>
-          <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 9.5, marginBottom: 2, color: dayColor }}>
+          <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 9.5, lineHeight: LINE_HEIGHT, marginBottom: 2, color: dayColor }}>
             {WEEKDAY_LABELS[day].long}
           </Text>
-          <ItemRows ctx={ctx} block={block} items={items} />
+          <ItemRows block={block} items={items} />
         </View>
       ))}
     </View>
@@ -295,6 +303,7 @@ function PerDayMeal({ ctx, block, meal }: { ctx: DesignRenderContext; block: Mea
 }
 
 function Meals({ ctx, block }: { ctx: DesignRenderContext; block: MealsBlock }) {
+  if (block.layout && block.layout !== "list") return <StyledMeals ctx={ctx} block={block} layout={block.layout} />;
   const meals = ctx.input.meals;
   const weekly = computeWeeklyTotals(meals);
   const totals = weekly.isWeekly
@@ -329,8 +338,189 @@ function Meals({ ctx, block }: { ctx: DesignRenderContext; block: MealsBlock }) 
             borderRadius: 6,
           }}
         >
-          <Text style={{ fontSize: 8.5, color: pdfColors.muted, marginBottom: 2 }}>{totals.label}</Text>
-          <Text style={{ fontSize: 10, fontWeight: 500 }}>{formatMacrosLine(totals.macros)}</Text>
+          <Text style={{ fontSize: 8.5, lineHeight: LINE_HEIGHT, color: pdfColors.muted, marginBottom: 2 }}>{totals.label}</Text>
+          <Text style={{ fontSize: 10, lineHeight: LINE_HEIGHT, fontWeight: 500 }}>{formatMacrosLine(totals.macros)}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+// ─── Comidas: editorial, tarjetas y semana (el lienzo las aproxima en canvas-blocks.tsx) ────
+
+type MealsProps = { ctx: DesignRenderContext; block: MealsBlock };
+
+/** Alimentos sin renglones: nombre y, a la derecha (o debajo si es angosto), cuánto. */
+function PlainItems({ block, items, narrow, size }: { block: MealsBlock; items: MealItemView[]; narrow?: boolean; size?: number }) {
+  return (
+    <>
+      {items.map((item) => {
+        const quantity = !item.recipe && block.showQuantities ? planItemQuantityText(item) : "";
+        const small: Style = { ...NOTE, ...(narrow ? { fontSize: 7, lineHeight: LINE_HEIGHT } : {}), marginTop: 0.5 };
+        return (
+          <View key={item.id} wrap={false} style={{ flexDirection: narrow ? "column" : "row", justifyContent: "space-between", paddingVertical: narrow ? 2 : 2.5 }}>
+            <View style={narrow ? {} : { flex: 1, paddingRight: 8 }}>
+              <Text style={size ? { fontSize: size, lineHeight: LINE_HEIGHT } : {}}>{item.recipe ? item.recipe.name : planItemLabel(item)}</Text>
+              {item.recipe ? <Text style={small}>{planRecipeDetailText(item.recipe)}</Text> : null}
+              {block.showNotes && item.notes ? <Text style={small}>{item.notes}</Text> : null}
+            </View>
+            {quantity ? (
+              <Text style={narrow ? { fontSize: 7, lineHeight: LINE_HEIGHT, color: pdfColors.muted } : { maxWidth: 132, textAlign: "right", color: pdfColors.muted, ...(size ? { fontSize: size, lineHeight: LINE_HEIGHT } : {}) }}>{quantity}</Text>
+            ) : null}
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
+function DayName({ ctx, block, children }: MealsProps & { children: string }) {
+  return (
+    <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 9, lineHeight: LINE_HEIGHT, marginBottom: 2, color: block.dayTitleStyle === "accent" ? mealsPalette(ctx.accent).ink : pdfColors.text }}>
+      {children}
+    </Text>
+  );
+}
+
+const fits = (items: readonly MealItemView[]) => items.length <= WHOLE_MEAL_MAX_ROWS;
+
+function EditorialMeal({ ctx, block, group }: MealsProps & { group: MealGroup }) {
+  const { line, ink } = mealsPalette(ctx.accent);
+  // Una fila por día y el nombre en la primera: así nunca queda solo al pie de la hoja.
+  const rows = group.days ?? [{ day: group.meal.id, label: null, items: group.meal.items }];
+  return (
+    <View>
+      {rows.map((row, i) => (
+        <View
+          key={row.day}
+          wrap={!fits(row.items)}
+          style={{ flexDirection: "row", ...(i === 0 ? { marginTop: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: line } : { paddingTop: 9 }) }}
+        >
+          <View style={{ width: MEALS_PT.nameColumn, paddingRight: 12 }}>
+            {i === 0 ? (
+              <>
+                <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 15, lineHeight: 1.2, color: ink }}>{group.meal.name}</Text>
+                {group.hints.map((h) => (
+                  <Text key={h} style={{ ...NOTE, marginTop: 2 }}>{h}</Text>
+                ))}
+              </>
+            ) : null}
+          </View>
+          <View style={{ flex: 1, paddingTop: i === 0 && row.label ? 2 : 0 }}>
+            {row.label ? <DayName ctx={ctx} block={block}>{row.label}</DayName> : null}
+            <PlainItems block={block} items={row.items} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function CardsMeal({ ctx, block, group }: MealsProps & { group: MealGroup }) {
+  const { tint, ink } = mealsPalette(ctx.accent);
+  const card: Style = { backgroundColor: tint, borderRadius: MEALS_PT.cardRadius, padding: MEALS_PT.cardPadding };
+  const title = (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
+      <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 13, lineHeight: 1.25, color: ink }}>{group.meal.name}</Text>
+      {group.hints.length ? <Text style={{ fontSize: 8.5, lineHeight: LINE_HEIGHT, color: pdfColors.muted }}>{group.hints.join(" · ")}</Text> : null}
+    </View>
+  );
+  if (!group.days) {
+    return (
+      <View style={{ ...card, marginTop: MEALS_PT.cardGap }} wrap={!fits(group.meal.items)}>
+        {title}
+        <PlainItems block={block} items={group.meal.items} />
+      </View>
+    );
+  }
+  const width = (ctx.contentWidth - MEALS_PT.cardGap) / 2;
+  return (
+    <View style={{ marginTop: 16 }}>
+      {pairs(group.days).map((pair, i) => (
+        // El nombre de la comida va pegado a sus primeros días: nunca queda solo al pie de la hoja.
+        <View key={pair[0]!.day} wrap={!pair.every((d) => fits(d.items))}>
+          {i === 0 ? title : null}
+          <View style={{ flexDirection: "row", gap: MEALS_PT.cardGap, marginVertical: MEALS_PT.cardGap / 2 }}>
+            {pair.map((d) => (
+              <View key={d.day} style={{ ...card, width }}>
+                <DayName ctx={ctx} block={block}>{d.label}</DayName>
+                <PlainItems block={block} items={d.items} size={9} />
+              </View>
+            ))}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function WeekMeals({ ctx, block, groups }: MealsProps & { groups: MealGroup[] }) {
+  const { tint, line, ink, onAccent } = mealsPalette(ctx.accent);
+  const columns = weekColumns(groups);
+  const cell: Style = { flex: 1, paddingHorizontal: 4 };
+  return (
+    <View style={{ marginTop: 14 }}>
+      {columns.length ? (
+        <View fixed style={{ flexDirection: "row", backgroundColor: ctx.accent, borderRadius: 5, paddingVertical: 4 }}>
+          <View style={{ width: MEALS_PT.weekNameColumn }} />
+          {columns.map((day) => (
+            <Text key={day} style={{ ...cell, ...font(ctx, "heading", "bold"), fontSize: 8, lineHeight: LINE_HEIGHT, color: onAccent }}>{WEEKDAY_LABELS[day].long}</Text>
+          ))}
+        </View>
+      ) : null}
+      {groups.map((g, i) => (
+        <View
+          key={g.meal.id}
+          wrap={!(g.days ?? [g.meal]).every((d) => fits(d.items))}
+          style={{ flexDirection: "row", paddingVertical: 7, ...(i > 0 || !columns.length ? { borderTopWidth: 0.75, borderTopColor: line } : {}) }}
+        >
+          <View style={{ width: MEALS_PT.weekNameColumn, paddingLeft: 4, paddingRight: 4 }}>
+            <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 8.5, lineHeight: 1.25, color: ink }}>{g.meal.name}</Text>
+            {g.hints.map((h) => (
+              <Text key={h} style={{ fontSize: 7, lineHeight: LINE_HEIGHT, color: pdfColors.muted, marginTop: 1 }}>{h}</Text>
+            ))}
+          </View>
+          {g.days ? (
+            columns.map((day) => (
+              <View key={day} style={cell}>
+                <PlainItems block={block} items={g.days!.find((d) => d.day === day)?.items ?? []} narrow size={8} />
+              </View>
+            ))
+          ) : (
+            <View style={{ flex: 1, backgroundColor: tint, borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3 }}>
+              <PlainItems block={block} items={g.meal.items} size={8.5} />
+            </View>
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function StyledMeals({ ctx, block, layout }: MealsProps & { layout: "editorial" | "cards" | "week" }) {
+  const groups = mealGroups(ctx.input.meals);
+  const totals = mealsTotals(ctx.input.meals);
+  const { line, onAccent } = mealsPalette(ctx.accent);
+  const filled = layout === "cards";
+  return (
+    <View style={{ marginTop: block.marginTopPt }}>
+      {layout === "week" ? (
+        <WeekMeals ctx={ctx} block={block} groups={groups} />
+      ) : (
+        groups.map((g) => (layout === "cards" ? <CardsMeal key={g.meal.id} ctx={ctx} block={block} group={g} /> : <EditorialMeal key={g.meal.id} ctx={ctx} block={block} group={g} />))
+      )}
+      {block.showTotals && totals.macros ? (
+        <View
+          wrap={false}
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            marginTop: 14,
+            ...(filled ? { backgroundColor: ctx.accent, borderRadius: MEALS_PT.cardRadius, padding: MEALS_PT.cardPadding } : { borderTopWidth: 1, borderTopColor: line, paddingTop: 10 }),
+          }}
+        >
+          <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 10, lineHeight: LINE_HEIGHT, color: filled ? onAccent : pdfColors.text }}>{totals.label}</Text>
+          <Text style={{ fontSize: 10, lineHeight: LINE_HEIGHT, color: filled ? onAccent : pdfColors.text }}>{formatMacrosLine(totals.macros)}</Text>
         </View>
       ) : null}
     </View>
@@ -343,7 +533,7 @@ function SectionTitle({ ctx, style, children }: { ctx: DesignRenderContext; styl
   const text = (
     <Text
       minPresenceAhead={40}
-      style={{ ...font(ctx, "heading", "bold"), fontSize: 9, color: style === "accent" ? ctx.accent : pdfColors.text }}
+      style={{ ...font(ctx, "heading", "bold"), fontSize: 9, lineHeight: LINE_HEIGHT, color: style === "accent" ? ctx.accent : pdfColors.text }}
     >
       {children}
     </Text>
@@ -358,7 +548,7 @@ function SectionTitle({ ctx, style, children }: { ctx: DesignRenderContext; styl
 }
 
 function Unavailable({ marginTop }: { marginTop: number }) {
-  return <Text style={{ marginTop, fontSize: 9, color: pdfColors.muted }}>{resolveMissingText(null, "showUnavailable")}</Text>;
+  return <Text style={{ marginTop, fontSize: 9, lineHeight: LINE_HEIGHT, color: pdfColors.muted }}>{resolveMissingText(null, "showUnavailable")}</Text>;
 }
 
 function PlanSections({ ctx, block }: { ctx: DesignRenderContext; block: PlanSectionsBlock }) {
@@ -371,7 +561,7 @@ function PlanSections({ ctx, block }: { ctx: DesignRenderContext; block: PlanSec
           <SectionTitle ctx={ctx} style={block.titleStyle}>
             {s.title}
           </SectionTitle>
-          <Text style={{ fontSize: 9, color: pdfColors.muted }}>{s.body}</Text>
+          <Text style={{ fontSize: 9, lineHeight: LINE_HEIGHT, color: pdfColors.muted }}>{s.body}</Text>
         </View>
       ))}
     </View>
@@ -383,8 +573,8 @@ function PlanNotes({ ctx, block }: { ctx: DesignRenderContext; block: PlanNotesB
   if (notes === null) return null;
   return (
     <View style={{ marginTop: block.marginTopPt }} wrap={false}>
-      <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 9, marginTop: 16, marginBottom: 2 }}>{block.title}</Text>
-      <Text style={{ fontSize: 9, color: pdfColors.muted }}>{notes}</Text>
+      <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 9, lineHeight: LINE_HEIGHT, marginTop: 16, marginBottom: 2 }}>{block.title}</Text>
+      <Text style={{ fontSize: 9, lineHeight: LINE_HEIGHT, color: pdfColors.muted }}>{notes}</Text>
     </View>
   );
 }
@@ -449,14 +639,14 @@ export function BodyBlockView({ ctx, block }: { ctx: DesignRenderContext; block:
       );
     case "patientName":
       return (
-        <Text style={{ marginTop: block.marginTopPt, fontSize: block.sizePt, color: colorOf(ctx, block.color), textAlign: TEXT_ALIGN[block.align] }}>
+        <Text style={{ marginTop: block.marginTopPt, fontSize: block.sizePt, lineHeight: LINE_HEIGHT, color: colorOf(ctx, block.color), textAlign: TEXT_ALIGN[block.align] }}>
           {block.label ? `${block.label} ${ctx.input.patientName}` : ctx.input.patientName}
         </Text>
       );
     case "issueDate": {
       const date = formatIssueDate(ctx.input.issuedAt, block.format, ctx.branding.timeZone);
       return (
-        <Text style={{ marginTop: block.marginTopPt, fontSize: block.sizePt, color: colorOf(ctx, block.color), textAlign: TEXT_ALIGN[block.align] }}>
+        <Text style={{ marginTop: block.marginTopPt, fontSize: block.sizePt, lineHeight: LINE_HEIGHT, color: colorOf(ctx, block.color), textAlign: TEXT_ALIGN[block.align] }}>
           {block.label ? `${block.label} ${date}` : date}
         </Text>
       );

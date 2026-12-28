@@ -14,7 +14,7 @@ vi.hoisted(() => {
 vi.mock("server-only", () => ({}));
 
 import sharp from "sharp";
-import { CLASSIC_PLAN_DESIGN, type DocumentDesignV1 } from "@nutri-bot/core/document-design";
+import { CLASSIC_PLAN_DESIGN, MEALS_LAYOUTS, type DocumentDesignV1 } from "@nutri-bot/core/document-design";
 import { renderPlanPdf } from "@/lib/plan-pdf";
 import { renderDesignedPlanPdf, type DesignAssets } from "./render-plan-design";
 import { SAMPLE_LONG_PLAN_INPUT, SAMPLE_PLAN_INPUT } from "./sample-plan";
@@ -87,4 +87,13 @@ describe.runIf(OUT)("muestras de PDF (HU-032a)", () => {
     console.info(`[design-samples] ${JSON.stringify(report)}`);
     for (const b of [short.result, long.result, legacy.result]) expect(b.subarray(0, 5).toString()).toBe("%PDF-");
   }, 180_000);
+
+  it.each(MEALS_LAYOUTS)("escribe las comidas en forma %s, con el plan corto y el largo", async (layout) => {
+    const d = structuredClone(CLASSIC_PLAN_DESIGN) as DocumentDesignV1;
+    for (const b of d.body.blocks) if (b.type === "meals") b.layout = layout;
+    for (const [name, input] of [["corto", SAMPLE_PLAN_INPUT], ["largo", SAMPLE_LONG_PLAN_INPUT]] as const) {
+      const pdf = await renderDesignedPlanPdf(d, { ...input, issuedAt: ISSUED_AT }, BRANDING, new Map());
+      fs.writeFileSync(path.join(OUT!, `comidas-${layout}-${name}.pdf`), pdf);
+    }
+  }, 60_000);
 });

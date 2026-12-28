@@ -7,6 +7,7 @@ import {
   editorReducer,
   editorShortcut,
   findBlock,
+  gestureKey,
   isDirty,
   moveAnnouncement,
   type EditorAction,
@@ -111,6 +112,14 @@ describe("coalescencia de tipeo", () => {
     expect(s.past.length).toBe(before + 3);
   });
 
+  it("a whole resize gesture is one entry, even with a pause in the middle", () => {
+    const start = run(fresh(), { type: "addBlock", zone: "body", block: text(1) });
+    const size = (sizePt: number, now: number, gesture = "a"): EditorAction => ({ type: "updateBlock", id: bid(1), patch: { sizePt }, coalesceKey: gestureKey(gesture), now });
+    const s = run(start, size(12, 0), size(14, 5_000), size(16, 20_000));
+    expect(s.past).toHaveLength(start.past.length + 1);
+    expect(run(s, size(18, 20_010, "b")).past).toHaveLength(start.past.length + 2);
+  });
+
   it("an unrelated action breaks the coalescing", () => {
     let s = run(fresh(), { type: "addBlock", zone: "body", block: text(1, "H") });
     s = typed(s, "Ho", 1000);
@@ -191,6 +200,35 @@ describe("mover, duplicar, eliminar", () => {
     expect(editorReducer(s, { type: "moveBlockBy", id: bid(1), delta: -1 })).toBe(s);
     expect(editorReducer(s, { type: "moveBlockBy", id: bid(3), delta: 1 })).toBe(s);
     expect(editorReducer(s, { type: "moveBlockBy", id: "missing-1", delta: 1 })).toBe(s);
+  });
+
+  it("placeBlock drops the block in the gap that was marked, counting itself", () => {
+    const s = three();
+    expect(bodyIds(run(s, { type: "placeBlock", id: bid(1), zone: "body", index: 2 }))).toEqual([bid(2), bid(1), bid(3)]);
+    expect(bodyIds(run(s, { type: "placeBlock", id: bid(3), zone: "body", index: 0 }))).toEqual([bid(3), bid(1), bid(2)]);
+    expect(editorReducer(s, { type: "placeBlock", id: bid(2), zone: "body", index: 1 })).toBe(s);
+    expect(editorReducer(s, { type: "placeBlock", id: bid(2), zone: "body", index: 2 })).toBe(s);
+  });
+
+  it("placeBlock moves a block to another zone in one undo step", () => {
+    const s = run(three(), { type: "placeBlock", id: bid(2), zone: "header", index: 0 });
+    expect(bodyIds(s)).toEqual([bid(1), bid(3)]);
+    expect(s.doc.header.blocks.map((b) => b.id)).toEqual([bid(2)]);
+    expect(s.selected).toEqual({ zone: "header", id: bid(2) });
+    expect(bodyIds(run(s, { type: "undo" }))).toEqual([bid(1), bid(2), bid(3)]);
+  });
+
+  it("placeBlock is a no-op where the block is not allowed or does not fit", () => {
+    const s = run(three(), { type: "addBlock", zone: "body", block: createBlock("spacer", bid(7)) });
+    expect(editorReducer(s, { type: "placeBlock", id: bid(7), zone: "footer", index: 0 })).toBe(s);
+    const full = run(
+      s,
+      { type: "addBlock", zone: "header", block: text(4) },
+      { type: "addBlock", zone: "header", block: text(5) },
+      { type: "addBlock", zone: "header", block: text(6) },
+    );
+    expect(editorReducer(full, { type: "placeBlock", id: bid(1), zone: "header", index: 0 })).toBe(full);
+    expect(editorReducer(full, { type: "placeBlock", id: "missing-1", zone: "body", index: 0 })).toBe(full);
   });
 
   it("duplicateBlock inserts a copy with the new id right after", () => {
@@ -305,5 +343,16 @@ describe("editorShortcut", () => {
     expect(editorShortcut(ev("Backspace"), true)).toBe("delete");
     expect(editorShortcut(ev("Delete"), false)).toBeNull();
     expect(editorShortcut(ev("Backspace", {}, "input"), true)).toBeNull();
+  });
+
+  it("duplicates, moves and deselects the selected block", () => {
+    expect(editorShortcut(ev("d", { meta: true }), true)).toBe("duplicate");
+    expect(editorShortcut(ev("d", { ctrl: true }), true)).toBe("duplicate");
+    expect(editorShortcut({ ...ev("ArrowUp"), altKey: true }, true)).toBe("moveUp");
+    expect(editorShortcut({ ...ev("ArrowDown"), altKey: true }, true)).toBe("moveDown");
+    expect(editorShortcut(ev("Escape"), true)).toBe("deselect");
+    expect(editorShortcut(ev("d", { meta: true }), false)).toBeNull();
+    expect(editorShortcut(ev("ArrowUp"), true)).toBeNull();
+    expect(editorShortcut(ev("Escape", {}, "textarea"), true)).toBeNull();
   });
 });

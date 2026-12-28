@@ -8,6 +8,7 @@ import {
   blankPlanDesign,
   createBlock,
   type DocumentDesignV1,
+  type MealsBlock,
   type ProfessionalBlock,
 } from "@nutri-bot/core/document-design";
 import { PlanDocument } from "@/lib/plan-pdf";
@@ -79,6 +80,46 @@ describe("DesignedPlanDocument: árbol", () => {
     expect(out).not.toContain("1½ tazas (270 g)");
     expect(out).not.toContain("Sin sal");
     expect(out).toContain("Almendras");
+  });
+
+  it.each(["editorial", "cards", "week"] as const)("comidas en forma %s: mismos ítems y cantidades que la lista, y respeta Mostrar", (layout) => {
+    const styled = (over: Partial<MealsBlock> = {}) => {
+      const d = classic();
+      for (const b of d.body.blocks) if (b.type === "meals") Object.assign(b, { layout }, over);
+      return tree(d);
+    };
+    const out = styled();
+    for (const meal of SAMPLE_INPUT.meals) {
+      expect(out).toContain(meal.name);
+      for (const item of meal.items) {
+        const [name, quantity] = [item.recipe?.name ?? planItemLabel(item), item.recipe ? "" : planItemQuantityText(item)];
+        const count = (t: string) => out.filter((x) => x === t).length;
+        expect(count(name)).toBe(SAMPLE_INPUT.meals.flatMap((m) => m.items).filter((i) => (i.recipe?.name ?? planItemLabel(i)) === name).length);
+        if (quantity) expect(count(quantity)).toBeGreaterThan(0);
+      }
+    }
+    expect(out).toContain("Promedio diario");
+    const bare = styled({ showQuantities: false, showNotes: false, showTotals: false });
+    for (const hidden of ["40 g", "Sin sal", "Promedio diario"]) expect(bare).not.toContain(hidden);
+  });
+
+  it("todo texto del cuerpo con tamaño propio lleva su interlineado (heredado saldría del tamaño del padre)", () => {
+    const d = classic();
+    d.body.blocks.push(createBlock("text", "body-text-1") as never);
+    const missing: string[] = [];
+    const walk = (node: unknown, inherited: boolean): void => {
+      if (Array.isArray(node)) return node.forEach((n) => walk(n, inherited));
+      if (!node || typeof node !== "object" || !("props" in node)) return;
+      const el = node as { type: unknown; props: Record<string, unknown> };
+      if (typeof el.type === "function") return walk((el.type as (p: unknown) => unknown)(el.props), inherited);
+      const style = (el.props.style ?? {}) as { fontSize?: number; lineHeight?: number };
+      const inside = inherited || style.lineHeight !== undefined;
+      if (el.type === "TEXT" && inherited && style.fontSize !== undefined && style.lineHeight === undefined) missing.push(JSON.stringify(el.props.children));
+      if (style.lineHeight !== undefined) expect(style.fontSize, "lineHeight sin fontSize se calcula sobre 18 pt").toBeDefined();
+      walk(el.props.children, inside);
+    };
+    walk(DesignedPlanDocument({ design: d, input: SAMPLE_INPUT, branding: BRANDING, assets: new Map() }), false);
+    expect(missing).toEqual([]);
   });
 
   it("paridad de ítems y cantidades con el PDF legacy para el mismo plan", () => {

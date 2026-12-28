@@ -75,7 +75,7 @@ export function createBlock(type: DesignBlockType, id: string, opts?: { assetId?
     case "meals":
       return {
         id, type, showNotes: true, showQuantities: true, showTotals: true, mealTitleStyle: "bar",
-        dayTitleStyle: "plain", marginTopPt: 0,
+        dayTitleStyle: "plain", layout: "cards", marginTopPt: 0,
       };
     case "planSections":
       return { id, type, mode: "all", titles: [], titleStyle: "plain", ifMissing: "hide", marginTopPt: 0 };

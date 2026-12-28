@@ -1,0 +1,173 @@
+/* Editor de diseños: lo que no sale de las clases de Tailwind. */
+
+/* Marco del bloque: verde de la marca con un filo blanco, así se ve también sobre un fondo de color. */
+.designer-frame {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  z-index: 1;
+  margin-inline: -6px;
+  box-sizing: content-box;
+  padding-inline: 6px;
+  border-radius: 6px;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow:
+    0 0 0 1px oklch(0.6 0.11 var(--brand-hue) / 0.55),
+    inset 0 0 0 1px rgb(255 255 255 / 0.6);
+  transition: opacity var(--duration-hover) var(--ease-out);
+}
+@media (hover: hover) {
+  .group\/block:hover > .designer-frame:not(.opacity-0) {
+    opacity: 1;
+  }
+}
+.designer-frame[data-frame="selected"]:not(.opacity-0),
+.group\/block:has(> :focus-visible) > .designer-frame:not(.opacity-0) {
+  opacity: 1;
+  box-shadow:
+    0 0 0 1.5px oklch(0.6 0.13 var(--brand-hue)),
+    inset 0 0 0 1px rgb(255 255 255 / 0.7);
+}
+
+/* Manija: se agarra en 20 × 40 px, se ve finita. */
+.designer-handle {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  touch-action: none;
+  outline: none;
+}
+.designer-handle::before {
+  content: "";
+  width: 0.4375rem;
+  height: 1.625rem;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow:
+    0 0 0 1.5px oklch(0.6 0.13 var(--brand-hue)),
+    0 2px 6px rgb(0 0 0 / 0.18);
+  transition: transform var(--duration-hover) var(--ease-out);
+}
+.designer-handle.cursor-ns-resize::before {
+  width: 1.625rem;
+  height: 0.4375rem;
+}
+.designer-handle:is(:hover, :active, :focus-visible)::before {
+  transform: scale(1.18);
+}
+
+/* El hueco donde va a caer lo que se arrastra. */
+.designer-drop {
+  position: absolute;
+  z-index: 20;
+  border-radius: 1rem;
+  background: oklch(0.6 0.13 var(--brand-hue));
+  box-shadow: 0 0 0 1.5px #fff;
+  pointer-events: none;
+}
+.designer-drop::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: inherit;
+  box-shadow: 0 0 0 1.5px #fff;
+  transform: translate(-50%, -50%);
+}
+.designer-drop[data-vertical]::before {
+  top: 0;
+  left: 50%;
+}
+
+/* La hoja se deshace en la nube arriba (detrás de la barra) y abajo, en vez de cortarse. */
+.designer-scroll {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.35) 1.75rem, #000 4.75rem, #000 calc(100% - 3.5rem), transparent);
+  mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.35) 1.75rem, #000 4.75rem, #000 calc(100% - 3.5rem), transparent);
+  scroll-padding: 6rem 0 5rem;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .designer-scroll {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+.designer-range {
+  display: block;
+  width: 100%;
+  height: 1.75rem;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+}
+.designer-range::-webkit-slider-runnable-track {
+  height: 0.25rem;
+  border-radius: 1rem;
+  background: linear-gradient(to right, hsl(var(--foreground)) var(--fill), hsl(var(--foreground) / 0.12) var(--fill));
+}
+.designer-range::-moz-range-track {
+  height: 0.25rem;
+  border-radius: 1rem;
+  background: linear-gradient(to right, hsl(var(--foreground)) var(--fill), hsl(var(--foreground) / 0.12) var(--fill));
+}
+.designer-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: -0.5rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.12),
+    0 2px 6px rgb(0 0 0 / 0.2);
+  transition: transform var(--duration-hover) var(--ease-out);
+}
+.designer-range::-moz-range-thumb {
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.12),
+    0 2px 6px rgb(0 0 0 / 0.2);
+}
+.designer-range:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+.designer-range:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 4px hsl(var(--ring));
+}
+.designer-range:focus-visible::-moz-range-thumb {
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 4px hsl(var(--ring));
+}
+
+/* Los paneles también se deshacen en las puntas. */
+.designer-panel {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 0.75rem, #000 calc(100% - 3rem), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 0.75rem, #000 calc(100% - 3rem), transparent);
+}
+
+/* Muestra de una forma de comidas: se deshace abajo en vez de cortar un renglón. */
+.designer-look > * {
+  mask-image: linear-gradient(to bottom, #000 6rem, transparent 8rem);
+}
+
+/* Lista de menús: al desplazar, el renglón del borde se deshace en vez de quedar por la mitad. */
+.designer-menus {
+  padding-bottom: 1rem;
+  mask-image: linear-gradient(to top, transparent, #000 1.75rem);
+}

@@ -56,6 +56,19 @@ describe("CanvasStaticPage (Clásico + paciente de ejemplo)", () => {
     expect(out).not.toContain("40 g");
   });
 
+  it.each(["editorial", "cards", "week"] as const)("draws the %s look with every item and quantity", (layout) => {
+    const d = classic();
+    meals(d).layout = layout;
+    const out = html(d);
+    for (const meal of SAMPLE_PLAN_INPUT.meals) {
+      expect(out).toContain(meal.name);
+      for (const item of meal.items) {
+        const q = planItemQuantityText(item);
+        if (q && !item.recipe) expect(out).toContain(q);
+      }
+    }
+  });
+
   it("uses the accent from settings", () => {
     expect(html(classic())).toContain("#2F7D5B");
   });

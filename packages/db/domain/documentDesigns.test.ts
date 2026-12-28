@@ -1,6 +1,6 @@
 // HU-032a (SDD 13.2): diseños e imágenes acotados al consultorio (Prisma mockeado).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CLASSIC_PLAN_DESIGN, blankPlanDesign } from "@nutri-bot/core/document-design";
+import { CLASSIC_PLAN_DESIGN, blankFreeDesign, blankPlanDesign } from "@nutri-bot/core/document-design";
 
 const db = vi.hoisted(() => ({
   documentDesign: {
@@ -156,7 +156,7 @@ describe("guardar", () => {
     db.documentAsset.findMany.mockResolvedValue([{ id: ASSET_A }]);
     await expect(save(withImage())).resolves.toEqual({ revision: 4 });
     const call = db.documentDesign.updateMany.mock.calls[0]![0];
-    expect(call.where).toEqual({ id: "d1", tenantId: "tenant-a", revision: 3, status: "ACTIVE" });
+    expect(call.where).toEqual({ id: "d1", tenantId: "tenant-a", revision: 3, status: "ACTIVE", content: { path: ["kind"], equals: "PLAN" } });
     expect(call.data).toMatchObject({ name: "Plan verde", schemaVersion: 1, revision: { increment: 1 }, updatedByUserId: "user-a" });
     expect(db.documentDesignAsset.deleteMany.mock.calls[0]![0].where).toEqual({ designId: "d1", tenantId: "tenant-a" });
     expect(db.documentDesignAsset.createMany.mock.calls[0]![0].data).toEqual([{ designId: "d1", assetId: ASSET_A, tenantId: "tenant-a" }]);
@@ -214,7 +214,7 @@ describe("renombrar, archivar, restaurar, predeterminado", () => {
   });
 
   it("setDefault desmarca los otros en la misma transacción", async () => {
-    db.documentDesign.findFirst.mockResolvedValue({ kind: "PLAN" });
+    db.documentDesign.findFirst.mockResolvedValue({ kind: "PLAN", content: CLASSIC_PLAN_DESIGN });
     db.documentDesign.updateMany.mockResolvedValue({ count: 1 });
     await setDefaultDocumentDesign(A, "d1");
     expect(db.$transaction).toHaveBeenCalledTimes(1);
@@ -229,7 +229,7 @@ describe("renombrar, archivar, restaurar, predeterminado", () => {
   });
 
   it("setDefault reintenta una vez ante P2002 y propaga el segundo", async () => {
-    db.documentDesign.findFirst.mockResolvedValue({ kind: "PLAN" });
+    db.documentDesign.findFirst.mockResolvedValue({ kind: "PLAN", content: CLASSIC_PLAN_DESIGN });
     const p2002 = Object.assign(new Error("unique"), { code: "P2002" });
     db.$transaction.mockRejectedValueOnce(p2002).mockImplementationOnce((fn: (tx: unknown) => unknown) => fn(db));
     db.documentDesign.updateMany.mockResolvedValue({ count: 1 });
@@ -237,6 +237,16 @@ describe("renombrar, archivar, restaurar, predeterminado", () => {
     expect(db.$transaction).toHaveBeenCalledTimes(2);
     db.$transaction.mockRejectedValueOnce(p2002).mockRejectedValueOnce(p2002);
     await expect(setDefaultDocumentDesign(A, "d1")).rejects.toBe(p2002);
+  });
+
+  it("un lienzo libre no puede ser el predeterminado, y guardar no convierte un diseño de plan en uno libre", async () => {
+    db.documentDesign.findFirst.mockResolvedValue({ kind: "PLAN", content: blankFreeDesign() });
+    expect(await code(setDefaultDocumentDesign(A, "d1"))).toBe("invalid");
+    expect(db.documentDesign.updateMany).not.toHaveBeenCalled();
+
+    db.documentDesign.updateMany.mockResolvedValue({ count: 0 });
+    expect(await code(saveDocumentDesign(A, { id: "d1", expectedRevision: 1, name: "X", content: blankFreeDesign() }))).toBe("conflict");
+    expect(db.documentDesign.updateMany.mock.calls[0]![0].where.content).toEqual({ path: ["kind"], equals: "FREE" });
   });
 
   it("setDefault de uno archivado o ajeno → not_found", async () => {

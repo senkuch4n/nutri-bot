@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { blankPlanDesign } from "./catalog";
 import { CLASSIC_PLAN_DESIGN } from "./classic";
-import { DOCUMENT_DESIGN_LIMITS } from "./contract";
+import { DOCUMENT_DESIGN_LIMITS, MEALS_LAYOUTS } from "./contract";
 import { parseDocumentDesign, parseDocumentDesignForSave } from "./migrate";
 import { designWithEveryBlock } from "./test-fixtures.test-data";
 
@@ -100,6 +100,20 @@ describe("contrato v1: documentos inválidos", () => {
     expect(parseDocumentDesignForSave(clone(CLASSIC_PLAN_DESIGN)).ok).toBe(true);
     const r = parseDocumentDesignForSave({ ...clone(CLASSIC_PLAN_DESIGN), schemaVersion: 0 });
     expect(r.ok ? "ok" : r.reason).toBe("unsupported_version");
+  });
+
+  it("comidas: un diseño anterior (sin layout) sigue igual; los layouts nuevos valen y uno desconocido no", () => {
+    const withLayout = (layout?: unknown) =>
+      mutate((d) => {
+        const meals = d.body.blocks.find((b: { type: string }) => b.type === "meals");
+        if (layout === undefined) delete meals.layout;
+        else meals.layout = layout;
+      });
+    const old = withLayout();
+    const parsed = parseDocumentDesign(old);
+    expect(parsed.ok && parsed.content).toEqual(old);
+    for (const layout of MEALS_LAYOUTS) expect(parseDocumentDesign(withLayout(layout)).ok).toBe(true);
+    expect(reasonOf(withLayout("grid"))).toBe("invalid");
   });
 
   it("Clásico está congelado", () => {

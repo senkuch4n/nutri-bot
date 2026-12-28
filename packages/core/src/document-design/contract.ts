@@ -148,6 +148,10 @@ export const issueDateBlockSchema = z
   })
   .strict();
 
+/** Cómo se ven las comidas. Sin el campo (diseños anteriores) = "list". `mealTitleStyle` solo corre en "list". */
+export const MEALS_LAYOUTS = ["list", "editorial", "cards", "week"] as const;
+export type MealsLayout = (typeof MEALS_LAYOUTS)[number];
+
 export const mealsBlockSchema = z
   .object({
     id: blockId,
@@ -157,6 +161,7 @@ export const mealsBlockSchema = z
     showTotals: z.boolean(),
     mealTitleStyle: z.enum(["bar", "underline", "plain"]),
     dayTitleStyle: z.enum(["plain", "accent"]),
+    layout: z.enum(MEALS_LAYOUTS).optional(),
     marginTopPt: marginTop,
   })
   .strict();

@@ -1,16 +1,16 @@
 "use client";
 
-// HU-032a-2 (SDD 8.3, frames 9:2092–9:3141): hoja A4 (595 × 842 px × zoom) que crece si el contenido es
-// más largo, con los márgenes visibles y tres zonas: cabecera (fila), cuerpo (lista) y pie (fila,
-// abajo como en el PDF). Cada zona es un SortableContext; también es destino de soltar (zona vacía o
-// "al final"). Los bloques se dibujan con canvas-blocks.tsx.
-import type { ReactNode } from "react";
-import { useDroppable } from "@dnd-kit/core";
-import { SortableContext, horizontalListSortingStrategy, verticalListSortingStrategy } from "@dnd-kit/sortable";
+// HU-032a-2 (SDD 8.3): hoja A4 (595 × 842 px × zoom) que crece si el contenido es más largo, con tres zonas: cabecera
+// (fila), cuerpo (lista) y pie (fila, abajo como en el PDF). Los bloques se dibujan con canvas-blocks.tsx. Mientras se
+// arrastra, la hoja no se mueve: una línea marca el hueco donde va a caer.
+import type { ReactNode, Ref } from "react";
+import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
 import type { DesignBlock, DesignZone, ZoneBlock } from "@nutri-bot/core/document-design";
+import type { DropLine } from "@/lib/document-design/canvas-geometry";
+import { fades, springs } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { BlockChrome, type BlockChromeActions } from "./block-chrome";
-import { blockLabel } from "./block-properties";
+import { BlockChrome, type BlockResize } from "./block-chrome";
+import { blockLabel } from "./block-toolbar";
 import {
   A4_PT,
   CanvasBodyBlock,
@@ -23,137 +23,133 @@ import {
   zoneRowStyle,
   type CanvasContext,
 } from "./canvas-blocks";
+import "./designer.css";
 
 const ZONE_LABEL: Record<DesignZone, string> = { header: "Cabecera", body: "Cuerpo", footer: "Pie" };
 const ZONE_HINT: Record<DesignZone, string> = {
-  header: "Cabecera vacía: soltá acá el logo, tus datos o un texto",
-  body: "Arrastrá bloques acá o elegilos del panel de la izquierda",
-  footer: "Pie vacío: soltá acá el texto del pie o el número de página",
+  header: "Cabecera: el logo, tus datos o un texto",
+  body: "Arrastrá un bloque hasta acá, o tocalo en la lista",
+  footer: "Pie: un texto o el número de página",
 };
 
-function Zone({
-  zone,
-  blocks,
-  row,
-  style,
-  children,
-  dropAllowed,
-}: {
-  zone: DesignZone;
-  blocks: readonly DesignBlock[];
-  row: boolean;
-  style?: React.CSSProperties;
-  children: ReactNode;
-  /** Mientras se arrastra: ¿se puede soltar el bloque arrastrado en esta zona? (null = no se arrastra nada) */
-  dropAllowed: boolean | null;
-}) {
-  const { setNodeRef, isOver } = useDroppable({ id: `zone:${zone}`, data: { zone } });
+function Zone({ zone, blocks, style, children }: { zone: DesignZone; blocks: readonly DesignBlock[]; style?: React.CSSProperties; children: ReactNode }) {
   return (
-    <div
-      ref={setNodeRef}
-      data-zone={zone}
-      aria-label={ZONE_LABEL[zone]}
-      role="group"
-      className={cn(
-        "relative rounded-[3px] outline-1 outline-offset-2 transition-[outline-color,background-color] duration-hover",
-        dropAllowed === true && "outline-dashed outline-primary/50",
-        dropAllowed === true && isOver && "bg-primary-soft/60",
-        dropAllowed === false && "opacity-50",
+    <div data-zone={zone} role="group" aria-label={ZONE_LABEL[zone]} className="relative" style={style}>
+      {blocks.length ? (
+        children
+      ) : (
+        <p className="pointer-events-none grid min-h-12 place-items-center rounded-xl bg-black/[0.03] px-3 py-2 text-center font-sans text-footnote text-muted-foreground">{ZONE_HINT[zone]}</p>
       )}
-      style={style}
-    >
-      <SortableContext items={blocks.map((b) => b.id)} strategy={row ? horizontalListSortingStrategy : verticalListSortingStrategy}>
-        {blocks.length ? (
-          children
-        ) : (
-          <p className="grid min-h-10 place-items-center rounded-[3px] border border-dashed border-input/60 px-3 py-2 text-center font-sans text-footnote text-muted-foreground">
-            {ZONE_HINT[zone]}
-          </p>
-        )}
-      </SortableContext>
     </div>
   );
 }
 
-export function DesignCanvas({
-  ctx,
-  selectedId,
-  onSelect,
-  onClearSelection,
-  actionsFor,
-  canDrop,
-}: {
+function resizeOf(block: DesignBlock): BlockResize | null {
+  if (block.type === "image") return { kind: "width", value: block.widthPct, align: block.align };
+  if (block.type === "logo") return { kind: "height", value: block.heightPt, min: 16, max: 96 };
+  if (block.type === "spacer") return { kind: "height", value: block.heightPt, min: 4, max: 120 };
+  return null;
+}
+
+export function DesignCanvas({ ctx, sheetRef, selectedId, dragging, drop, canEdit, onSelect, onEdit, onResize, onClearSelection, onHeader }: {
   ctx: CanvasContext;
+  sheetRef: Ref<HTMLDivElement>;
   selectedId: string | null;
+  dragging: boolean;
+  /** Hueco marcado, en px de la hoja. */
+  drop: DropLine | null;
+  canEdit: (block: DesignBlock) => boolean;
   onSelect: (zone: DesignZone, id: string) => void;
+  onEdit: (id: string, caret: number | null) => void;
+  onResize: (block: DesignBlock, value: number, gesture: string) => void;
   onClearSelection: () => void;
-  actionsFor: (zone: DesignZone, id: string) => BlockChromeActions;
-  /** Durante un arrastre: si el bloque arrastrado se puede soltar en la zona; null si no hay arrastre. */
-  canDrop: (zone: DesignZone) => boolean | null;
+  /** Tocaron el fondo de la cabecera: su color se cambia en «Estilo». */
+  onHeader: () => void;
 }) {
   const { header, body, footer, page } = ctx.design;
-  const m = page.marginsPt;
   const s = ctx.scale;
+  const reduced = useReducedMotionConfig();
+  const order = [header, body, footer].map((z) => z.blocks.map((b) => b.id).join()).join("|");
 
+  const chrome = (zone: DesignZone, b: DesignBlock, children: ReactNode) => (
+    <BlockChrome
+      id={b.id}
+      label={blockLabel(b.type)}
+      selected={selectedId === b.id}
+      editing={ctx.editing?.id === b.id}
+      dragging={dragging}
+      scale={s}
+      order={order}
+      resize={resizeOf(b)}
+      onSelect={() => onSelect(zone, b.id)}
+      onEdit={canEdit(b) ? (caret) => onEdit(b.id, caret) : null}
+      onResize={(value, gesture) => onResize(b, value, gesture)}
+    >
+      {children}
+    </BlockChrome>
+  );
   const zoneItem = (zone: DesignZone, b: ZoneBlock, count: number) => (
     <div key={b.id} style={count > 1 ? { flexShrink: 1, minWidth: 0 } : { flexGrow: 1 }}>
-      <BlockChrome
-        id={b.id}
-        label={blockLabel(b.type)}
-        selected={selectedId === b.id}
-        onSelect={() => onSelect(zone, b.id)}
-        actions={actionsFor(zone, b.id)}
-      >
-        <CanvasZoneBlock ctx={ctx} block={b} />
-      </BlockChrome>
+      {chrome(zone, b, <CanvasZoneBlock ctx={ctx} block={b} />)}
     </div>
   );
 
   return (
     <div
-      className="relative mx-auto bg-white shadow-modal ring-1 ring-black/5"
-      // En el editor el pie siempre reserva su lugar (aunque esté vacío, se ve su zona para soltar).
-      style={{ ...pageTextStyle(ctx), ...pagePaddingStyle(ctx), paddingBottom: (m.bottom + 36) * s, width: A4_PT.width * s, minHeight: A4_PT.height * s }}
+      ref={sheetRef}
+      data-sheet
+      className={cn("relative mx-auto bg-white shadow-modal ring-1 ring-black/5", dragging && "cursor-grabbing [&_*]:!cursor-grabbing")}
+      // En el editor el pie siempre reserva su lugar (aunque esté vacío, se ve dónde va).
+      style={{ ...pageTextStyle(ctx), ...pagePaddingStyle(ctx), paddingBottom: (page.marginsPt.bottom + 36) * s, width: A4_PT.width * s, minHeight: A4_PT.height * s }}
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClearSelection();
+        const target = e.target as HTMLElement;
+        if (target.closest("[data-block-id]")) return;
+        onClearSelection();
+        if (target.closest("[data-zone=header]") && header.background !== "none") onHeader();
       }}
     >
-      {/* Márgenes visibles (solo en el editor). */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute border border-dashed border-sky-400/40"
-        style={{ top: m.top * s, left: m.left * s, right: m.right * s, bottom: m.bottom * s }}
-      />
-
-      <Zone zone="header" blocks={header.blocks} row dropAllowed={canDrop("header")} style={{ ...headerBandStyle(ctx), marginBottom: 8 * s }}>
+      <Zone zone="header" blocks={header.blocks} style={{ ...headerBandStyle(ctx), marginBottom: 8 * s }}>
         <div style={zoneRowStyle(ctx, header.blocks)}>{header.blocks.map((b) => zoneItem("header", b, header.blocks.length))}</div>
         {header.accentRule ? <div style={accentRuleStyle(ctx)} /> : null}
       </Zone>
       {!header.blocks.length && header.accentRule ? <div style={{ ...accentRuleStyle(ctx), marginTop: 0, marginBottom: 8 * s }} /> : null}
 
-      <Zone zone="body" blocks={body.blocks} row={false} dropAllowed={canDrop("body")} style={{ minHeight: 120 * s }}>
+      <Zone zone="body" blocks={body.blocks} style={{ minHeight: 48 * s }}>
         {body.blocks.map((b) => (
-          <BlockChrome
-            key={b.id}
-            id={b.id}
-            label={blockLabel(b.type)}
-            selected={selectedId === b.id}
-            onSelect={() => onSelect("body", b.id)}
-            actions={actionsFor("body", b.id)}
-          >
-            {/* El padding mínimo deja algo que tocar en bloques sin alto (Espacio chico, Separador). */}
-            <div style={{ minHeight: 6 }}>
-              <CanvasBodyBlock ctx={ctx} block={b} />
-            </div>
-          </BlockChrome>
+          <div key={b.id}>
+            {chrome(
+              "body",
+              b,
+              // El alto mínimo deja algo que tocar en bloques sin alto (Espacio chico, Separador).
+              <div style={{ minHeight: 6 }}>
+                <CanvasBodyBlock ctx={ctx} block={b} />
+              </div>,
+            )}
+          </div>
         ))}
       </Zone>
 
       <div style={footerStyle(ctx)}>
-        <Zone zone="footer" blocks={footer.blocks} row dropAllowed={canDrop("footer")}>
+        <Zone zone="footer" blocks={footer.blocks}>
           <div style={zoneRowStyle(ctx, footer.blocks)}>{footer.blocks.map((b) => zoneItem("footer", b, footer.blocks.length))}</div>
         </Zone>
       </div>
+
+      <AnimatePresence>
+        {drop ? (
+          <m.div
+            aria-hidden
+            key={drop.vertical ? "vertical" : "horizontal"}
+            className="designer-drop left-0 top-0"
+            data-vertical={drop.vertical ? "" : undefined}
+            style={drop.vertical ? { width: 3, height: drop.length, marginLeft: -1.5 } : { height: 3, width: drop.length, marginTop: -1.5 }}
+            initial={{ opacity: 0, x: drop.x, y: drop.y }}
+            animate={{ opacity: 1, x: drop.x, y: drop.y }}
+            exit={{ opacity: 0, transition: fades.fast }}
+            transition={reduced ? { duration: 0 } : springs.quick}
+          />
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
