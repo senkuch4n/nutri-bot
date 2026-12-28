@@ -13,8 +13,11 @@ import { useExitSnapshot } from "@/lib/use-exit-snapshot"
 import { OverlayOpenInfoContext, useOverlayOpenInfo } from "@/lib/use-return-focus"
 import { cn } from "@/lib/utils"
 
-// HU-017a §9.7: alerta de Apple (centrada, angosta, acciones de 44 px) con el patrón Radix + Motion
-// de dialog.tsx.
+// Alerta con la forma de los cuadros de Numa: esquinas de 24 px, texto a la izquierda, acciones en píldora y acento en
+// tinta. Usa el patrón Radix + Motion de dialog.tsx.
+/** Forma de los botones de la alerta. */
+const ALERT_PILL = "rounded-full max-md:h-11"
+
 const AlertDialogOpenContext = React.createContext(false)
 
 function AlertDialog({
@@ -92,7 +95,7 @@ const AlertDialogContent = React.forwardRef<
                 <m.div
                   ref={panelRef}
                   className={cn(
-                    "pointer-events-auto grid w-full max-w-[22.5rem] gap-4 rounded-2xl bg-background p-5 text-center text-foreground shadow-modal outline-none data-[state=closed]:pointer-events-none",
+                    "ink-accent pointer-events-auto grid w-full max-w-[26rem] gap-6 rounded-[1.5rem] bg-background p-6 text-foreground shadow-modal outline-none data-[state=closed]:pointer-events-none",
                     className
                   )}
                   style={style}
@@ -118,17 +121,17 @@ const AlertDialogHeader = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("grid gap-1.5 text-center", className)} {...props} />
+  <div className={cn("grid gap-2", className)} {...props} />
 )
 AlertDialogHeader.displayName = "AlertDialogHeader"
 
-// Dos columnas iguales; si una etiqueta no entra, se apilan con la acción arriba y Cancelar abajo.
+// A la derecha, con la acción al final. En el teléfono se apilan a lo ancho, con la acción arriba y Cancelar abajo.
 const AlertDialogFooter = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex flex-wrap-reverse gap-2 pt-1 [&>*]:min-w-fit [&>*]:flex-1", className)}
+    className={cn("flex flex-wrap justify-end gap-2 max-md:flex-col-reverse max-md:items-stretch", className)}
     {...props}
   />
 )
@@ -140,7 +143,7 @@ const AlertDialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Title
     ref={ref}
-    className={cn("text-headline text-balance", className)}
+    className={cn("text-balance text-lg font-semibold leading-6 [overflow-wrap:anywhere]", className)}
     {...props}
   />
 ))
@@ -152,7 +155,7 @@ const AlertDialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Description
     ref={ref}
-    className={cn("text-pretty text-subheadline text-muted-foreground", className)}
+    className={cn("text-pretty text-callout text-muted-foreground", className)}
     {...props}
   />
 ))
@@ -165,7 +168,7 @@ const AlertDialogAction = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Action
     ref={ref}
-    className={cn(buttonVariants({ size: "lg" }), className)}
+    className={cn(buttonVariants(), ALERT_PILL, className)}
     {...props}
   />
 ))
@@ -178,13 +181,14 @@ const AlertDialogCancel = React.forwardRef<
   <AlertDialogPrimitive.Cancel
     ref={ref}
     data-alert-cancel=""
-    className={cn(buttonVariants({ variant: "secondary", size: "lg" }), className)}
+    className={cn(buttonVariants({ variant: "secondary" }), ALERT_PILL, className)}
     {...props}
   />
 ))
 AlertDialogCancel.displayName = AlertDialogPrimitive.Cancel.displayName
 
 export {
+  ALERT_PILL,
   AlertDialog,
   AlertDialogPortal,
   AlertDialogOverlay,

@@ -20,7 +20,9 @@ export const DESIGN_TEXT = {
   statusSaved: "Guardado",
   statusDirty: "Cambios sin guardar",
   statusSaving: "Guardando…",
-  unsavedTitle: "Tenés cambios sin guardar. ¿Salir igual?",
+  unsavedTitle: "¿Guardar los cambios?",
+  unsavedDescription: "Si salís sin guardar, se pierde lo último que hiciste.",
+  saveAndLeave: "Guardar y salir",
   leave: "Salir sin guardar",
   stay: "Seguir editando",
   conflict:

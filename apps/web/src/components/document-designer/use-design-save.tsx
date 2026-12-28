@@ -7,10 +7,10 @@ import { useRouter } from "next/navigation";
 import { validateDesignName, type DesignContent } from "@nutri-bot/core/document-design";
 import { DESIGN_TEXT } from "@nutri-bot/core/document-design/text";
 import { saveDocumentDesignAction, saveDocumentDesignAsCopyAction } from "@/app/(panel)/plantillas/disenos/actions";
-import { useConfirm } from "@/components/confirm";
 import { notify } from "@/lib/notify";
 import { ConflictDialog } from "./conflict-dialog";
 import type { SaveStatus } from "./designer-topbar";
+import { LeaveDialog } from "./leave-dialog";
 import { useUnsavedGuard } from "./unsaved-guard";
 
 const GALLERY = "/plantillas/disenos";
@@ -32,23 +32,30 @@ export function useDesignSave<T extends DesignContent>({ design, doc, name, revi
   onReload: (design: { name: string; revision: number; content: T }) => void;
 }) {
   const router = useRouter();
-  const confirm = useConfirm();
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const awaitingReload = useRef(false);
   const reloaded = useRef(onReload);
   reloaded.current = onReload;
 
+  // Quien pregunta espera la respuesta: `true` es salir.
+  const [leaving, setLeaving] = useState(false);
+  const answer = useRef<((leave: boolean) => void) | null>(null);
   const confirmLeave = useCallback(
     () =>
-      confirm({
-        title: DESIGN_TEXT.unsavedTitle,
-        description: "Si salís ahora, se pierden los cambios que no guardaste.",
-        confirmLabel: DESIGN_TEXT.leave,
-        cancelLabel: DESIGN_TEXT.stay,
+      new Promise<boolean>((resolve) => {
+        // Si había otra pregunta pendiente, se cierra como «me quedo».
+        answer.current?.(false);
+        answer.current = resolve;
+        setLeaving(true);
       }),
-    [confirm],
+    [],
   );
+  function settle(leave: boolean) {
+    setLeaving(false);
+    answer.current?.(leave);
+    answer.current = null;
+  }
   const guard = useUnsavedGuard(dirty, confirmLeave);
 
   // "Recargar" (conflicto): cuando llegan los datos nuevos del servidor, se reemplaza todo.
@@ -60,17 +67,18 @@ export function useDesignSave<T extends DesignContent>({ design, doc, name, revi
 
   const ready = prepare ?? ((x: T) => x);
 
-  async function save() {
-    if (saving) return;
+  /** `true` si quedó guardado. */
+  async function save(): Promise<boolean> {
+    if (saving) return false;
     const valid = validateDesignName(name);
     if (!valid.ok) {
       notify.error(DESIGN_TEXT.nameInvalid);
-      return;
+      return false;
     }
     const problem = check?.(ready(doc));
     if (problem) {
       notify.error(problem);
-      return;
+      return false;
     }
     const sent = { doc, name };
     setSaving(true);
@@ -79,7 +87,9 @@ export function useDesignSave<T extends DesignContent>({ design, doc, name, revi
       if (res.ok) {
         onSaved(res.revision, sent);
         notify.saved(DESIGN_TEXT.saved);
-      } else if (res.code === "conflict") setConflict(true);
+        return true;
+      }
+      if (res.code === "conflict") setConflict(true);
       else if (res.code === "invalid") notify.error(res.error);
       else notify.error(DESIGN_TEXT.saveFailed);
     } catch {
@@ -88,6 +98,7 @@ export function useDesignSave<T extends DesignContent>({ design, doc, name, revi
     } finally {
       setSaving(false);
     }
+    return false;
   }
 
   async function saveAsCopy() {
@@ -127,6 +138,18 @@ export function useDesignSave<T extends DesignContent>({ design, doc, name, revi
     nameError: validateDesignName(name).ok ? null : DESIGN_TEXT.nameInvalid,
     save,
     back,
-    dialog: <ConflictDialog open={conflict} onReload={reload} onSaveAsCopy={() => void saveAsCopy()} onClose={() => setConflict(false)} />,
+    dialog: (
+      <>
+        <LeaveDialog
+          open={leaving}
+          saving={saving}
+          // Si no se pudo guardar, se queda en el editor con el aviso a la vista.
+          onSave={() => void save().then(settle)}
+          onDiscard={() => settle(true)}
+          onStay={() => settle(false)}
+        />
+        <ConflictDialog open={conflict} onReload={reload} onSaveAsCopy={() => void saveAsCopy()} onClose={() => setConflict(false)} />
+      </>
+    ),
   };
 }
