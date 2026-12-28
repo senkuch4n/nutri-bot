@@ -111,7 +111,6 @@ export default async function AlimentoPage({ params }: { params: Promise<{ id: s
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <section aria-label="Energía" className={`home-enter p-6 sm:p-8 ${foodPanelClass}`}>
           <FoodFacts
-            breakdown
             kcalPublished={nutrients?.kcalPublicada ?? null}
             food={{
               id: food.id,

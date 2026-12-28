@@ -1,180 +1,192 @@
 "use client";
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type CSSProperties, type KeyboardEvent, type Ref } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ChevronDown } from "lucide-react";
-import { LayoutGroup, m } from "motion/react";
-import { foodSearchText, matchesFoodQuery, sortFoodsBy, type FoodSortKey } from "@nutri-bot/core";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/primitives/dropdown-menu";
-import { Label } from "@/components/primitives/label";
-import { Switch } from "@/components/primitives/switch";
+import { ChevronLeft } from "lucide-react";
+import { energyProfile, findFoods, foodSearchText, foodSections, foodShelves } from "@nutri-bot/core";
 import { SearchPill } from "@/components/search-pill";
-import { SegmentedControl, type SegmentedOption } from "@/components/segmented-control";
-import { useOverflowEdges } from "@/components/shell/use-overflow-edges";
-import { Button, ButtonLink, cn, filledSurfaceClass } from "@/components/ui";
-import { FOOD_GROUPS, foodGroupLabel, foodGroupShortLabel } from "@/lib/food-groups";
-import { springs } from "@/lib/motion";
+import { cn } from "@/components/ui";
+import { foodGroupShortLabel } from "@/lib/food-groups";
+import { isPlainLeftClick } from "@/lib/motion";
 import { notify } from "@/lib/notify";
+import { useFocusRing } from "../recetas/focus-ring";
 import { setFoodActiveAction } from "./actions";
-import { FoodFacts, type FoodFactsData } from "./food-facts";
-import { ScrollLetter } from "./scroll-letter";
+import { choose, confirm, reject, save, type Choices } from "./food-choices";
+import { whole, type FoodItem, type FoodRow } from "./food-row";
+import { onArrows } from "./foods-arrows";
+import { frameProps, useLastShelf } from "./foods-frame";
+import { FoodsGroupMenu, type GroupOption } from "./foods-group-menu";
+import { createFoodsHistory, foodsHref, readFoodsPlace, type FoodsPlace } from "./foods-history";
+import { FoodsLight } from "./foods-light";
+import { lightOf } from "./foods-lights";
+import { NoFoods } from "./foods-none";
+import { restingTop } from "./foods-scroll";
+import { rememberShelf, shelfOfGroup, startShelf } from "./foods-shelf";
+import { FoodsShelves } from "./foods-shelves";
+import { FoodsSiblings } from "./foods-siblings";
+import { FoodsTable, PEEK, type Panel } from "./foods-table";
+import { useTyping } from "./foods-typing";
+import { HOME, inGroup, isHome, placeText, type View } from "./foods-view";
+import "./alimentos.css";
 
-export interface FoodRow extends FoodFactsData {
-  name: string;
-  group: string;
-  source: "SARA2" | "PROPIO";
-  active: boolean;
-}
+export type { FoodRow } from "./food-row";
 
-/** Filas que se dibujan de entrada. */
-const CHUNK = 60;
-/** Filas que se suman, y a cuántos px del final (unas 25 filas): pocas y con tiempo, para no trabar el scroll. */
-const STEP = 30;
-const AHEAD = 1200;
-/** Lo que tarda la entrada escalonada (home-enter); después, buscar no la repite. */
-const INTRO_MS = 1000;
-const DETAIL_ID = "alimento-elegido";
-
-const SORTS: ReadonlyArray<SegmentedOption<FoodSortKey>> = [
-  { value: "name", label: "Nombre" },
-  { value: "kcalPer100", label: "kcal" },
-  { value: "proteinPer100", label: "Prot.", "aria-label": "Proteínas" },
-  { value: "carbsPer100", label: "Carbos", "aria-label": "Carbohidratos" },
-  { value: "fatPer100", label: "Grasas" },
-];
-
-const countFormat = new Intl.NumberFormat("es-AR");
-const upTo1 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
-const foodsCount = (n: number) => `${countFormat.format(n)} ${n === 1 ? "alimento" : "alimentos"}`;
+/** Los estantes. */
+const NOWHERE: FoodsPlace = { group: "", inactive: false, food: null };
+const NO_IDS: ReadonlySet<string> = new Set();
 
 /**
- * Lista de alimentos y, al lado, el elegido (debajo en el celular), como en Servicios. Ordenar por un nutriente pone ese
- * valor en cada fila, con una barra contra el más alto, y las filas viajan a su lugar nuevo.
+ * Alimentos, «La luz»: una sola superficie con los estantes. Al entrar a un grupo o al buscar, se pliega hasta ser el encabezado y abajo
+ * quedan los alimentos. Se busca escribiendo en cualquier lado.
  */
-export function FoodsList({ foods }: { foods: FoodRow[] }) {
-  // Al volver de la ficha sigue elegido el mismo.
-  const cameFrom = useSearchParams()?.get("alimento");
-  const [query, setQuery] = useState("");
-  const [group, setGroup] = useState("");
-  const [sort, setSort] = useState<FoodSortKey>("name");
-  const [showInactive, setShowInactive] = useState(false);
+export function FoodsList({
+  foods,
+  shelf: saved = null,
+}: {
+  foods: FoodRow[];
+  /** El último estante que se usó, como lo leyó el servidor. */
+  shelf?: string | null;
+}) {
+  const params = useSearchParams()?.toString() ?? "";
+  const items = useMemo<FoodItem[]>(
+    () =>
+      foods.map((f) => ({
+        ...f,
+        searchText: foodSearchText(f.name),
+        profile: energyProfile({ protein: f.proteinPer100, carbs: f.carbsPer100, fat: f.fatPer100, alcohol: f.alcoholPer100 }),
+      })),
+    [foods],
+  );
+
   // Valor optimista por alimento hasta que llega la página revalidada.
-  const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const [selectedId, setSelectedId] = useState(() => (foods.find((f) => f.id === cameFrom) ?? foods[0])?.id);
-  const [limit, setLimit] = useState(() => CHUNK + Math.max(0, foods.findIndex((f) => f.id === selectedId)));
-  // Sumar filas puede esperar: el scroll y los toques van primero.
-  const [growing, startGrowing] = useTransition();
-  // De qué lado entra el nombre del elegido; null hasta el primer cambio.
-  const [from, setFrom] = useState<string | null>(null);
+  const [choices, setChoices] = useState<Choices>(new Map());
+  const isActive = (f: FoodRow) => choices.get(f.id)?.on ?? f.active;
 
-  const listRef = useRef<HTMLDivElement>(null);
-  const detailRef = useRef<HTMLElement>(null);
-  useOverflowEdges(listRef);
-
-  const [intro, setIntro] = useState(true);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setIntro(false), INTRO_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    if (cameFrom) listRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
-    // Solo al llegar.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    setOverrides((prev) => {
-      if (prev.size === 0) return prev;
-      const next = new Map(prev);
-      for (const f of foods) if (next.get(f.id) === f.active) next.delete(f.id);
-      return next.size === prev.size ? prev : next;
-    });
-  }, [foods]);
-
-  // El texto de búsqueda se calcula una sola vez por alimento.
-  const searchable = useMemo(() => foods.map((f) => ({ food: f, text: foodSearchText(f.name) })), [foods]);
-  const isActive = (f: FoodRow) => overrides.get(f.id) ?? f.active;
-  const inactiveCount = foods.filter((f) => !isActive(f)).length;
-
-  const shown = useMemo(() => {
-    const matching = searchable
-      .filter(({ food, text }) => {
-        if (!showInactive && !(overrides.get(food.id) ?? food.active)) return false;
-        if (group && food.group !== group) return false;
-        return matchesFoodQuery(text, query);
-      })
-      .map(({ food }) => food);
-    return sortFoodsBy(matching, sort);
-  }, [searchable, query, group, sort, showInactive, overrides]);
-
-  const groupCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const f of foods) counts.set(f.group, (counts.get(f.group) ?? 0) + 1);
-    return counts;
-  }, [foods]);
-
-  const selected = foods.find((f) => f.id === selectedId) ?? foods[0];
-  if (!selected) return null;
-
-  /** Otra búsqueda, grupo u orden: la lista empieza de arriba. */
-  function restart() {
-    setLimit(CHUNK);
-    if (listRef.current) listRef.current.scrollTop = 0;
+  /** Lo que pide la dirección, si existe: un alimento se ve en su grupo, entre los que se usan o entre los que no. */
+  function read(place: FoodsPlace): { view: View; food: string | null } {
+    const food = items.find((f) => f.id === place.food);
+    if (food) return { view: { ...HOME, group: food.group, inactive: !isActive(food) }, food: food.id };
+    const group = items.some((f) => f.group === place.group) ? place.group : "";
+    return { view: { ...HOME, group, inactive: place.inactive }, food: null };
   }
 
-  function select(food: FoodRow) {
-    setFrom(shown.indexOf(food) > shown.findIndex((f) => f.id === selectedId) ? "1.5rem" : "-1.5rem");
-    setSelectedId(food.id);
+  const [arrived] = useState(() => read(readFoodsPlace(params)));
+  const remembered = useLastShelf(saved);
+  const [view, setView] = useState(arrived.view);
+  const [panels, setPanels] = useState<readonly Panel[]>(arrived.food ? [{ id: arrived.food, open: true, still: true }] : []);
+  // Los que se prendieron o apagaron acá: su fila queda donde está hasta la próxima búsqueda, así nada salta bajo el puntero.
+  const [stay, setStay] = useState(NO_IDS);
+  /** Grupos que, al buscar, ya se pidieron enteros. */
+  const [expanded, setExpanded] = useState(NO_IDS);
+
+  // También cuando cambian las elecciones: la página nueva puede llegar antes que la respuesta.
+  useEffect(() => setChoices((prev) => confirm(prev, foods)), [foods, choices]);
+
+  // Armar una lista larga puede esperar: lo que se escribe va primero.
+  const applied = useDeferredValue(view);
+  const inside = !isHome(applied);
+
+  const active = useMemo(() => items.filter((f) => choices.get(f.id)?.on ?? f.active), [items, choices]);
+  const shelves = useMemo(() => foodShelves(active), [active]);
+  const titles = shelves.map((s) => s.title);
+  const [picked, setPicked] = useState(() => startShelf(titles, { group: view.group, remembered }));
+  // Adentro de un grupo, el suyo aunque ya no quede ninguno en los planes; en los estantes, uno que se vea.
+  const shelf = view.group ? picked : startShelf(titles, { group: "", remembered: picked });
+  useEffect(() => {
+    if (shelf) rememberShelf(shelf);
+  }, [shelf]);
+  const shown = useMemo(
+    () => findFoods(items.filter((f) => stay.has(f.id) || (choices.get(f.id)?.on ?? f.active) !== applied.inactive), applied),
+    [items, choices, stay, applied],
+  );
+  const offCount = items.length - active.length;
+  const count = inside ? shown.filter((f) => isActive(f) !== applied.inactive).length : active.length;
+
+  // Lo que llega entra desde su lado, sin esperar a nada; de un grupo a otro, solo se funde.
+  const place = inside ? applied.group || "*" : "";
+  const [came, setCame] = useState({ place, slides: false });
+  if (came.place !== place) setCame({ place, slides: !came.place || !place });
+
+  const root = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLTableSectionElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  useTyping(search);
+  /** Dónde estaban los estantes al dejarlos. */
+  const homeTop = useRef(0);
+  /** A dónde va el foco cuando se vea lo nuevo; null si se queda. */
+  const focusOn = useRef<"title" | "group" | null>(null);
+  /** El alimento con el que se llega (de la ficha, o con Adelante): hay que dejarlo a la vista. */
+  const bring = useRef(arrived.food);
+  const lastGroup = useRef(view.group);
+  const ring = useFocusRing();
+  const history = useRef<ReturnType<typeof createFoodsHistory> | null>(null);
+  /** La fila que se tocó no se mueve mientras algo crece o se cierra arriba de ella, salvo que la persona scrollee. */
+  const hold = useRef<{ id: string; row: HTMLElement; from: number; to: number | null; start: number; progress: number } | null>(null);
+
+  /** Pasa a mirar otra cosa. */
+  function show(next: View, food: string | null = null) {
+    if (isHome(view) && !isHome(next)) homeTop.current = scroller.current?.scrollTop ?? 0;
+    if (next.group) {
+      lastGroup.current = next.group;
+      setPicked(shelfOfGroup(next.group));
+    }
+    hold.current = null;
+    bring.current = food;
+    setView(next);
+    setPanels(food ? [{ id: food, open: true, still: true }] : []);
+    setStay(NO_IDS);
+    setExpanded(NO_IDS);
+  }
+  function change(next: Partial<View>, focus: "title" | "group" | null = null) {
+    const to = { ...view, ...next };
+    ring.act();
+    focusOn.current = focus;
+    show(to);
+    const href = foodsHref({ ...to, food: null });
+    if (isHome(to)) {
+      if (!isHome(view)) history.current?.leave();
+    } else if (isHome(view)) history.current?.enter(href);
+    else history.current?.replace(href);
+  }
+  const back = () => change(HOME, "group");
+  const seeActive = () => change(HOME, "title");
+  const clear = () => change({ query: "", group: "" }, "title");
+
+  // ── Un alimento ───────────────────────────────────────────────────────────────────────────────────────────────────
+  function openFood(food: FoodItem, row: HTMLElement) {
+    const closes = panels.some((p) => p.id === food.id && p.open);
+    hold.current = closes ? null : { id: food.id, row, from: row.getBoundingClientRect().top, to: null, start: 0, progress: 0 };
+    const others = panels.filter((p) => p.id !== food.id).map((p) => ({ ...p, open: false }));
+    setPanels([...others, { id: food.id, open: !closes, still: false }]);
+    history.current?.replace(foodsHref({ ...view, food: closes ? null : food.id }));
   }
 
-  // Identidad estable para que las filas memorizadas no se vuelvan a dibujar; adentro, siempre lo último.
-  const latestSelect = useRef(select);
-  useLayoutEffect(() => {
-    latestSelect.current = select;
-  });
-  const onSelectRow = useCallback((food: FoodRow) => {
-    latestSelect.current(food);
-    // En el celular el detalle está debajo de la lista: que se vea.
-    detailRef.current?.scrollIntoView({ block: "nearest" });
-  }, []);
-
-  function onArrows(e: KeyboardEvent<HTMLDivElement>) {
-    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-    if (step === 0) return;
-    e.preventDefault();
-    const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-food]")];
-    const next = rows.indexOf(document.activeElement as HTMLButtonElement) + step;
-    const food = shown[next];
-    if (!food || !rows[next]) return;
-    rows[next].focus();
-    select(food);
-  }
-
-  async function setActive(food: FoodRow, active: boolean): Promise<void> {
-    const put = (value: boolean | null) =>
-      setOverrides((prev) => {
-        const next = new Map(prev);
-        if (value === null) next.delete(food.id);
-        else next.set(food.id, value);
-        return next;
-      });
-    put(active);
+  /** Cuántas veces se prendió o apagó cada uno: la última es la que vale. */
+  const turns = useRef(new Map<string, number>());
+  async function setActive(food: FoodRow, on: boolean): Promise<void> {
+    const turn = (turns.current.get(food.id) ?? 0) + 1;
+    turns.current.set(food.id, turn);
+    setStay((prev) => new Set(prev).add(food.id));
+    setChoices((prev) => choose(prev, food.id, on, turn));
+    let failed = false;
     try {
-      await setFoodActiveAction(food.id, active);
+      await setFoodActiveAction(food.id, on);
     } catch {
-      put(null);
+      failed = true;
+    }
+    // Mientras se guardaba se eligió otra cosa: el aviso lo da esa.
+    if (turns.current.get(food.id) !== turn) return;
+    if (failed) {
+      setChoices((prev) => reject(prev, food.id, turn));
       notify.error();
       return;
     }
+    setChoices((prev) => save(prev, food.id, turn));
     const toastId = `food-inactive:${food.id}`;
-    if (active) {
+    if (on) {
       notify.dismiss(toastId);
       notify.saved("Vuelve a aparecer en tus planes");
     } else {
@@ -182,303 +194,267 @@ export function FoodsList({ foods }: { foods: FoodRow[] }) {
     }
   }
 
-  const metric = sort === "name" ? "kcalPer100" : sort;
-  const unit = metric === "kcalPer100" ? "kcal" : "g";
-  const top = sort === "name" ? 0 : (shown[0]?.[metric] ?? 0);
-  // Las filas solo se miden cuando cambia el orden o el filtro, no con cada elección.
-  const arrangement = [sort, group, query, showInactive, overrides.size].join("|");
+  // Identidad estable para las filas memorizadas y para lo que escucha la ventana; adentro, siempre lo último.
+  const latest = useRef({ show, read, back, seeActive, view, panels, openFood, setActive });
+  useLayoutEffect(() => {
+    latest.current = { show, read, back, seeActive, view, panels, openFood, setActive };
+  });
+  const onOpen = useCallback((food: FoodItem, row: HTMLElement) => latest.current.openFood(food, row), []);
+  const onToggle = useCallback((food: FoodItem, next: boolean) => void latest.current.setActive(food, next), []);
+  const onGone = useCallback((id: string) => setPanels((prev) => prev.filter((p) => p.id !== id || p.open)), []);
+  const onGrow = useCallback((id: string, progress: number, height: number) => {
+    const h = hold.current;
+    const box = scroller.current;
+    if (!h || !box) return;
+    if (id === h.id) {
+      if (h.to === null) {
+        h.to = restingTop(box, head.current, h.row.offsetHeight + height, h.from);
+        h.start = Math.min(progress, 0.99);
+      }
+      h.progress = progress;
+    }
+    if (h.to === null) return;
+    const p = Math.max(0, (h.progress - h.start) / (1 - h.start));
+    const off = h.row.getBoundingClientRect().top - (h.from + (h.to - h.from) * p);
+    if (Math.abs(off) >= 0.5) box.scrollTop += off;
+  }, []);
+  useEffect(() => {
+    const free = () => void (hold.current = null);
+    const events = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    for (const type of events) window.addEventListener(type, free, { passive: true, capture: true });
+    return () => {
+      for (const type of events) window.removeEventListener(type, free, { capture: true });
+    };
+  }, []);
 
-  return (
-    <>
-      <div className="grid items-start gap-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-8">
-        <div className="flex min-w-0 flex-col lg:min-h-0">
-          <div className="mb-3 flex gap-2">
-            <SearchPill
-              value={query}
-              onChange={(value) => {
-                setQuery(value);
-                restart();
-              }}
-              label="Buscar alimento"
-              clearLabel="Borrar la búsqueda"
-              className="min-w-0 flex-1"
-            />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`Grupo: ${group ? foodGroupLabel(group) : "todos"}`}
-                  className={cn(
-                    filledSurfaceClass,
-                    "flex h-11 max-w-[45%] shrink-0 items-center gap-2 rounded-full px-5 text-callout transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    group && "bg-[var(--brand-soft)] font-medium text-[var(--brand)]",
-                  )}
-                >
-                  <span className="truncate">
-                    {group ? (
-                      foodGroupShortLabel(group)
-                    ) : "Grupos"}
-                  </span>
-                  <ChevronDown className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={8} className="max-h-[min(26rem,60dvh)] w-80 max-w-[calc(100vw-2rem)] rounded-3xl p-2">
-                <DropdownMenuRadioGroup
-                  value={group}
-                  onValueChange={(value) => {
-                    setGroup(value);
-                    restart();
-                  }}
-                >
-                  <GroupItem value="" label="Todos los grupos" count={foods.length} />
-                  {FOOD_GROUPS.filter((g) => groupCounts.has(g)).map((g) => (
-                    <GroupItem key={g} value={g} label={foodGroupShortLabel(g)} count={groupCounts.get(g) ?? 0} />
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <SegmentedControl
-            aria-label="Ordenar por"
-            value={sort}
-            onValueChange={(value) => {
-              setSort(value);
-              restart();
-            }}
-            options={SORTS}
-            fullWidth
-            className="[&>button]:px-1"
-          />
-          <div className="flex min-h-11 items-center gap-4 px-5 text-footnote tabular-nums text-muted-foreground">
-            <p role="status">{foodsCount(shown.length)}</p>
-            {inactiveCount > 0 ? (
-              <button
-                type="button"
-                aria-pressed={showInactive}
-                onClick={() => setShowInactive(!showInactive)}
-                className="min-h-11 rounded-md font-medium text-[var(--brand)] pressed:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                {showInactive ? "Ocultar inactivos" : `Ver inactivos (${countFormat.format(inactiveCount)})`}
-              </button>
-            ) : null}
-            <p className="ml-auto shrink-0">cada 100 g</p>
-          </div>
-          <LayoutGroup>
-            <div className="relative flex flex-col lg:min-h-0 lg:flex-1">
-              {/* El margen negativo deja lugar al anillo de foco dentro del área con scroll. */}
-              <m.div
-                ref={listRef}
-                layoutScroll
-                onScroll={(e) => {
-                  const el = e.currentTarget;
-                  if (!growing && limit < shown.length && el.scrollHeight - el.clientHeight - el.scrollTop < AHEAD) {
-                    startGrowing(() => setLimit(limit + STEP));
-                  }
-                }}
-                onKeyDown={onArrows}
-                className={cn(
-                  "relative -mx-1 h-[21rem] overflow-y-auto overscroll-contain px-1 py-1 md:h-[34rem] lg:h-auto lg:min-h-0 lg:flex-1",
-                  "[mask-image:linear-gradient(to_bottom,transparent,black_var(--fade-top),black_calc(100%-var(--fade-bottom)),transparent)]",
-                  "[--fade-bottom:0px] [--fade-top:0px] data-[more-above]:[--fade-top:1.5rem] data-[more-below]:[--fade-bottom:2.5rem]",
-                )}
-              >
-                <div className="relative isolate space-y-0.5">
-                  {shown.slice(0, limit).map((f, i) => (
-                    <FoodListRow
-                      key={f.id}
-                      food={f}
-                      index={i}
-                      chosen={f.id === selected.id}
-                      active={isActive(f)}
-                      value={`${upTo1.format(f[metric])} ${unit}`}
-                      bar={top > 0 ? f[metric] / top : 0}
-                      intro={intro}
-                      arrangement={arrangement}
-                      onSelect={onSelectRow}
-                    />
-                  ))}
-                </div>
-                {shown.length === 0 ? (
-                  <div className="px-5 py-10 text-center">
-                    <p className="text-callout text-muted-foreground">Ningún alimento coincide.</p>
-                    <Button
-                      variant="secondary"
-                      className="mt-4 rounded-full"
-                      onClick={() => {
-                        setQuery("");
-                        setGroup("");
-                        restart();
-                      }}
-                    >
-                      Limpiar filtros
-                    </Button>
-                  </div>
-                ) : null}
-              </m.div>
-              {sort === "name" ? <ScrollLetter listRef={listRef} foods={shown} /> : null}
-            </div>
-          </LayoutGroup>
-        </div>
+  // ── La dirección, el scroll y el foco ─────────────────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const own = (history.current ??= createFoodsHistory(window, (place) => {
+      const to = latest.current.read(place);
+      focusOn.current = isHome(to.view) ? "group" : "title";
+      latest.current.show(to.view, to.food);
+    }));
+    window.addEventListener("popstate", own.popped);
+    return () => window.removeEventListener("popstate", own.popped);
+  }, []);
+  useEffect(() => history.current?.synced(), [params]);
+  // Sin dependencias: Next puede borrar la marca en cualquier cambio suyo, y todos vuelven a dibujar esta pantalla.
+  useEffect(() => history.current?.keep());
+  useEffect(() => {
+    // Una búsqueda tiene la misma dirección que los estantes: para Next, el enlace "Alimentos" de la sidebar no lleva a ningún lado.
+    const onClick = (e: MouseEvent) => {
+      const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!link || !isPlainLeftClick(e) || (link.target && link.target !== "_self")) return;
+      if (link.getAttribute("href") !== foodsHref(NOWHERE) || link.href !== window.location.href || isHome(latest.current.view)) return;
+      e.preventDefault();
+      latest.current.seeActive();
+    };
+    window.addEventListener("click", onClick, true);
+    return () => window.removeEventListener("click", onClick, true);
+  }, []);
 
-        <FoodDetail
-          ref={detailRef}
-          food={selected}
-          active={isActive(selected)}
-          from={from}
-          onToggle={(next) => void setActive(selected, next)}
-        />
-      </div>
-    </>
-  );
-}
+  /** Deja a la vista un alimento que ya está abierto. */
+  function bringFood(id: string) {
+    const button = root.current?.querySelector<HTMLElement>(`[data-food="${CSS.escape(id)}"]`);
+    const row = button?.closest("tr");
+    const detail = button && document.getElementById(button.getAttribute("aria-controls") ?? "");
+    if (!row || !detail || !scroller.current) return;
+    const to = restingTop(scroller.current, head.current, row.offsetHeight + detail.offsetHeight, Infinity);
+    scroller.current.scrollTop += row.getBoundingClientRect().top - to;
+  }
 
-function GroupItem({ value, label, count }: { value: string; label: string; count: number }) {
-  return (
-    <DropdownMenuRadioItem
-      value={value}
-      // Lo elegido se marca con el tono de la marca, sin el punto de la primitiva.
-      className="h-10 justify-between rounded-2xl px-4 pl-4 data-[state=checked]:bg-[var(--brand-soft)] data-[state=checked]:font-medium data-[state=checked]:text-[var(--brand)] [&>span:first-child]:hidden"
-    >
-      <span className="min-w-0 truncate">{label}</span>
-      <span className="tabular-nums opacity-60">{countFormat.format(count)}</span>
-    </DropdownMenuRadioItem>
-  );
-}
+  const was = useRef(inside);
+  useLayoutEffect(() => {
+    if (!scroller.current) return;
+    // Otro grupo, otra búsqueda u otro orden empiezan de arriba; los estantes, donde estaban.
+    if (inside) scroller.current.scrollTop = 0;
+    else if (was.current) scroller.current.scrollTop = homeTop.current;
+    was.current = inside;
+    if (bring.current) bringFood(bring.current);
+    const to = focusOn.current;
+    focusOn.current = null;
+    if (to === "title") ring.move(title.current);
+    if (to === "group") {
+      const entry = root.current?.querySelector<HTMLElement>(`[data-group="${CSS.escape(lastGroup.current)}"]`);
+      ring.move(entry ?? root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? title.current);
+      entry?.scrollIntoView({ block: "nearest" });
+    }
+    // Solo cuando cambia lo que se mira.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applied]);
 
-/** Memorizada: sumar filas o elegir otra solo dibuja las que cambian. */
-const FoodListRow = memo(function FoodListRow({
-  food,
-  index,
-  chosen,
-  active,
-  value,
-  bar,
-  intro,
-  arrangement,
-  onSelect,
-}: {
-  food: FoodRow;
-  index: number;
-  chosen: boolean;
-  active: boolean;
-  value: string;
-  /** Contra el más alto de la lista, de 0 a 1; 0 = sin barra. */
-  bar: number;
-  intro: boolean;
-  arrangement: string;
-  onSelect: (food: FoodRow) => void;
-}) {
-  return (
-    <m.div
-      layout="position"
-      layoutDependency={arrangement}
-      initial={intro ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={springs.standard}
-    >
-      <button
-        type="button"
-        data-food={food.id}
-        aria-pressed={chosen}
-        aria-controls={DETAIL_ID}
-        onClick={() => onSelect(food)}
-        className={cn(
-          "group relative block w-full rounded-2xl text-left",
-          "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-          chosen && "more-contrast:outline more-contrast:outline-1 more-contrast:outline-input",
-          intro && index < 14 && "home-enter",
-        )}
-        style={{ "--i": Math.min(index, 8) } as CSSProperties}
-      >
-        <span
-          aria-hidden
-          className={cn("absolute inset-0 rounded-2xl transition-colors duration-hover", !chosen && "group-hover:bg-muted")}
-        />
-        {chosen ? (
-          <m.span
-            layoutId="food-selected"
-            className="absolute inset-0 z-10 rounded-2xl bg-[oklch(0.94_0.032_var(--brand-hue))]"
-            transition={springs.standard}
+  // La superficie se pliega hasta el lugar del encabezado, que crece si su texto no entra (alimentos.css, --band-h).
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el || !inside) return;
+    const measure = () => root.current?.style.setProperty("--band-h", `${el.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [inside]);
+
+  useEffect(() => {
+    // Escape cierra el alimento y, si no hay ninguno, vuelve a los estantes. En el buscador y en un menú abierto, ese Escape es suyo.
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.target instanceof HTMLInputElement && e.target.type === "search") return;
+      const now = latest.current;
+      if (isHome(now.view)) return;
+      const open = now.panels.find((p) => p.open);
+      const row = open && root.current?.querySelector<HTMLElement>(`[data-food="${CSS.escape(open.id)}"]`);
+      if (row) {
+        row.focus({ preventScroll: true });
+        row.click();
+      } else now.back();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // ── Lo que se ve ──────────────────────────────────────────────────────────────────────────────────────────────────
+  const lastPortion = useRef("100");
+  const { heading, status } = placeText(applied, count);
+  // El título se funde cuando cambia, no al llegar.
+  const [named, setNamed] = useState({ heading, fades: false });
+  if (named.heading !== heading) setNamed({ heading, fades: true });
+
+  /** Los grupos entre los que se puede pasar: los del estante que tienen algo, y el que está abierto. */
+  const siblings = useMemo(() => {
+    if (!inGroup(applied) || applied.inactive) return [];
+    const mine = foodShelves(items).find((s) => s.title === shelfOfGroup(applied.group));
+    const groups = (mine?.groups ?? []).filter((g) => g.group === applied.group || g.foods.some((f) => choices.get(f.id)?.on ?? f.active));
+    return groups.length > 1 ? groups.map((g) => g.group) : [];
+  }, [applied, items, choices]);
+  const options = inside && !(inGroup(applied) && !applied.inactive) ? groupOptions(items.filter((f) => isActive(f) !== applied.inactive)) : null;
+  const narrows = options !== null && (shown.length > 0 || applied.group !== "");
+
+  const sections = !applied.group && applied.sort === "name" ? foodSections(shown, applied.query.trim() ? "match" : "table") : null;
+
+  /** "Ver los 18": el foco sigue en el primero que apareció. */
+  function expand(group: string, section: HTMLElement | null) {
+    ring.act();
+    setExpanded((prev) => new Set(prev).add(group));
+    requestAnimationFrame(() => ring.move(section?.querySelectorAll<HTMLElement>("[data-food]")[PEEK]));
+  }
+
+  const light = lightOf(shelf);
+  const row =
+    siblings.length > 0 ? (
+      <FoodsSiblings shelf={shelfOfGroup(applied.group)} groups={siblings} current={applied.group} onPick={(group) => change({ group })} />
+    ) : narrows || applied.inactive ? (
+      <div className="foods-links">
+        {narrows ? (
+          <FoodsGroupMenu
+            value={applied.group}
+            options={options}
+            onChange={(group) => change({ group }, group || view.query.trim() || view.inactive ? null : "title")}
           />
         ) : null}
-        <span className="pointer-events-none relative z-20 flex min-h-12 items-center justify-between gap-4 px-5 py-2">
-          <span className={cn("min-w-0 truncate text-callout font-medium", !active && "text-muted-foreground")} title={food.name}>
-            {food.name}
-            {active ? null : <span className="font-normal"> · Inactivo</span>}
-          </span>
-          <span
-            className={cn(
-              "shrink-0 text-callout tabular-nums transition-colors duration-200",
-              chosen ? "text-foreground/75" : "text-muted-foreground",
-            )}
-          >
-            {value}
-          </span>
-          <span
-            aria-hidden
-            className="absolute inset-x-5 bottom-1 h-[3px] origin-left rounded-full bg-[var(--brand)] opacity-50 transition-transform duration-500 ease-out-soft motion-reduce:transition-none"
-            style={{ transform: `scaleX(${bar})` }}
-          />
-        </span>
-      </button>
-    </m.div>
-  );
-});
+        {applied.inactive ? (
+          <button type="button" onClick={seeActive} className="foods-link">
+            Ver los que usás
+          </button>
+        ) : null}
+      </div>
+    ) : null;
 
-function FoodDetail({
-  ref,
-  food,
-  active,
-  from,
-  onToggle,
-}: {
-  ref: Ref<HTMLElement>;
-  food: FoodRow;
-  active: boolean;
-  from: string | null;
-  onToggle: (next: boolean) => void;
-}) {
   return (
-    <section
-      ref={ref}
-      id={DETAIL_ID}
-      aria-label={food.name}
-      className="home-enter flex flex-col rounded-[1.75rem] border border-black/[0.05] bg-[#fcfbfd] p-6 more-contrast:border-input sm:p-8 md:sticky md:top-6 lg:static lg:max-h-full lg:self-start lg:overflow-y-auto"
-      style={{ "--i": 1 } as CSSProperties}
+    <div
+      ref={root}
+      {...frameProps(light, inside)}
+      data-row={row ? (siblings.length > 0 ? "siblings" : "links") : undefined}
+      onKeyDown={onArrows}
     >
-      <div className="flex items-start justify-between gap-4">
-        <div key={food.id} className={cn("min-w-0", from && "home-swap")} style={{ "--from": from } as CSSProperties}>
-          <p className="text-footnote text-muted-foreground">{foodGroupLabel(food.group)}</p>
-          {/* Dos líneas siempre: el resto no salta al pasar a un nombre largo. */}
-          <h2 className="mt-0.5 line-clamp-2 min-h-[2lh] text-title-3 font-normal" title={food.name}>
-            {food.name}
-          </h2>
+      <FoodsLight light={light} open={inside} />
+      <header ref={bar} className="foods-bar">
+        {inside ? (
+          <button type="button" onClick={back} aria-label="Volver a los estantes" className="foods-back press">
+            <ChevronLeft className="size-5" strokeWidth={1.75} aria-hidden />
+          </button>
+        ) : null}
+        <div className="foods-title">
+          <h1 ref={title} tabIndex={-1}>
+            <span key={heading} className={named.fades ? "animate-fade-in" : undefined}>
+              {heading}
+            </span>
+          </h1>{" "}
+          <p role="status">{status}</p>{" "}
+          {!inside && offCount > 0 ? (
+            <div className="foods-out">
+              <button type="button" onClick={() => change({ inactive: true }, "title")} className="foods-link">
+                {whole.format(offCount)} fuera de tus planes
+              </button>
+            </div>
+          ) : null}
         </div>
-        <div className="flex min-h-11 shrink-0 items-center gap-3">
-          <Label htmlFor="en-tus-planes" className="hidden cursor-pointer text-callout text-muted-foreground xl:block">
-            En tus planes
-          </Label>
-          <Switch
-            id="en-tus-planes"
-            tone="brand"
-            checked={active}
-            onCheckedChange={onToggle}
-            aria-label={`Aparece al armar planes: ${food.name}`}
-            title="Aparece al armar planes y plantillas"
+        {row}
+        <SearchPill
+          inputRef={search}
+          value={view.query}
+          // Lo que se empieza a escribir se busca en todos los grupos; después se puede elegir uno.
+          onChange={(next) => change({ query: next, ...(view.query ? {} : { group: "" }) })}
+          label="Buscar en todos los alimentos"
+          clearLabel="Borrar la búsqueda"
+          className="foods-search"
+        />
+      </header>
+
+      <div ref={scroller} className="foods-scroll">
+        {inside ? (
+          <section key={place} aria-label="Alimentos" className={cn("foods-list", came.slides ? "foods-arrive" : "animate-fade-in")}>
+            {shown.length === 0 ? (
+              <NoFoods
+                view={applied}
+                items={items}
+                isActive={isActive}
+                onClear={clear}
+                onSeeActive={seeActive}
+                onSeeInactive={() => change({ inactive: true, group: "" }, "title")}
+              />
+            ) : (
+              <>
+                <FoodsTable
+                  foods={shown}
+                  sections={sections}
+                  sort={applied.sort}
+                  matching={applied.query.trim() !== ""}
+                  panels={panels}
+                  isActive={isActive}
+                  showGroup={!inGroup(applied)}
+                  expanded={expanded}
+                  lastPortion={lastPortion}
+                  head={head}
+                  onSort={(sort) => change({ sort })}
+                  onExpand={expand}
+                  onOpen={onOpen}
+                  onToggle={onToggle}
+                  onGrow={onGrow}
+                  onGone={onGone}
+                />
+                <p className="mt-8 text-footnote text-muted-foreground">Base oficial SARA 2 (Ministerio de Salud, 2022), con valores cada 100 g.</p>
+              </>
+            )}
+          </section>
+        ) : shelves.length > 0 ? (
+          <FoodsShelves
+            shelves={shelves}
+            shelf={shelf}
+            onPick={setPicked}
+            onOpen={(group) => change({ group }, "title")}
+            className={came.slides ? "foods-arrive" : "animate-fade-in"}
           />
-        </div>
+        ) : (
+          <p className="foods-empty">Todos los alimentos están fuera de tus planes.</p>
+        )}
       </div>
-
-      <div className="mt-2">
-        <FoodFacts food={food} />
-      </div>
-
-      <ButtonLink
-        href={`/alimentos/${food.id}`}
-        className="mt-6 shrink-0 self-start rounded-full bg-[var(--brand-soft)] text-[var(--brand)] hover:bg-[oklch(0.48_0.11_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_0.11_var(--brand-hue)/0.22)]"
-      >
-        Ver ficha completa
-      </ButtonLink>
-    </section>
+    </div>
   );
+}
+
+function groupOptions(pool: readonly FoodItem[]): GroupOption[] {
+  return [
+    { value: "", label: "Todos los grupos", count: pool.length },
+    ...foodSections(pool, "table").map(({ group, foods }) => ({ value: group, label: foodGroupShortLabel(group), count: foods.length })),
+  ];
 }
