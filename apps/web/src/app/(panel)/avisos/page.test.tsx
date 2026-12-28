@@ -12,7 +12,7 @@ const { db, resolveScope, professional, botStatus } = vi.hoisted(() => ({
 }));
 vi.mock("@nutri-bot/db", () => ({ prisma: db }));
 vi.mock("@/lib/tenant-context", () => ({ requirePageContext: resolveScope }));
-vi.mock("@nutri-bot/db/domain", () => ({ getTenantProfessional: professional }));
+vi.mock("@nutri-bot/db/domain", () => ({ getTenantProfessional: professional, INQUIRY_REPLY_KEY_PREFIX: "inquiry:" }));
 vi.mock("@/lib/shell", () => ({ getBotShellStatus: botStatus }));
 vi.mock("./connection-notice", () => ({ ConnectionNotice: () => null }));
 vi.mock("./avisos-view", () => ({ AvisosView: () => null }));
@@ -49,10 +49,11 @@ it("scopes message rows and totals together and resolves names only among origin
       { OR: [{ anthropometricReportId: null }, { anthropometricReport: { tenantId } }] },
     ] },
   ] };
-  expect(db.outboundMessage.findMany.mock.calls).toEqual([[{ where: { ...where, kind: { not: "AD_HOC" } }, orderBy: { createdAt: "desc" }, take: 100 }]]);
+  const isReply = { dedupeKey: { startsWith: "inquiry:" } };
+  expect(db.outboundMessage.findMany.mock.calls).toEqual([[{ where: { AND: [where, { OR: [{ kind: { not: "AD_HOC" } }, isReply] }] }, orderBy: { createdAt: "desc" }, take: 100 }]]);
   expect(db.outboundMessage.groupBy.mock.calls).toEqual([
     [{ where, by: ["status"], _count: { _all: true } }],
-    [expect.objectContaining({ where: { ...where, kind: "AD_HOC" }, by: ["createdAt", "body", "status"] })],
+    [expect.objectContaining({ where: { ...where, kind: "AD_HOC", NOT: isReply }, by: ["createdAt", "body", "status"] })],
   ]);
   expect(db.patient.findMany.mock.calls.map(([args]) => args.where)).toEqual([
     { tenantId, archivedAt: null }, { tenantId, whatsappJid: { in: [toJid] } },
@@ -92,4 +93,15 @@ it("con WhatsApp desconectado dice cuántos mensajes esperan", async () => {
   const [, form, notice] = page.props.children;
   expect(form.props.connected).toBe(false);
   expect(notice.props).toEqual({ pending: 11 });
+});
+
+it("una respuesta desde Mensajes no figura como comunicado", async () => {
+  const toJid = "5493515552345@s.whatsapp.net";
+  db.outboundMessage.findMany.mockResolvedValue([
+    { id: "r1", toJid, status: "SENT", kind: "AD_HOC", dedupeKey: "inquiry:i1:k", body: "Sí", lastError: null, createdAt: new Date() },
+  ]);
+  db.outboundMessage.groupBy.mockResolvedValue([]);
+  db.patient.findMany.mockResolvedValue([]);
+  const page = await AvisosPage();
+  expect(page.props.children[3].props.rows).toMatchObject([{ id: "r1", broadcast: false, kindLabel: "Respuesta a una consulta" }]);
 });

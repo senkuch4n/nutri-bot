@@ -1,5 +1,5 @@
 import { prisma, type MessageKind } from "@nutri-bot/db";
-import { getTenantProfessional } from "@nutri-bot/db/domain";
+import { INQUIRY_REPLY_KEY_PREFIX, getTenantProfessional } from "@nutri-bot/db/domain";
 import {
   MESSAGE_KIND_TEXT,
   OUTBOX_TEXT,
@@ -37,16 +37,18 @@ export default async function AvisosPage() {
   const { tenantId } = await requirePageContext();
   const pro = await getTenantProfessional(tenantId);
   const where = avisosOutboxWhere(tenantId);
+  const isReply = { dedupeKey: { startsWith: INQUIRY_REPLY_KEY_PREFIX } };
   const [messages, grouped, broadcastGroups, patients, bot] = await Promise.all([
     prisma.outboundMessage.findMany({
-      where: { ...where, kind: { not: "AD_HOC" } },
+      // Una respuesta a una consulta también es AD_HOC, pero va sola: no es un comunicado.
+      where: { AND: [where, { OR: [{ kind: { not: "AD_HOC" } }, isReply] }] },
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,
     }),
     prisma.outboundMessage.groupBy({ where, by: ["status"], _count: { _all: true } }),
     // Un aviso a todas es un mensaje por paciente: se cuentan en la base y se muestran en una sola fila.
     prisma.outboundMessage.groupBy({
-      where: { ...where, kind: "AD_HOC" },
+      where: { ...where, kind: "AD_HOC", NOT: isReply },
       by: ["createdAt", "body", "status"],
       _count: { _all: true },
       _min: { id: true, toJid: true, lastError: true },
@@ -90,8 +92,8 @@ export default async function AvisosPage() {
     })),
   );
   const items = [
-    ...messages.map((m) => ({ ...m, total: 1, counts: only(m.status) })),
-    ...broadcasts.map((b) => ({ ...b, kind: "AD_HOC" as const })),
+    ...messages.map((m) => ({ ...m, reply: m.kind === "AD_HOC", total: 1, counts: only(m.status) })),
+    ...broadcasts.map((b) => ({ ...b, reply: false, kind: "AD_HOC" as const })),
   ]
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
     .slice(0, MAX_ROWS);
@@ -119,7 +121,7 @@ export default async function AvisosPage() {
       status: outboxRowStatus(m.counts),
       statusLabel: outboxProgressText(m.counts),
       counts: m.counts,
-      kindLabel: broadcast ? OUTBOX_TEXT.broadcastKind : KIND_TEXT[m.kind],
+      kindLabel: broadcast ? OUTBOX_TEXT.broadcastKind : m.reply ? OUTBOX_TEXT.replyKind : KIND_TEXT[m.kind],
       to,
       avatar: { seed: patient?.id ?? to, initials: patientInitials(patient?.name ?? null) },
       body: m.body,
