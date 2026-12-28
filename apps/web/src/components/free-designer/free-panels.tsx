@@ -10,13 +10,12 @@ import {
   FREE_PAPERS, FREE_SHAPES, FREE_TEXTURES, drawFreeLine, drawFreePaper, drawFreeShape, drawFreeTexture,
   type FreeBackground, type FreeElement, type FreePage, type FreeTexture, type HexColor,
 } from "@nutri-bot/core/document-design";
-import type { DesignRecipe } from "@/app/(panel)/plantillas/disenos/actions";
 import type { SwatchOption } from "@/components/document-designer/property-controls";
 import { Button } from "@/components/ui";
 import { freeFontCss, freeFontWeight } from "@/lib/free-design/fonts";
 import { LINE_LABEL, PAPER_LABEL, SHAPE_LABEL, TEXT_PRESETS, elementLabel, lineDraft, paperDraft, shapeDraft, type FreeDraft } from "@/lib/free-design/presets";
 import { cn } from "@/lib/utils";
-import { AddRecipeSheet } from "./add-recipe-sheet";
+import { AddRecipeSheet, type RecipeSheets } from "./add-recipe-sheet";
 import { FreeDrawing, panelAssetSrc } from "./free-page";
 import { ColorPick } from "./free-toolbar";
 
@@ -67,11 +66,11 @@ const paperSample = (paper: (typeof FREE_PAPERS)[number]) => {
   return paper === "tape" ? draft : { ...draft, w: 110, h: 124, gap: 15 };
 };
 
-export function AddPanel({ accent, onAdd, onRecipe }: { accent: HexColor; onAdd: (draft: FreeDraft) => void; onRecipe: (recipe: DesignRecipe) => Promise<boolean> }) {
+export function AddPanel({ accent, onAdd, recipes }: { accent: HexColor; onAdd: (draft: FreeDraft) => void; recipes: RecipeSheets }) {
   return (
     <div className="space-y-7 px-5 pb-10 pt-4">
       <Section title="Receta">
-        <AddRecipeSheet className={TILE} onPick={onRecipe} />
+        <AddRecipeSheet className={TILE} sheets={recipes} />
       </Section>
       <Section title="Texto">
         <div className="grid grid-cols-2 gap-2">

@@ -28,7 +28,7 @@ import { FREE_FONTS } from "@/lib/free-design/fonts";
 import { alignElements, round2, type AlignTo, type Point } from "@/lib/free-design/geometry";
 import { TEXT_PRESETS, elementLabel, imageDraft, type FreeDraft } from "@/lib/free-design/presets";
 import { screenMeasure } from "@/lib/free-design/measure-text";
-import { recipeSheet } from "@/lib/free-design/recipe-sheet";
+import { recipeSheet, type SheetPhoto, type SheetRecipe } from "@/lib/free-design/recipe-sheet";
 import { springs } from "@/lib/motion";
 import { notify } from "@/lib/notify";
 import { DEFAULT_PDF_ACCENT } from "@/lib/pdf-theme";
@@ -214,9 +214,8 @@ function Editor({ design, assets: initialAssets, branding }: Props) {
     dispatch({ type: "change", change: (doc) => ({ ...doc, pages: [...doc.pages.slice(0, after + 1), next, ...doc.pages.slice(after + 1)] }), page: next.id, select: [] });
     showPage(next.id);
   }
-  /** La receta ocupa la hoja en la que se está si está vacía; si no, entra en una nueva a continuación. */
-  async function addRecipe({ photo, photoLeftOut, ...recipe }: DesignRecipe): Promise<boolean> {
-    if (photo) setAssets((list) => (list.some((x) => x.id === photo.id) ? list : [photo, ...list]));
+  /** Las hojas de una receta, para verlas o para ponerlas: ocupa la hoja en la que se está si está vacía; si no, va en una nueva. */
+  async function drawRecipe(recipe: SheetRecipe, photo: SheetPhoto | null) {
     const measure = await screenMeasure("notoSans");
     const { state: s } = latest.current;
     const here = pageOf(s);
@@ -227,6 +226,11 @@ function Editor({ design, assets: initialAssets, branding }: Props) {
     const paper: FreePage["background"] = plain ? { color: "#EDE5D8", texture: "paper", assetId: null } : background;
     const sheets = recipeSheet(recipe, photo, paper, measure, newFreeId).map((elements): FreePage => ({ id: newFreeId(), background: paper, elements }));
     if (empty) sheets[0]!.id = here.id;
+    return { s, here, empty, sheets };
+  }
+  async function addRecipe({ photo, photoLeftOut, ...recipe }: DesignRecipe): Promise<boolean> {
+    if (photo) setAssets((list) => (list.some((x) => x.id === photo.id) ? list : [photo, ...list]));
+    const { s, here, empty, sheets } = await drawRecipe(recipe, photo);
     if (s.doc.pages.length + sheets.length - (empty ? 1 : 0) > FREE_LIMITS.maxPages) {
       notify.error(`Un diseño lleva hasta ${FREE_LIMITS.maxPages} hojas. Eliminá alguna para sumar la receta.`);
       return false;
@@ -441,7 +445,7 @@ function Editor({ design, assets: initialAssets, branding }: Props) {
             </div>
             <m.div key={tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={springs.quick} className="designer-panel min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {tab === "add" ? (
-                <AddPanel accent={accent} onAdd={(draft) => add(draft)} onRecipe={addRecipe} />
+                <AddPanel accent={accent} onAdd={(draft) => add(draft)} recipes={{ draw: async (recipe, photo) => (await drawRecipe(recipe, photo)).sheets, add: addRecipe }} />
               ) : tab === "images" ? (
                 <ImageLibrary assets={assets} usedIds={usedIds} uploading={images.uploading} onUpload={(file) => upload(file)} onDeleted={(id) => setAssets((list) => list.filter((x) => x.id !== id))} onAdd={(id) => addImage(id)} />
               ) : tab === "page" ? (
