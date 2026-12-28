@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { energySource, parsePortionGrams, sortFoodsBy, foodInitial } from "./food-browse";
+import { energySource, parsePortionGrams, readEnergy, sortFoodsBy, foodInitial } from "./food-browse";
 
 const food = (name: string, kcalPer100: number, proteinPer100: number) => ({
   name,
@@ -64,5 +64,43 @@ describe("foodInitial", () => {
   });
   it("lo que no empieza con letra va con #", () => {
     expect(["7 Up", "", "«Light»"].map(foodInitial)).toEqual(["#", "#", "#"]);
+  });
+});
+
+describe("sortFoodsBy por fibra", () => {
+  it("deja al final los que no la informan, después del 0", () => {
+    const of = (name: string, fiberPer100: number | null) => ({ name, fiberPer100, kcalPer100: 0, proteinPer100: 0, carbsPer100: 0, fatPer100: 0 });
+    const foods = [of("sin dato", null), of("nada", 0), of("mucha", 8)];
+    expect(sortFoodsBy(foods, "fiberPer100").map((f) => f.name)).toEqual(["mucha", "nada", "sin dato"]);
+  });
+});
+
+describe("readEnergy", () => {
+  const read = (protein: number, carbs: number, fat: number, alcohol: number | null = null) => readEnergy({ protein, carbs, fat, alcohol });
+
+  it("nombra al que aporta casi todo, o la mayor parte", () => {
+    expect(read(0, 0, 100)).toMatchObject({ text: "Casi todas sus calorías vienen de las grasas.", main: ["fat"] });
+    expect(read(30.5, 0, 3.2)).toMatchObject({ text: "Sus calorías vienen sobre todo de las proteínas.", main: ["protein"] });
+    expect(read(0.1, 2.7, 0, 10.4)).toMatchObject({ text: "Sus calorías vienen sobre todo del alcohol.", main: ["alcohol"] });
+  });
+
+  it("nombra a dos, primero el mayor", () => {
+    expect(read(1.8, 2.1, 0.2)).toMatchObject({ text: "Sus calorías vienen de los carbohidratos y de las proteínas.", main: ["carbs", "protein"] });
+  });
+
+  it("con más de la mitad en uno y los otros parejos, nombra a ese; si dos hacen casi todo, a los dos", () => {
+    expect(read(5.4, 2.3, 2.3 * 4 / 9)).toMatchObject({ text: "Sus calorías vienen sobre todo de las proteínas.", main: ["protein"] });
+    expect(read(5.2, 4.8, 0).main).toEqual(["protein", "carbs"]);
+  });
+
+  it("dice que están repartidas o que no aporta", () => {
+    expect(read(9, 9, 4).text).toBe("Sus calorías están repartidas entre los tres macros.");
+    expect(read(0, 0, 0)).toEqual({ text: "No aporta calorías.", percent: { protein: 0, carbs: 0, fat: 0, alcohol: 0 }, main: [] });
+  });
+
+  it("los porcentajes redondeados suman 100", () => {
+    for (const reading of [read(1, 1, 4 / 9), read(1.8, 2.1, 0.2), read(7, 3, 1.3)]) {
+      expect(Object.values(reading.percent).reduce((a, b) => a + b)).toBe(100);
+    }
   });
 });

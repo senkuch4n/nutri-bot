@@ -1,7 +1,6 @@
-import { energySource, sortFoodsBy, type FoodSortKey } from "./food-browse";
+import { sortFoodsBy, type FoodSortKey, type SortableFood } from "./food-browse";
 import { FOOD_GROUP_VALUES, type FoodGroupKey } from "./food-groups";
 import { foodSearchText, searchFoods, type SearchableFood } from "./food-search";
-import type { AtwaterMacros, AtwaterPartKey } from "./nutrition";
 
 /** La despensa: los grupos de alimentos en estantes, según dónde se guardan, y lo que se lista al entrar a uno o al buscar. */
 
@@ -15,8 +14,7 @@ export interface FoodSection<T> {
 }
 export interface FoodShelf<T> {
   title: string;
-  /** `weight`: el ancho que le toca en el estante. Con la raíz, el más grande no se lleva todo el lugar. */
-  groups: (FoodSection<T> & { weight: number })[];
+  groups: FoodSection<T>[];
 }
 
 const SHELVES: readonly { title: string; groups: readonly FoodGroupKey[] }[] = [
@@ -52,7 +50,7 @@ export function foodSections<T extends Grouped>(foods: readonly T[], order: "mat
 
 /** Los estantes que tienen algo. Todos los grupos que llegan están en alguno. */
 export function foodShelves<T extends Grouped>(foods: readonly T[]): FoodShelf<T>[] {
-  const sections = foodSections(foods, "table").map((s) => ({ ...s, weight: Math.sqrt(s.foods.length) }));
+  const sections = foodSections(foods, "table");
   return [
     ...SHELVES.map(({ title, groups }) => ({
       title,
@@ -60,25 +58,6 @@ export function foodShelves<T extends Grouped>(foods: readonly T[]): FoodShelf<T
     })),
     { title: LOOSE, groups: sections.filter((s) => !PLACED.has(s.group)) },
   ].filter((shelf) => shelf.groups.length > 0);
-}
-
-/** Qué porcentaje de la energía aporta cada uno, sin redondear. */
-export type EnergyProfile = Record<AtwaterPartKey, number>;
-
-/** null si no aporta energía (agua, sal). */
-export function energyProfile(per100: AtwaterMacros): EnergyProfile | null {
-  const { shares, main } = energySource(per100);
-  if (!main) return null;
-  const of = (part: AtwaterPartKey) => shares.find(({ key }) => key === part)?.percent ?? 0;
-  return { protein: of("protein"), carbs: of("carbs"), fat: of("fat"), alcohol: of("alcohol") };
-}
-
-/** El promedio de los que aportan energía; null si no aporta ninguno. */
-export function averageEnergy(profiles: readonly (EnergyProfile | null)[]): EnergyProfile | null {
-  const some = profiles.filter((p) => p !== null);
-  if (some.length === 0) return null;
-  const mean = (part: AtwaterPartKey) => some.reduce((sum, p) => sum + p[part], 0) / some.length;
-  return { protein: mean("protein"), carbs: mean("carbs"), fat: mean("fat"), alcohol: mean("alcohol") };
 }
 
 export interface FoodSearch {
@@ -89,7 +68,7 @@ export interface FoodSearch {
   sort: FoodSortKey;
 }
 
-export function findFoods<T extends Grouped & SearchableFood & Record<Exclude<FoodSortKey, "name">, number>>(
+export function findFoods<T extends Grouped & SearchableFood & SortableFood>(
   foods: readonly T[],
   { query, group, sort }: FoodSearch,
 ): readonly T[] {

@@ -32,7 +32,8 @@ export function typingInto(e: TypedKey, focused: Focused | null, overlay: boolea
   return e.key !== " " && [...e.key].length === 1 ? "write" : null;
 }
 
-const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], dialog[open]';
+/** Lo que se abre por encima. La lista de alimentos también es un `listbox`, pero es la pantalla. */
+const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not([data-foods]), dialog[open]';
 
 /**
  * Escribir en cualquier parte de la pantalla es buscar. Solo se muda el foco: el navegador escribe la letra en el campo que lo

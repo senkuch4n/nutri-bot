@@ -1,21 +1,13 @@
-import type { ComponentProps } from "react";
-import { cookies } from "next/headers";
 import { Apple } from "lucide-react";
 import { listFoods } from "@nutri-bot/db/domain";
 import { BrandSurface } from "@/components/brand-surface";
 import { EmptyState } from "@/components/ui";
 import { requirePageContext } from "@/lib/tenant-context";
-import { FoodsList } from "./foods-list";
-import { SHELF_COOKIE } from "./foods-shelf";
+import { FoodsView } from "./foods-view";
 
 export const dynamic = "force-dynamic";
 
 const num = (v: { toString(): string } | null | undefined): number | null => (v == null ? null : Number(v.toString()));
-
-/** Empieza en el último estante que se usó en este navegador. */
-async function FoodsOnLastShelf({ foods }: Pick<ComponentProps<typeof FoodsList>, "foods">) {
-  return <FoodsList foods={foods} shelf={(await cookies()).get(SHELF_COOKIE)?.value ?? null} />;
-}
 
 export default async function AlimentosPage() {
   const ctx = await requirePageContext();
@@ -37,7 +29,7 @@ export default async function AlimentosPage() {
     );
   }
   return (
-    <FoodsOnLastShelf
+    <FoodsView
       foods={foods.map((f) => ({
         id: f.id,
         name: f.name,

@@ -15,10 +15,12 @@ export interface MenuPaneHandle {
 }
 
 /** El menú con su barra encima, que muestra su nombre cuando el título ya pasó por debajo. */
-export function MenuPane({ ref, title, before, actions, children }: {
+export function MenuPane({ ref, title, titleId = "menu-title", before, actions, children }: {
   ref?: Ref<MenuPaneHandle>;
   /** Lo que dice la barra. Repite el título, que ya se leyó: es para la vista. */
   title: ReactNode;
+  /** El id del título grande, que nombra a la región. */
+  titleId?: string;
   before?: ReactNode;
   /** Van a la derecha, y el nombre les cede el ancho. */
   actions: ReactNode;
@@ -36,7 +38,7 @@ export function MenuPane({ ref, title, before, actions, children }: {
         data-scroller
         tabIndex={0}
         role="region"
-        aria-labelledby="menu-title"
+        aria-labelledby={titleId}
         className={cn(
           "h-full overflow-y-auto overscroll-contain pt-[var(--bar)] outline-none [scroll-padding-block:var(--bar)_3rem]",
           "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring lg:rounded-r-[1.75rem]",

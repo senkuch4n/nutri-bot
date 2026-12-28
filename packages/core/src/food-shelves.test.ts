@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FOOD_GROUP_VALUES } from "./food-groups";
 import { foodSearchText } from "./food-search";
-import { averageEnergy, energyProfile, findFoods, foodSections, foodShelves } from "./food-shelves";
+import { findFoods, foodSections, foodShelves } from "./food-shelves";
 
 const food = (name: string, group: string, kcalPer100 = 0) => ({
   name,
@@ -40,44 +40,16 @@ describe("foodShelves", () => {
     ]);
   });
 
-  it("lleva los alimentos de cada grupo, en el orden en que llegan, y un ancho según cuántos son", () => {
+  it("lleva los alimentos de cada grupo, en el orden en que llegan", () => {
     const [shelf] = foodShelves([food("Banana", "FRUTAS"), food("Acelga", "VERDURAS"), ...["Kiwi", "Pera", "Uva"].map((n) => food(n, "FRUTAS"))]);
-    expect(shelf?.groups.map((g) => [g.group, names(g.foods), g.weight])).toEqual([
-      ["VERDURAS", ["Acelga"], 1],
-      ["FRUTAS", ["Banana", "Kiwi", "Pera", "Uva"], 2],
+    expect(shelf?.groups.map((g) => [g.group, names(g.foods)])).toEqual([
+      ["VERDURAS", ["Acelga"]],
+      ["FRUTAS", ["Banana", "Kiwi", "Pera", "Uva"]],
     ]);
   });
 
   it("sin alimentos no hay estantes", () => {
     expect(foodShelves([])).toEqual([]);
-  });
-});
-
-describe("energyProfile", () => {
-  it("qué parte de la energía aporta cada uno, con el alcohol incluido", () => {
-    // 5×4 = 20, 10×4 = 40, 0, 20×7 = 140 → 200 kcal
-    expect(energyProfile({ protein: 5, carbs: 10, fat: 0, alcohol: 20 })).toEqual({ protein: 10, carbs: 20, fat: 0, alcohol: 70 });
-  });
-
-  it("sin dato de alcohol, el alcohol no suma", () => {
-    expect(energyProfile({ protein: 10, carbs: 10, fat: 0, alcohol: null })).toEqual({ protein: 50, carbs: 50, fat: 0, alcohol: 0 });
-  });
-
-  it("lo que no aporta energía no tiene reparto", () => {
-    expect(energyProfile({ protein: 0, carbs: 0, fat: 0, alcohol: null })).toBeNull();
-  });
-});
-
-describe("averageEnergy", () => {
-  const all = (part: "protein" | "alcohol") => ({ protein: 0, carbs: 0, fat: 0, alcohol: 0, [part]: 100 });
-
-  it("promedia el reparto de cada alimento; los que no aportan energía no cuentan", () => {
-    expect(averageEnergy([all("protein"), null, all("alcohol"), null])).toEqual({ protein: 50, carbs: 0, fat: 0, alcohol: 50 });
-  });
-
-  it("si ninguno aporta, no hay promedio: no son tres ceros", () => {
-    expect(averageEnergy([null, null])).toBeNull();
-    expect(averageEnergy([])).toBeNull();
   });
 });
 
