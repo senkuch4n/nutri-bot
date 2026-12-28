@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/primitives/skeleton";
 // La lista y, al lado, la conversación elegida (mensajes-view.tsx).
 export default function MensajesLoading() {
   return (
-    <div role="status" aria-busy="true" className="lg:flex lg:h-[calc(100dvh-5.25rem)] lg:min-h-[36rem] lg:flex-col">
+    <div role="status" aria-busy="true" className="lg:flex lg:h-[calc(100dvh-4rem)] lg:min-h-[36rem] lg:flex-col">
       <span className="sr-only">Cargando…</span>
       <div className="mb-6 space-y-2">
         <Skeleton className="h-8 w-36" />

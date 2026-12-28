@@ -293,7 +293,7 @@ export function RecipesView({ tab, counts, recipes }: { tab: RecipeTab; counts: 
       onKeyDownCapture={(e) => {
         if (isHeldPress(e) && (e.target as HTMLElement).closest("[data-recipe], [data-featured], [data-back]")) e.preventDefault();
       }}
-      className="ink-accent relative -mx-6 -my-8 h-[calc(100dvh-3.5rem)] overflow-x-clip overflow-y-auto bg-background lg:-mx-10 lg:h-[calc(100dvh-1.25rem)] lg:rounded-[1.75rem]"
+      className="ink-accent relative -mx-6 -my-8 h-[calc(100dvh-3.5rem)] overflow-x-clip overflow-y-auto bg-background lg:-mx-10 lg:h-dvh"
     >
       <div className={STAGE}>
       <m.div

@@ -41,7 +41,7 @@ export function MenuPane({ ref, title, titleId = "menu-title", before, actions, 
         aria-labelledby={titleId}
         className={cn(
           "h-full overflow-y-auto overscroll-contain pt-[var(--bar)] outline-none [scroll-padding-block:var(--bar)_3rem]",
-          "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring lg:rounded-r-[1.75rem]",
+          "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
         )}
       >
         {children}

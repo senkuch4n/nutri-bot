@@ -268,7 +268,7 @@ export function MensajesView({ rows: saved, connected = true }: { rows: InquiryR
 
   return (
     // Desde lg la pantalla mide lo que el workspace, como Servicios: scrollean la lista y la conversación.
-    <div className="ink-accent lg:flex lg:h-[calc(100dvh-5.25rem)] lg:min-h-[36rem] lg:flex-col">
+    <div className="ink-accent lg:flex lg:h-[calc(100dvh-4rem)] lg:min-h-[36rem] lg:flex-col">
       {/* Una consulta nueva aparece sola, sin recargar. */}
       <AutoRefresh seconds={connected && rows.some((r) => r.replies.some((m) => m.status === "PENDING")) ? REFRESH.sending : REFRESH.idle} />
       <header className={cn("mb-6", reading && "max-md:hidden")}>

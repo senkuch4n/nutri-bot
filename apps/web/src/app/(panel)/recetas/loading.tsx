@@ -10,7 +10,7 @@ export default function RecetasLoading() {
       aria-busy="true"
       className={cn(
         FRAME,
-        "-mx-6 -my-8 h-[calc(100dvh-3.5rem)] overflow-hidden bg-background lg:-mx-10 lg:h-[calc(100dvh-1.25rem)] lg:rounded-[1.75rem]",
+        "-mx-6 -my-8 h-[calc(100dvh-3.5rem)] overflow-hidden bg-background lg:-mx-10 lg:h-dvh",
       )}
     >
       <span className="sr-only">Cargando…</span>

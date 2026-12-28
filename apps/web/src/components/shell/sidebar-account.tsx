@@ -129,7 +129,7 @@ export function SidebarAccount({
           }}
           className={cn(
             "panel-sidebar-settings flex size-10 shrink-0 items-center justify-center rounded-[0.875rem] text-muted-foreground press-sm transition-colors duration-hover hover:bg-black/[0.04] pressed:bg-black/[0.07] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-data-[density=touch]/nav:size-11",
-            settingsActive && "bg-background text-[var(--brand)] shadow-[0_0_0_0.5px_rgb(0_0_0/0.06),0_4px_12px_-4px_rgb(0_0_0/0.14)] hover:bg-background",
+            settingsActive && "bg-[var(--brand-soft)] text-[var(--brand)] hover:bg-[var(--brand-soft)]",
           )}
         >
           <Settings className={cn("size-[1.125rem]", settingsActive && "fill-[var(--brand-soft)]")} strokeWidth={1.75} aria-hidden />

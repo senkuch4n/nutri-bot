@@ -866,6 +866,9 @@
     position: absolute;
     inset: -2rem -2.5rem 0;
     opacity: 1;
+    /* La sidebar no tiene borde: la luz se funde antes de llegar, sin un corte recto. */
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 14rem);
+    mask-image: linear-gradient(to right, transparent, #000 14rem);
   }
   .ai-dock--empty::before {
     display: none;
@@ -1056,13 +1059,8 @@
 }
 /* El campo flota sobre la conversación, que se desvanece por debajo. */
 .ai-dock {
-  --dock: #f6f5f8; /* el lienzo (.panel-canvas): en el celular no hay workspace blanco */
+  --dock: hsl(var(--background)); /* el lienzo (.panel-canvas) */
   background: linear-gradient(to top, var(--dock) 72%, transparent);
-}
-@media (min-width: 1024px) {
-  .ai-dock {
-    --dock: hsl(var(--background));
-  }
 }
 /* En la apertura no tapa la luz: solo desenfoca lo que pasa por debajo. */
 .ai-dock--empty {

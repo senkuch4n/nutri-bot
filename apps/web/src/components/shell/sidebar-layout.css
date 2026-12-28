@@ -4,11 +4,9 @@
   display: none;
 }
 
-/* Lienzo de la app: gris neutro, sin color. Lo blanco que va encima (el workspace y el ítem activo)
-   comparte borde y sombra. */
+/* Lienzo de la app: una sola superficie. La sidebar y el contenido comparten fondo, sin borde entre medio. */
 .panel-canvas {
-  --panel-surface-shadow: 0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.04);
-  background: #f6f5f8;
+  background: hsl(var(--background));
 }
 
 /* Avatar de la cuenta: tres manchas de color y grano (ver account-avatar.tsx). */
@@ -58,29 +56,25 @@
     --panel-sidebar-expanded: 14rem;
     height: 100dvh;
     min-height: 0;
-    padding: 0.625rem;
-    gap: 0.625rem;
     overflow: hidden;
   }
 
   .panel-sidebar-workspace {
     min-height: 0;
     overflow-y: auto;
-    border-radius: 1.75rem; /* el radio de los paneles de la app */
-    background: hsl(var(--background));
-    box-shadow: var(--panel-surface-shadow);
   }
 
   .panel-sidebar-slot {
     display: block;
     position: sticky;
-    top: 0;
-    height: 100%;
+    top: 0.625rem;
+    height: calc(100% - 1.25rem);
+    margin: 0.625rem;
     flex-shrink: 0;
     overflow: hidden;
     z-index: 10;
     container: panel-sidebar / size; /* el alto real, también debajo de la franja de soporte */
-    /* Sin fondo ni borde propios: la sidebar es parte del lienzo y la única tarjeta es el workspace. */
+    /* Sin fondo ni borde propios: la separa del contenido solo el aire. */
   }
 
   .panel-sidebar {
@@ -250,10 +244,10 @@
   }
 }
 
-/* Más contraste: el workspace suma un borde visible (§7.7). */
+/* Más contraste: una línea visible separa la sidebar del contenido (§7.7). */
 @media (min-width: 1024px) and (prefers-contrast: more) {
-  .panel-canvas {
-    --panel-surface-shadow: 0 0 0 1px hsl(var(--input));
+  .panel-sidebar-workspace {
+    border-left: 1px solid hsl(var(--input));
   }
 }
 

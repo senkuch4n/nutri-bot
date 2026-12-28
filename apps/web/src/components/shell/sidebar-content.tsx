@@ -12,7 +12,7 @@ import { SidebarAccount } from "./sidebar-account";
 import { useOverflowEdges } from "./use-overflow-edges";
 import { useOptimisticPath } from "./use-optimistic-path";
 
-const lensClass = "bg-background [box-shadow:var(--panel-surface-shadow)]";
+const lensClass = "bg-[var(--brand-soft)] more-contrast:outline more-contrast:outline-1 more-contrast:-outline-offset-1 more-contrast:outline-[var(--brand)]";
 
 function SidebarLink({
   item,
@@ -47,10 +47,12 @@ function SidebarLink({
         }}
         aria-current={active ? "page" : undefined}
         aria-label={accessibleLabel}
-        // Activo: el fondo blanco lo pone la lente que se desliza; acá suman peso e ícono (no solo color; S2).
+        // Activo: el fondo verde lo pone la lente que se desliza; acá suman peso e ícono (no solo color; S2).
         className={cn(
           sidebarItemClass,
-          active && "font-semibold hover:bg-transparent [&>svg]:fill-[var(--brand-soft)] [&>svg]:text-[var(--brand)]",
+          active
+            ? "font-semibold text-[var(--brand)] hover:bg-transparent [&>svg]:fill-[var(--brand-soft)] [&>svg]:text-[var(--brand)]"
+            : "font-medium text-muted-foreground hover:text-foreground hover:[&>svg]:text-foreground",
           active && ownLens && lensClass,
         )}
       >
@@ -60,7 +62,12 @@ function SidebarLink({
             <span className="panel-sidebar-label flex min-w-0 flex-1 items-center gap-2" aria-hidden="true">
               <span className="truncate">{item.label}</span>
               {/* Q3: acento, no rojo (el rojo queda para error/destructivo). */}
-              <span className="ml-auto min-w-5 shrink-0 rounded-full bg-[var(--brand-soft)] px-1.5 text-center text-caption font-semibold leading-5 tabular-nums text-[var(--brand)]">
+              <span
+                className={cn(
+                  "ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center text-caption font-semibold leading-5 tabular-nums text-[var(--brand)]",
+                  active ? "bg-background" : "bg-[var(--brand-soft)]",
+                )}
+              >
                 {(count ?? 0) > 99 ? "99+" : count}
               </span>
             </span>
@@ -147,7 +154,7 @@ export function SidebarContent({
             <div key={group.label ?? "principal"}>
               {group.label ? (
                 <p
-                  className="panel-sidebar-detail whitespace-nowrap px-3 pb-1 pt-3.5 text-footnote font-semibold text-muted-foreground"
+                  className="panel-sidebar-detail whitespace-nowrap px-3 pb-1 pt-3.5 text-footnote text-muted-foreground"
                   aria-hidden={collapsed}
                 >
                   {group.label}

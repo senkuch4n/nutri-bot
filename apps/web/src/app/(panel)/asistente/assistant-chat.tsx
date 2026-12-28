@@ -203,7 +203,7 @@ export function AssistantChat({
   return (
     // Desde 1024 px la columna llega al borde de abajo (sin el padding inferior del main) y el campo queda pegado ahí
     // con `sticky`; en el celular es `fixed` y un espaciador del mismo alto evita que tape el último mensaje.
-    <div className="ink-accent relative isolate flex flex-col lg:-mb-8 lg:min-h-[calc(100dvh-3.25rem)]">
+    <div className="ink-accent relative isolate flex flex-col lg:-mb-8 lg:min-h-[calc(100dvh-2rem)]">
       <Aurora motion={orb} off={hasConversation} />
       <header ref={topRef} className="flex min-h-11 items-center justify-between gap-4">
         <h1 className="text-title-1 font-medium">{TEXT.title}</h1>

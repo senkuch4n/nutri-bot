@@ -70,7 +70,7 @@ export default async function ServiciosPage() {
     // Acento en negro, como la ficha y el resumen (globals.css, .ink-accent).
     // Desde lg la pantalla mide lo que el workspace (sidebar-layout.css: su margen y el py-8 de <main>): scrollea la
     // lista y el detalle queda siempre a la vista.
-    <div className="ink-accent lg:flex lg:h-[calc(100dvh-5.25rem)] lg:min-h-[46rem] lg:flex-col xl:min-h-[38rem]">
+    <div className="ink-accent lg:flex lg:h-[calc(100dvh-4rem)] lg:min-h-[46rem] lg:flex-col xl:min-h-[38rem]">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <h1 className="text-title-1 font-medium">Servicios</h1>

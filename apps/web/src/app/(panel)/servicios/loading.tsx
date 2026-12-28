@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/primitives/skeleton";
 
 export default function ServiciosLoading() {
   return (
-    <div role="status" aria-busy="true" className="lg:flex lg:h-[calc(100dvh-5.25rem)] lg:min-h-[46rem] lg:flex-col xl:min-h-[38rem]">
+    <div role="status" aria-busy="true" className="lg:flex lg:h-[calc(100dvh-4rem)] lg:min-h-[46rem] lg:flex-col xl:min-h-[38rem]">
       <span className="sr-only">Cargando…</span>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-2">
