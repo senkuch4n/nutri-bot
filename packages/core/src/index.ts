@@ -65,6 +65,7 @@ export * from "./portal";
 export * from "./plan-templates";
 export * from "./plan-shape";
 export * from "./recipe-reading";
+export * from "./recipe-steps";
 export * from "./recipe-shelves";
 export * from "./food-reading";
 export * from "./food-shelves";

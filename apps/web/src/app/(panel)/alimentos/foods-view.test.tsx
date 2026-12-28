@@ -5,10 +5,10 @@ const params = vi.hoisted(() => ({ current: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => params.current }));
 vi.mock("./actions", () => ({ setFoodActiveAction: vi.fn() }));
 
+import { hrefWithItem, itemInHref } from "@/lib/use-open-item";
 import { FoodFacts } from "./food-facts";
 import type { FoodRow } from "./food-item";
 import { FoodsView } from "./foods-view";
-import { foodInHref, hrefWithFood } from "./use-open-food";
 
 const food = (id: string, name: string, extra: Partial<FoodRow> = {}): FoodRow => ({
   id,
@@ -101,9 +101,9 @@ describe("la ficha", () => {
 
 describe("la dirección", () => {
   it("dice cuál está abierto y conserva lo demás", () => {
-    const href = hrefWithFood("https://numa.test/alimentos?x=1", "a b");
-    expect(foodInHref(href)).toBe("a b");
-    expect(hrefWithFood(href, null)).toBe("https://numa.test/alimentos?x=1");
+    const href = hrefWithItem("https://numa.test/alimentos?x=1", "alimento", "a b");
+    expect(itemInHref(href, "alimento")).toBe("a b");
+    expect(hrefWithItem(href, "alimento", null)).toBe("https://numa.test/alimentos?x=1");
   });
 });
 

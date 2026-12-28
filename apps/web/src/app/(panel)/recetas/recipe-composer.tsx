@@ -286,6 +286,8 @@ function useMeasured<T extends HTMLElement = HTMLDivElement>(report: (el: T) => 
 function Pill({ stage: { pose }, label, textRef }: { stage: ComposerStage; label: string; textRef: RefObject<HTMLSpanElement | null> }) {
   // El color cambia mientras todavía es chico.
   const black = useTransform(pose.ink, (v) => over(v, 0.6, 0.82));
+  // En el círculo del botón va en el medio.
+  const plus = useTransform(pose.kw, (width) => Math.min(0, width / 2 - 24));
   const [first] = useState(label);
   return (
     <m.div
@@ -293,7 +295,7 @@ function Pill({ stage: { pose }, label, textRef }: { stage: ComposerStage; label
       style={{ x: pose.kx, y: pose.ky, width: pose.kw, height: pose.kh, "--ink": black } as never}
       className="recipe-pill absolute left-0 top-0 overflow-clip rounded-full text-callout font-medium"
     >
-      <m.span style={{ opacity: useTransform(pose.ink, (v) => over(v, 0.84, 1)) }} className="absolute left-4 top-1/2 -mt-2 text-background">
+      <m.span style={{ opacity: useTransform(pose.ink, (v) => over(v, 0.84, 1)), x: plus }} className="absolute left-4 top-1/2 -mt-2 text-background">
         <PlusGlyph />
       </m.span>
       <m.span style={{ x: pose.kt }} className="absolute inset-y-0 left-0 flex items-center whitespace-nowrap">

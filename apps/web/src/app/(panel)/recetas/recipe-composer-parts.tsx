@@ -25,7 +25,7 @@ import { GrowingText } from "./growing-text";
 import { IngredientLine } from "./ingredient-line";
 import type { PickedIngredient } from "./ingredient-search";
 import { parseNumber, type Row } from "./recipe-form";
-import { StepButton, stepperClass } from "./recipe-reading";
+import { StepButton, stepperClass } from "./recipe-stepper";
 import { joinStep, splitStep, stepLines, writeStep, type StepsEdit } from "./steps-field";
 
 // Las partes de una receta mientras se la crea. Ninguna sabe dónde está ni qué tiene al lado: el orden y el lugar son de

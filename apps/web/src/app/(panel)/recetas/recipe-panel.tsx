@@ -11,7 +11,7 @@ import { recipePhotoUrl } from "@/lib/recipe-view";
 import { COLORS } from "../alimentos/food-facts";
 import { BARS, BAR_NAMES, barAt, shareText, stepBar } from "./bar-selection";
 import { barHeight, energyShares, type MacroName } from "./energy-bars";
-import type { RecipeReadingView } from "./recipe-reading";
+import type { RecipeReadingView } from "./recipe-reader";
 import { isShortcut } from "./held-press";
 import { barSpring } from "./recipes-motion";
 import { Swap } from "./swap";

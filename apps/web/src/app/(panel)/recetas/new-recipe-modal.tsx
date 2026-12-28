@@ -36,13 +36,12 @@ export function NewRecipeFoods({ foods, measures }: RecipeFoods) {
 
 const newRecipeButton = () => document.querySelector<HTMLElement>("[data-new-recipe]");
 
-/** El botón en la pantalla, y dónde empieza su texto: de ahí sale la píldora de la tarjeta. */
+/** El botón en la pantalla: de ahí sale la píldora de la tarjeta. Es un círculo con el signo más, así que el texto entra desde su borde. */
 function buttonBox(): ButtonBox | null {
   const button = newRecipeButton();
   const box = button?.getBoundingClientRect();
   if (!button || !box || box.width === 0) return null;
-  const text = button.querySelector("[data-morph-id]")?.getBoundingClientRect().left ?? box.left;
-  return { x: box.left, y: box.top, width: box.width, height: box.height, text: text - box.left };
+  return { x: box.left, y: box.top, width: box.width, height: box.height, text: box.width };
 }
 
 /** Con la lista de alimentos abierta, Escape la cierra a ella (Radix lo escucha antes que el campo). */

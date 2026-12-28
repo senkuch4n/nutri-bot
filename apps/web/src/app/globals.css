@@ -1140,9 +1140,7 @@
 }
 /* ─── Recetas ─── Lo que corre sin esperar a que cargue nada: la llegada y el puntero sobre los estantes.
    --landing es el resorte de lib/motion con el rebote de lo que aterriza (recipes-motion.ts, springCurve(0.2)). */
-.recipe-panel,
-[data-shelves],
-.recipe-cascade {
+.recipe-panel {
   --landing: linear(0, 0.057, 0.188, 0.344, 0.498, 0.635, 0.749, 0.837, 0.903, 0.949, 0.98, 0.999, 1.009, 1.014, 1.015, 1.014, 1.012, 1.01, 1.008, 1.005, 1);
 }
 /* El modal de «Nueva receta» (new-recipe-modal.tsx) nace de un botón negro, que es la misma píldora de la tarjeta: `--ink` es cuánto
@@ -1448,12 +1446,6 @@
   transform: scaleY(0.86);
   transition: transform 100ms var(--ease-out);
 }
-/* Los ingredientes y los pasos, de a uno. En el celular ya se mueve la página entera. */
-@media (min-width: 768px) {
-  .recipe-cascade {
-    animation: recipe-cascade 280ms var(--ease-out) calc(20ms + var(--i, 0) * 22ms) backwards;
-  }
-}
 @keyframes recipe-cascade {
   from {
     opacity: 0;
@@ -1468,9 +1460,6 @@
   .recipe-bar-enter,
   .recipe-mark-enter {
     animation: none;
-  }
-  .recipe-cascade {
-    animation: home-fade var(--duration-fade) var(--ease-out) backwards;
   }
   [data-recipe]:is(:hover, :active) .recipe-mark {
     transform: none;

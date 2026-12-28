@@ -1,28 +1,16 @@
 import { RECIPE_MOMENT_LABELS, type RecipeMomentKey } from "./recipes";
 
-/** Cómo se ordena la biblioteca de recetas: una destacada y el resto en estantes por momento del día. */
+/** Cómo se ordena la biblioteca de recetas: en estantes por momento del día. */
 
 interface Shelvable {
   id: string;
-  name: string;
   moments: readonly RecipeMomentKey[];
-  /** null = falta cuánto rinde. */
-  perPortion: { protein: number } | null;
 }
 
 export interface RecipeShelf<T> {
   key: string;
   title: string;
   recipes: T[];
-}
-
-const collator = new Intl.Collator("es", { sensitivity: "base", numeric: true });
-
-/** La de más proteína por porción. Los empates van por nombre y después por id: no depende del orden de la lista. */
-export function featuredRecipe<T extends Shelvable>(recipes: readonly T[]): T | null {
-  const protein = (r: T) => r.perPortion?.protein ?? -1;
-  const ahead = (a: T, b: T) => protein(b) - protein(a) || collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1);
-  return recipes.reduce<T | null>((best, r) => (best === null || ahead(r, best) < 0 ? r : best), null);
 }
 
 /** Almuerzo y cena comparten casi todas las recetas: con "Todas" son un solo estante, igual que merienda y colación. */

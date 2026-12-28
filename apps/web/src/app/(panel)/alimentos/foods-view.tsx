@@ -7,6 +7,7 @@ import { SearchPill } from "@/components/search-pill";
 import { Button } from "@/components/ui";
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useOpenItem } from "@/lib/use-open-item";
 import { stepTo } from "../plantillas/library";
 import type { MenuPaneHandle } from "../plantillas/menu-pane";
 import { SEARCH_LINE } from "../plantillas/search-line";
@@ -18,7 +19,6 @@ import { FoodList, rowId } from "./food-list";
 import { FoodReader } from "./food-reader";
 import { useTyping } from "./foods-typing";
 import { usePortion } from "./portion-control";
-import { useOpenFood } from "./use-open-food";
 import "../plantillas/templates.css";
 import "./alimentos.css";
 
@@ -73,7 +73,7 @@ export function FoodsView({ foods }: { foods: readonly FoodRow[] }) {
 
   // ── El abierto ────────────────────────────────────────────────────────────────────────────────────────────────────
   const slim = useMediaQuery("(max-width: 767px)");
-  const { open, alreadyMoved, pick, browse, close } = useOpenFood();
+  const { open, alreadyMoved, pick, browse, close } = useOpenItem("/alimentos", "alimento");
   const isOpen = open !== null && items.some(({ id }) => id === open);
   // En el teléfono, el que se está yendo sigue siendo el mismo.
   const [last, setLast] = useState(open);
