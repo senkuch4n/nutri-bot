@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useLayoutEffect, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Minus, Plus } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import {
@@ -85,6 +85,10 @@ export interface ComposerProps {
   goToRef: RefObject<(id: string) => void>;
   /** Los alimentos todavía no llegaron. */
   waiting: boolean;
+  /** Archivar o volver a publicar. null si todavía no se la guardó. */
+  shelf: { label: string; onClick: () => void; busy: boolean } | null;
+  /** La tabla del recetario del que se la importó, si vino de uno. */
+  printed: ReactNode;
   formError: string | null;
   pending: boolean;
   onSubmit: (e: FormEvent) => void;

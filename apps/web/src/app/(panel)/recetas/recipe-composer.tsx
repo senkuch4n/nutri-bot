@@ -38,6 +38,8 @@ const partOf = (field: string): Part | null =>
 /** Lo que se tarda en leer que el alimento quedó elegido, y en ver que se fue el último. */
 const SETTLE_MS = 100;
 const EMPTY_MS = 90;
+/** Con foto, el alto con el que la tarjeta la deja ver aunque haya pocos ingredientes. */
+const WITH_PHOTO = 680;
 /** Desde acá el lado blanco ya está en su lugar y el panel cobra vida. */
 const AWAKE = 0.7;
 
@@ -45,7 +47,7 @@ const over = (v: number, from: number, to: number) => Math.min(1, Math.max(0, (v
 const seen = (v: number) => (v < 0.01 ? "hidden" : "visible");
 
 /**
- * El alta de una receta. Empieza como una tarjeta verde que pregunta el nombre y el primer ingrediente; con él, el lado blanco sale de
+ * Una receta mientras se la escribe. La que ya está guardada se abre entera; una nueva empieza como una tarjeta verde que pregunta el nombre y el primer ingrediente; con él, el lado blanco sale de
  * atrás y el panel empieza a contar. Las piezas están en recipe-composer-panel.tsx y recipe-composer-parts.tsx, los datos y el guardado
  * en recipe-form.tsx, y las medidas y el movimiento en recipe-composer-frame.ts y recipe-composer-stage.ts.
  */
@@ -61,8 +63,9 @@ export function RecipeComposer(p: ComposerProps) {
   useTabbing(root);
 
   const [part, setPart] = useState<Part>("ingredientes");
-  const [awake, setAwake] = useState(false);
   const grown = p.rows.length > 0;
+  // Una guardada puede aparecer con el lado blanco ya en su lugar (la hoja del celular, o con movimiento reducido).
+  const [awake, setAwake] = useState(() => grown && pose.side.get() > AWAKE);
   const last = p.rows[p.rows.length - 1];
   const food = last?.foodId ? (p.catalog.get(last.foodId) ?? null) : null;
 
@@ -85,9 +88,9 @@ export function RecipeComposer(p: ComposerProps) {
     if (was.current && v > AWAKE) setAwake(true);
   });
 
-  // Yéndose vuelve a decir lo que dice el botón.
-  const [leaving, setLeaving] = useState(false);
-  useMotionValueEvent(pose.ink, "change", (v) => setLeaving(v > 0.02));
+  // Mientras todavía es botón, al nacer o al irse, dice lo que dice el botón.
+  const [asButton, setAsButton] = useState(() => pose.ink.get() > 0.02);
+  useMotionValueEvent(pose.ink, "change", (v) => setAsButton(v > 0.02));
 
   // ── Ir a un campo: primero se abre su parte ──
   const goTo = useCallback(
@@ -127,6 +130,9 @@ export function RecipeComposer(p: ComposerProps) {
   const pill = useMeasured<HTMLSpanElement>((el) => stage.measure({ pill: el.offsetWidth + PILL_TEXT * 2 }));
   const onList = useCallback((height: number) => stage.measure({ list: height }), [stage]);
   /** Al cambiar de parte solo crece: volver a la anterior no mueve nada. */
+  // Lo que mide avisa desde afuera de React: lee siempre lo último.
+  const pictured = useRef(false);
+  pictured.current = p.photo.url !== null;
   const tallest = useRef({ rows: p.rows.length, width: sideWidth, height: 0 });
   const measureSide = useCallback(() => {
     const middle = root.current?.querySelector<HTMLElement>("[data-parts]");
@@ -138,7 +144,7 @@ export function RecipeComposer(p: ComposerProps) {
       .map((el) => around + el.offsetTop + (el.firstElementChild as HTMLElement).offsetHeight);
     const now = tallest.current;
     now.height = Math.max(now.height, ...needs);
-    stage.measure({ side: now.height });
+    stage.measure({ side: Math.max(now.height, pictured.current ? WITH_PHOTO : 0) });
   }, [stage]);
   useLayoutEffect(() => {
     const now = tallest.current;
@@ -146,16 +152,19 @@ export function RecipeComposer(p: ComposerProps) {
     now.rows = p.rows.length;
     now.width = sideWidth;
     measureSide();
-  }, [p.rows.length, part, sideWidth, measureSide]);
+  }, [p.rows.length, part, sideWidth, p.photo.url, measureSide]);
   const parts = useMeasured(measureSide, "[data-part] > div");
 
   // Se empieza por el nombre, salvo que ya se esté en otro lado. Con el dedo no: abriría el teclado solo.
   useEffect(() => {
     if (!window.matchMedia("(pointer: fine)").matches) return;
-    if (document.activeElement?.getAttribute("role") === "dialog") document.getElementById("recipe-name")?.focus({ preventScroll: true });
+    if (!grown && document.activeElement?.getAttribute("role") === "dialog") document.getElementById("recipe-name")?.focus({ preventScroll: true });
+    // Solo al aparecer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const label = p.type && grown && !leaving ? RECIPE_TYPE_LABELS[p.type] : "Nueva receta";
+  const editing = p.shelf !== null;
+  const label = p.type && grown && !asButton ? RECIPE_TYPE_LABELS[p.type] : editing ? "Editar" : "Nueva receta";
   const Facts = phone ? LiveStrip : LivePanel;
   // Lo que se escribe va aparte de lo que cuenta: al cambiar de forma, esto último se cambia y lo escrito sigue siendo el mismo campo.
   const inPanel = (
@@ -166,7 +175,7 @@ export function RecipeComposer(p: ComposerProps) {
           <span className="absolute inset-x-0 top-2 mx-auto h-[5px] w-9 rounded-full bg-foreground/20" />
         </div>
       ) : null}
-      <Pill stage={stage} label={label} textRef={pill} />
+      <Pill stage={stage} label={label} textRef={pill} soft={editing} />
       <Tools stage={stage} grown={grown} phone={phone} {...p} />
       <m.div
         ref={nameBox}
@@ -230,6 +239,12 @@ export function RecipeComposer(p: ComposerProps) {
             <Portion {...p} />
             <Kind {...p} />
             <Extras {...p} />
+            {p.printed ? <div className="recipe-printed mt-6">{p.printed}</div> : null}
+            {p.shelf ? (
+              <Button type="button" variant="secondary" className="mt-8 h-10 rounded-full px-4" onClick={p.shelf.onClick} loading={p.shelf.busy} disabled={p.pending}>
+                {p.shelf.label}
+              </Button>
+            ) : null}
           </PartBox>
         </div>
         <div className="flex shrink-0 items-center justify-end gap-4 pb-[var(--side-bottom)] pl-[var(--side-x)] pr-[var(--side-edge)] pt-2">
@@ -282,8 +297,14 @@ function useMeasured<T extends HTMLElement = HTMLDivElement>(report: (el: T) => 
   return ref;
 }
 
-/** El botón negro y la píldora de la tarjeta son un mismo objeto: cambia de tamaño, de lugar y de color. */
-function Pill({ stage: { pose }, label, textRef }: { stage: ComposerStage; label: string; textRef: RefObject<HTMLSpanElement | null> }) {
+/** El botón y la píldora de la tarjeta son un mismo objeto: cambia de tamaño, de lugar y de color. */
+function Pill({ stage: { pose }, label, textRef, soft }: {
+  stage: ComposerStage;
+  label: string;
+  textRef: RefObject<HTMLSpanElement | null>;
+  /** El botón del que nace es el de «Editar»: verde claro y sin el signo más. */
+  soft: boolean;
+}) {
   // El color cambia mientras todavía es chico.
   const black = useTransform(pose.ink, (v) => over(v, 0.6, 0.82));
   // En el círculo del botón va en el medio.
@@ -292,10 +313,11 @@ function Pill({ stage: { pose }, label, textRef }: { stage: ComposerStage; label
   return (
     <m.div
       aria-hidden
+      data-soft={soft || undefined}
       style={{ x: pose.kx, y: pose.ky, width: pose.kw, height: pose.kh, "--ink": black } as never}
       className="recipe-pill absolute left-0 top-0 overflow-clip rounded-full text-callout font-medium"
     >
-      <m.span style={{ opacity: useTransform(pose.ink, (v) => over(v, 0.84, 1)), x: plus }} className="absolute left-4 top-1/2 -mt-2 text-background">
+      <m.span hidden={soft} style={{ opacity: useTransform(pose.ink, (v) => over(v, 0.84, 1)), x: plus }} className="absolute left-4 top-1/2 -mt-2 text-background">
         <PlusGlyph />
       </m.span>
       <m.span style={{ x: pose.kt }} className="absolute inset-y-0 left-0 flex items-center whitespace-nowrap">
@@ -329,7 +351,7 @@ function Tools({ stage: { pose }, grown, phone, ...p }: ComposerProps & { stage:
   return (
     <>
       <m.div style={{ x: photoX, y, opacity: useTransform(shares, photoAt), visibility: useTransform(shares, (at: number[]) => seen(photoAt(at))) }} className="absolute left-0 top-0">
-        <PhotoButton {...p} thumb={!grown} />
+        <PhotoButton {...p} thumb={!grown || phone} />
       </m.div>
       <m.div inert={grown && !phone} style={{ x: closeX, y, opacity: useTransform(shares, ownAt), visibility: useTransform(shares, (at: number[]) => seen(ownAt(at))) }} className="absolute left-0 top-0">
         <button type="button" aria-label="Cerrar" onClick={p.onClose} className={glassButton}>

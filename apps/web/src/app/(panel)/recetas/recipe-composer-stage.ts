@@ -46,7 +46,7 @@ export function useComposerView(): ComposerView {
 
 /**
  * El modal en movimiento: un resorte para todos sus bordes, que sale siempre de lo que se ve, con su velocidad. El diálogo dice cuándo
- * nace y cuándo se va (new-recipe-modal.tsx) y el formulario, qué hay adentro y cuánto mide (recipe-composer.tsx).
+ * nace y cuándo se va (recipe-modal.tsx) y el formulario, qué hay adentro y cuánto mide (recipe-composer.tsx).
  */
 export function createComposerStage() {
   let step: ComposerStep = "card";
@@ -94,6 +94,11 @@ export function createComposerStage() {
     const next = composerPose(step, view, sizes, button);
     return step === "full" ? next : { ...next, ih: pose.ih.get(), ft: pose.ft.get() };
   };
+  /** Lo que se descubre no se estira: alto, nombre y márgenes van directo a su lugar. */
+  function fit() {
+    const next = composerPose("full", view, sizes, null);
+    for (const key of ["ih", "ft", "pad", "ny", "nk"] as const) pose[key].jump(next[key]);
+  }
   /** Con movimiento reducido solo aparece y desaparece. */
   function fade(to: 0 | 1, onRest?: () => void) {
     const mine = ++run;
@@ -121,11 +126,11 @@ export function createComposerStage() {
       else settle();
     },
     /** Nace del botón. Si todavía se estaba yendo, vuelve desde donde está. */
-    open(from: ButtonBox | null, next: ComposerView, resumed: boolean) {
+    open(from: ButtonBox | null, next: ComposerView, resumed: boolean, first: "card" | "full" = "card") {
       view = next;
       button = from;
       if (!resumed) {
-        inside = "card";
+        inside = first;
         held = false;
         sizes = { ...sizes, name: 38, list: 0 };
       }
@@ -138,11 +143,14 @@ export function createComposerStage() {
       if (!resumed) {
         step = "button";
         jump(goal());
+        // Con el lado blanco desde el principio, lo de adentro ya se acomoda con las medidas que va a tener.
+        if (first === "full") fit();
       }
       const mine = run;
       const start = () => {
         if (mine !== run) return;
         step = inside;
+        if (!resumed && first === "full") fit();
         go(goal(), PACE.open);
       };
       // El primer cuadro monta el formulario y tarda: el movimiento empieza después, y no se saltea nada.

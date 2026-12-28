@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { GrowingText } from "./growing-text";
 import { IngredientSearch } from "./ingredient-search";
 import { parseNumber, type Row } from "./recipe-form";
-import { whole } from "./recipe-panel";
+import { whole } from "./panel-number";
 
 const quietButton =
   "press relative grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground touch-target hover:bg-overlay-hover hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--brand)] [&_svg]:size-4";

@@ -37,7 +37,7 @@ export interface ButtonBox {
 
 /** El ancho con el que se escribe el nombre. En otro lugar se escala: nunca se vuelve a partir en renglones. */
 export const NAME_WIDTH = 396;
-/** Dos renglones del nombre: su lugar arriba del número (`nameSize` en recipe-panel.tsx hace que siempre entre). */
+/** Dos renglones del nombre: su lugar arriba del número (`nameSize` en recipe-composer-panel.tsx hace que siempre entre). */
 const NAME_SLOT = NAME_WIDTH * 0.205;
 const PILL = 32;
 /** El ancho de la tarjeta: el mismo cuando sale el lado blanco. */

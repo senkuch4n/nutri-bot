@@ -1138,12 +1138,8 @@
     transform: translateX(var(--from, 0));
   }
 }
-/* ─── Recetas ─── Lo que corre sin esperar a que cargue nada: la llegada y el puntero sobre los estantes.
-   --landing es el resorte de lib/motion con el rebote de lo que aterriza (recipes-motion.ts, springCurve(0.2)). */
-.recipe-panel {
-  --landing: linear(0, 0.057, 0.188, 0.344, 0.498, 0.635, 0.749, 0.837, 0.903, 0.949, 0.98, 0.999, 1.009, 1.014, 1.015, 1.014, 1.012, 1.01, 1.008, 1.005, 1);
-}
-/* El modal de «Nueva receta» (new-recipe-modal.tsx) nace de un botón negro, que es la misma píldora de la tarjeta: `--ink` es cuánto
+/* ─── Recetas ─── */
+/* El modal de una receta (recipe-modal.tsx) nace de un botón negro, que es la misma píldora de la tarjeta: `--ink` es cuánto
    le queda de botón. Lo de adentro (recipe-composer.tsx) se escribe donde se va a leer: en reposo el campo es el texto, y al usarlo su
    superficie apenas se aclara. El cursor, en el verde de la marca, dice dónde se está; el anillo es para quien recorre con Tab. */
 /* De negro a blanco pasa por el verde: por el gris se vería sucio. */
@@ -1387,83 +1383,6 @@
 /* El foco que movió la pantalla sin que se use el teclado (focus-ring.ts). */
 [data-quiet-focus]:focus-visible {
   outline: none !important;
-}
-/* La nube se inclina hacia la barra elegida. `translate` y no `transform`: ese es de Motion, que la lleva hacia el puntero. */
-.recipe-panel > .brand-cloud {
-  translate: calc(var(--lean, 0) * 9%) 0;
-  transition: translate 560ms var(--ease-out);
-}
-/* La llegada: el marco del panel no se mueve; se despierta lo de adentro. */
-.recipe-panel-enter {
-  animation: home-fade 200ms var(--ease-out) backwards;
-}
-.recipe-panel-enter > .brand-cloud {
-  animation: recipe-wake 860ms var(--ease-out) backwards;
-}
-@keyframes recipe-wake {
-  from {
-    opacity: 0;
-    scale: 0.6;
-  }
-}
-.recipe-bar-enter {
-  animation: recipe-rise 560ms var(--landing) calc(70ms + var(--i) * 80ms) backwards;
-}
-.recipe-grams-enter {
-  animation-name: recipe-rise-grams;
-}
-@keyframes recipe-rise {
-  from {
-    transform: translateY(var(--rise));
-  }
-}
-@keyframes recipe-rise-grams {
-  from {
-    opacity: 0;
-    transform: translateY(var(--rise));
-  }
-}
-/* Las barritas de los estantes: crecen en una ola al llegar, se estiran una tras otra al apuntarlas y ceden al apretar. */
-.recipe-mark {
-  transform-origin: 50% 100%;
-  transition: transform 260ms var(--ease-out);
-}
-.recipe-mark-enter {
-  animation: recipe-grow 440ms var(--landing) calc(120ms + var(--wave) * 24ms + var(--bar) * 24ms) backwards;
-}
-@keyframes recipe-grow {
-  from {
-    transform: scaleY(0);
-  }
-}
-@media (hover: hover) and (pointer: fine) {
-  [data-recipe]:hover .recipe-mark {
-    transform: scaleY(1.14);
-    transition: transform 440ms var(--landing) calc(var(--bar) * 40ms);
-  }
-}
-[data-recipe]:active .recipe-mark {
-  transform: scaleY(0.86);
-  transition: transform 100ms var(--ease-out);
-}
-@keyframes recipe-cascade {
-  from {
-    opacity: 0;
-    transform: translateY(0.625rem);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .recipe-panel > .brand-cloud {
-    translate: none;
-    animation: none;
-  }
-  .recipe-bar-enter,
-  .recipe-mark-enter {
-    animation: none;
-  }
-  [data-recipe]:is(:hover, :active) .recipe-mark {
-    transform: none;
-  }
 }
 .home-fade {
   animation: home-fade 240ms var(--ease-out) backwards;

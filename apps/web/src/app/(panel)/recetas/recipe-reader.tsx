@@ -26,6 +26,7 @@ import { Pace, arrive } from "@/lib/soft-focus";
 import { upTo1, whole } from "../alimentos/food-item";
 import { MENU_COLUMN, MenuPane, type MenuPaneHandle } from "../plantillas/menu-pane";
 import { MenuSwap } from "../plantillas/swap";
+import { useEditRecipe } from "./new-recipe-context";
 import { StepButton } from "./recipe-stepper";
 
 export type RecipeReadingView = Reading & Pick<RecipeCardView, "photoUrl" | "importLabel">;
@@ -73,18 +74,51 @@ export function RecipeReader({ ref, recipe, index, still, onBack, layer }: {
         </Button>
       }
       actions={
-        <ButtonLink
-          href={draft ? `/recetas/revisar/${recipe.id}` : `/recetas/${recipe.id}`}
-          className="mr-2 h-11 shrink-0 rounded-full bg-[var(--brand-soft)] px-4 text-[var(--brand)] hover:bg-[oklch(0.48_0.11_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_0.11_var(--brand-hue)/0.22)] lg:h-9"
-        >
-          {draft ? "Terminar" : "Editar"}
-        </ButtonLink>
+        draft ? (
+          <ButtonLink href={`/recetas/revisar/${recipe.id}`} className={ACTION}>
+            Terminar
+          </ButtonLink>
+        ) : (
+          <EditButton id={recipe.id} />
+        )
       }
     >
       <MenuSwap id={recipe.id} index={index} layer={layer} pane={ref} still={still} onSwap={toTop} className={cn(MENU_COLUMN, "recipe-column")}>
         <RecipePage key={recipe.id} recipe={recipe} />
       </MenuSwap>
     </MenuPane>
+  );
+}
+
+const ACTION =
+  "mr-2 h-11 shrink-0 rounded-full bg-[var(--brand-soft)] px-4 text-[var(--brand)] hover:bg-[oklch(0.48_0.11_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_0.11_var(--brand-hue)/0.22)] lg:h-9";
+
+/** De acá nace el modal (edit-recipe-modal.tsx lo busca por `data-edit-recipe`). */
+function EditButton({ id }: { id: string }) {
+  const edit = useEditRecipe();
+  const [opening, setOpening] = useState(false);
+  const prepare = () => edit?.prepare(id);
+  return (
+    <ButtonLink
+      href={`/recetas/${id}`}
+      data-edit-recipe
+      aria-busy={opening || undefined}
+      // Al acercarse se la va trayendo: al hacer clic el modal ya tiene con qué abrirse.
+      onPointerEnter={prepare}
+      onPointerDown={prepare}
+      onFocus={prepare}
+      onClick={(e) => {
+        // Con una tecla modificadora es un enlace común: se abre en otra pestaña.
+        if (!edit || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        if (opening) return;
+        setOpening(true);
+        void edit.open(id).finally(() => setOpening(false));
+      }}
+      className={cn(ACTION, "transition-opacity aria-busy:opacity-60 aria-busy:delay-150")}
+    >
+      Editar
+    </ButtonLink>
   );
 }
 

@@ -31,6 +31,7 @@ const READ_ACTIONS = new Set([
   "app/(panel)/recipe-picker-actions.ts#listPickerRecipesAction",
   "app/(panel)/recipe-picker-actions.ts#getRecipePreviewAction",
   "app/(panel)/alimentos/actions.ts#createOwnFoodAction",
+  "app/(panel)/recetas/edit-actions.ts#loadRecipeAction",
 ]);
 const READ_CALL = /requireTenantContext\(\s*["']read["']\s*\)/;
 /** HU-029b: cuentan como guarda SOLO en archivos bajo app/(suscripcion)/ (dejan pasar a la OWNER en onboarding). */

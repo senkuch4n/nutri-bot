@@ -2,16 +2,14 @@
 
 import { ImagePlus, X } from "lucide-react";
 import { m, useTransform } from "motion/react";
-import { readFoodName, type Macros } from "@nutri-bot/core";
+import { readEnergy, readFoodName, type Macros } from "@nutri-bot/core";
 import { BrandSurface } from "@/components/brand-surface";
 import { cn } from "@/components/ui";
-import { BARS, shareText } from "./bar-selection";
-import { energyShares } from "./energy-bars";
 import { GrowingText } from "./growing-text";
 import { INSET } from "./recipe-composer-frame";
 import { Problem, type ComposerProps } from "./recipe-composer-parts";
 import type { ComposerStage } from "./recipe-composer-stage";
-import { NOTHING, PanelNumber, RecipeMark, RecipePanel, nameSize, whole } from "./recipe-panel";
+import { PanelNumber, whole } from "./panel-number";
 
 // La receta mientras se la crea: el nombre, la foto y los macros en vivo. Dónde va cada cosa lo dice recipe-composer.tsx.
 
@@ -123,41 +121,75 @@ export function PhotoError({ photo }: ComposerProps) {
   );
 }
 
-/** El panel verde de la receta abierta, vivo. El número y las barras aparecen cuando el lado blanco ya está en su lugar. */
+/** Siempre entra completo en el mismo alto: en dos renglones y, si es muy largo, en más con letra más chica. */
+export function nameSize(length: number): string {
+  if (length <= 44) return "text-[8.8cqi] leading-[1.14]";
+  if (length <= 80) return "text-[6cqi] leading-[1.12]";
+  return "text-[4.6cqi] leading-[1.1]";
+}
+
+/** Todavía no hay nada que contar. */
+const NOTHING: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
+const upTo1 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
+const MACROS = [
+  { key: "protein", label: "Proteínas", short: "Proteínas" },
+  { key: "carbs", label: "Carbohidratos", short: "Carbos" },
+  { key: "fat", label: "Grasas", short: "Grasas" },
+] as const;
+
+/** La tarjeta de la receta abierta (recipe-reader.tsx), viva: el nombre arriba, la foto fundida en la nube y lo que aporta una porción. */
 export function LivePanel({ stage, awake, low, ...p }: ComposerProps & { stage: ComposerStage; awake: boolean; low: boolean }) {
   const live = liveFacts(p);
+  const macros = awake ? live.macros : NOTHING;
+  const { percent, main } = readEnergy({ ...macros, alcohol: 0 });
   const { ih, ft, pad, on } = stage.pose;
   return (
-    <RecipePanel
-      recipe={{ id: "nueva", name: p.name, perPortion: awake ? live.macros : NOTHING, photoUrl: p.photo.url, photoId: null }}
-      label={null}
-      open
-      className="!absolute inset-0 rounded-none"
-      compose={{
-        height: useTransform(ih, (v) => Math.max(0, v - INSET * 2)),
-        top: ft,
-        pad,
-        low,
-        shown: useTransform(on, inside),
-        awake,
-        guess: live.guess,
-        caption: live.caption,
-        onPhoto: (
-          <div className="absolute inset-x-2 top-2 flex flex-col items-end gap-2">
-            {p.photo.url ? (
-              <button type="button" aria-label="Quitar la foto" onClick={p.photo.onRemove} className={cn(glassButton, "bg-white/85 hover:bg-white")}>
+    <BrandSurface swell={1.18} className="recipe-panel !absolute inset-0">
+      <m.div
+        inert={!awake}
+        data-low={low || undefined}
+        style={{ opacity: useTransform(on, inside), height: useTransform(ih, (v) => Math.max(0, v - INSET * 2)), paddingTop: ft, paddingInline: pad, paddingBottom: pad }}
+        className={cn("recipe-live", !awake && "[&>*]:opacity-0")}
+      >
+        <div className="recipe-live-photo">
+          {p.photo.url ? (
+            <>
+              {/* La vista previa es un archivo del navegador: no pasa por next/image. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img key={p.photo.url} src={p.photo.url} alt="" onError={(e) => (e.currentTarget.hidden = true)} />
+              <button type="button" aria-label="Quitar la foto" title="Quitar la foto" onClick={p.photo.onRemove} className={cn(glassButton, "bg-white/85 hover:bg-white")}>
                 <X aria-hidden />
               </button>
-            ) : null}
-            {awake ? <PhotoError {...p} /> : null}
-          </div>
-        ),
-      }}
-    />
+            </>
+          ) : null}
+          <PhotoError {...p} />
+        </div>
+        <div className="food-total">
+          <p>
+            <strong className={cn(macros.kcal >= 999.5 && "food-kcal-long", live.guess && "text-foreground/75")}>
+              <PanelNumber value={macros.kcal} format={whole} />
+            </strong>{" "}
+            <span>{live.caption}</span>
+          </p>
+        </div>
+        <div className="food-made">
+          <dl>
+            {MACROS.map(({ key, label }) => (
+              <div key={key} data-main={main.includes(key) ? "" : undefined}>
+                <dt>{label}</dt> <dd>{percent[key]} %</dd>{" "}
+                <dd>
+                  <PanelNumber value={macros[key]} format={upTo1} /> <small>g</small>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </m.div>
+    </BrandSurface>
   );
 }
 
-/** Lo mismo en una tira, para el celular: las kcal y las barras chicas debajo del nombre. */
+/** Lo mismo en una tira, para el celular: las kcal y los gramos debajo del nombre. */
 export function LiveStrip({ stage, awake, ...p }: ComposerProps & { stage: ComposerStage; awake: boolean }) {
   const { macros, caption, guess } = liveFacts(p);
   const { ft, pad } = stage.pose;
@@ -167,20 +199,24 @@ export function LiveStrip({ stage, awake, ...p }: ComposerProps & { stage: Compo
       <m.div
         inert={!awake}
         style={{ top: ft, left: pad, right: pad }}
-        className={cn("absolute flex h-[3.75rem] items-end justify-between gap-4 transition-opacity duration-fade", !awake && "opacity-0")}
+        className={cn("absolute flex h-[3.75rem] items-end justify-between gap-3 transition-opacity duration-fade", !awake && "opacity-0")}
       >
         <p className="min-w-0 text-callout text-foreground/75">
           <span className={cn("block text-title-1 font-medium tabular-nums transition-colors duration-hover", guess ? "text-foreground/75" : "text-foreground")}>
             <PanelNumber value={shown.kcal} format={whole} />
           </span>
           {caption}
-          <span className="sr-only"> {BARS.map((bar) => shareText(bar, macros[bar], energyShares(macros)[bar])).join(". ")}</span>
         </p>
-        <RecipeMark
-          recipe={{ photoUrl: p.photo.url, perPortion: shown }}
-          size="card"
-          className="h-[3.75rem] w-[6.5rem] [&_.recipe-mark]:[transition:height_400ms_var(--ease-out)]"
-        />
+        <dl className="flex shrink-0 gap-3 text-right">
+          {MACROS.map(({ key, short }) => (
+            <div key={key} className="flex flex-col-reverse">
+              <dt className="text-footnote text-foreground/75">{short}</dt>
+              <dd className="font-medium tabular-nums">
+                <PanelNumber value={shown[key]} format={whole} /> g
+              </dd>
+            </div>
+          ))}
+        </dl>
       </m.div>
     </BrandSurface>
   );
