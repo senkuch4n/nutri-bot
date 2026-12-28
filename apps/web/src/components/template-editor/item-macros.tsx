@@ -1,21 +1,25 @@
 "use client";
 
-import { formatAtwaterPart, formatGrams, formatKcalOneDecimal, formatMacroAmount, type AtwaterBreakdown, type Macros } from "@nutri-bot/core";
-import { MACROS } from "@/components/plan-shape/plan-columns";
+import { formatAtwaterPart, formatGrams, formatKcalOneDecimal, formatMacroAmount, formatPlanKcal, type AtwaterBreakdown, type Macros } from "@nutri-bot/core";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover";
 import { Button } from "@/components/ui";
 
-/** Los macros de un renglón abierto y, si es un alimento en gramos, la cuenta de Atwater que en un plan muestra KcalBreakdownPopover. */
-export function ItemMacros({ name, macros, breakdown }: { name: string; macros: Macros; breakdown: AtwaterBreakdown | null }) {
+/** Lo que aporta un alimento y, si es uno en gramos, la cuenta de Atwater que en un plan muestra KcalBreakdownPopover. */
+export function ItemMacros({ name, macros, share, breakdown }: {
+  name: string;
+  macros: Macros;
+  /** Qué parte de la comida es, de 0 a 1; null si es una opción entre varias. */
+  share: number | null;
+  breakdown: AtwaterBreakdown | null;
+}) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 pb-0.5 text-subheadline tabular-nums text-muted-foreground">
-      {MACROS.map(({ key, label, color }) => (
-        <span key={key} className="flex items-center gap-1.5 whitespace-nowrap">
-          <span aria-hidden className="size-2 rounded-full [forced-color-adjust:none]" style={{ background: color }} />
-          {label} {formatMacroAmount(macros[key], "g")}
-        </span>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-subheadline tabular-nums text-muted-foreground">
+      <span className="font-medium text-foreground">
+        {`${formatPlanKcal(macros.kcal)} kcal${share ? `, ${Math.round(share * 100)} % de la comida` : ""}`}
+      </span>
+      {([["Proteínas", macros.protein], ["Carbohidratos", macros.carbs], ["Grasas", macros.fat], ["Fibra", macros.fiber]] as const).map(([label, grams]) => (
+        <span key={label} className="whitespace-nowrap">{`${label} ${formatMacroAmount(grams, "g")}`}</span>
       ))}
-      <span className="whitespace-nowrap">Fibra {formatMacroAmount(macros.fiber, "g")}</span>
       {breakdown ? (
         <Popover>
           <PopoverTrigger asChild>
@@ -24,7 +28,7 @@ export function ItemMacros({ name, macros, breakdown }: { name: string; macros: 
               variant="ghost"
               size="sm"
               aria-label={`Ver la cuenta de las kcal de ${name}`}
-              className="-ml-1 rounded-full px-2.5 text-muted-foreground hover:text-foreground"
+              className="-ml-2.5 rounded-full px-2.5 text-muted-foreground hover:text-foreground"
             >
               Ver la cuenta
             </Button>

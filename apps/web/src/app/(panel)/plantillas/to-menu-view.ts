@@ -2,9 +2,12 @@ import { WEEKDAYS, formatGrams, formatPortions, itemsForDay, measureAmountText, 
 import type { listTemplatesWithMeals } from "@nutri-bot/db/domain";
 import { itemLabel } from "@/components/weekly-menu/labels";
 import type { MenuFood, MenuView } from "./menu-view";
-import { templateMealShapes, templateMeals, templateShape, type TemplateItem } from "./template-view";
+import { templateMealShapes, templateMeals, templateShape, type TemplateItem, type TemplateMeal } from "./template-view";
 
 type Template = Awaited<ReturnType<typeof listTemplatesWithMeals>>[number];
+
+/** Lo que un menú dice de sí mismo, además de sus comidas. */
+export type MenuAbout = Pick<MenuView, "id" | "title" | "notes" | "draft" | "imported" | "notices" | "texts">;
 
 function toFood(item: TemplateItem): MenuFood {
   const { id, recipe, measure, quantityGrams, notes } = item;
@@ -18,21 +21,23 @@ function toFood(item: TemplateItem): MenuFood {
   };
 }
 
-/** Las mismas cuentas que la plantilla abierta: salen de la misma conversión (template-view.ts). */
 export function toMenuView(template: Template): MenuView {
-  const meals = templateMeals(template.meals);
-  const { kind, weekly, optionsOnly, kcal, partial, missing, days } = templateShape(template.status, meals);
+  const { id, title, notes, status, origin, importHints, sections, meals } = template;
+  return menuViewOf({
+    id, title, notes, draft: status === "DRAFT", imported: origin === "IMPORT", notices: parseTemplateHints(importHints).length,
+    texts: sections.map((section) => ({ id: section.id, title: section.title, body: section.body })),
+  }, templateMeals(meals));
+}
+
+/** Las mismas cuentas para leerlo y para editarlo: también las usa el editor, con los cambios que todavía se están guardando. */
+export function menuViewOf(about: MenuAbout, meals: TemplateMeal[]): MenuView {
+  const { kind, weekly, optionsOnly, kcal, partial, missing, days } = templateShape(about.draft ? "DRAFT" : "PUBLISHED", meals);
   const byDay = WEEKDAYS.map((day) => templateMealShapes(meals, day));
   return {
-    id: template.id,
-    title: template.title,
-    notes: template.notes,
-    draft: template.status === "DRAFT",
-    imported: template.origin === "IMPORT",
-    notices: parseTemplateHints(template.importHints).length,
+    ...about,
     searchText: planSearchText({
-      title: template.title,
-      notes: template.notes,
+      title: about.title,
+      notes: about.notes,
       meals: meals.map((meal) => meal.name),
       foods: meals.flatMap((meal) => meal.items.map(itemLabel)),
     }),
@@ -52,6 +57,5 @@ export function toMenuView(template: Template): MenuView {
     }),
     days: weekly ? days.map((day) => ({ kcal: day.kcal, partial: day.partial })) : null,
     firstDay: days.find((day) => day.meals.length > 0)?.weekday ?? "MON",
-    texts: template.sections.map(({ id, title, body }) => ({ id, title, body })),
   };
 }

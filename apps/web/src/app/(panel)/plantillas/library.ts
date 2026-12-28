@@ -1,16 +1,35 @@
 // La lista de menús sin React: con cuál abre, qué menú dice la dirección y a cuál lleva cada tecla.
 import type { PlanShape } from "@nutri-bot/core";
+import { parseDayParam, toDayParam } from "@/components/weekly-menu/day-param";
+import type { DaySelection } from "@/components/weekly-menu/day-selector";
 
 export const MENU_PARAM = "menu";
+export const DAY_PARAM = "dia";
+const LIST = "/plantillas";
 
-export const menuInHref = (href: string): string | null => new URL(href).searchParams.get(MENU_PARAM);
+/** El menú que se está editando (/plantillas/<id>); null en la lista y en «Diseños de PDF». */
+export function editedInHref(href: string): string | null {
+  const id = /^\/plantillas\/([^/]+)$/.exec(new URL(href).pathname)?.[1];
+  return id && id !== "disenos" ? decodeURIComponent(id) : null;
+}
+export const menuInHref = (href: string): string | null => editedInHref(href) ?? new URL(href).searchParams.get(MENU_PARAM);
+export const dayInHref = (href: string): DaySelection | null => parseDayParam(new URL(href).searchParams.get(DAY_PARAM));
 
-export function hrefWithMenu(href: string, id: string | null): string {
+/** La lista con ese menú abierto, en ese día si se eligió uno. */
+export function hrefWithMenu(href: string, id: string | null, day: DaySelection | null = null): string {
   const url = new URL(href);
-  if (id === null) url.searchParams.delete(MENU_PARAM);
-  else url.searchParams.set(MENU_PARAM, id);
+  url.pathname = LIST;
+  const params = { [MENU_PARAM]: id, [DAY_PARAM]: day && toDayParam(day) };
+  for (const [name, value] of Object.entries(params)) {
+    if (value === null) url.searchParams.delete(name);
+    else url.searchParams.set(name, value);
+  }
   return url.toString();
 }
+
+const withDay = (href: string, day: DaySelection | null, join: string) => (day ? `${href}${join}${DAY_PARAM}=${toDayParam(day)}` : href);
+export const editorHref = (id: string, day: DaySelection | null) => withDay(`${LIST}/${encodeURIComponent(id)}`, day, "?");
+export const readerHref = (id: string, day: DaySelection | null) => withDay(`${LIST}?${MENU_PARAM}=${encodeURIComponent(id)}`, day, "&");
 
 /** A qué menú lleva una tecla; null si no es una de la lista. `ids`: los que se ven, en su orden. */
 export function stepTo(ids: readonly string[], current: string, key: string): string | null {

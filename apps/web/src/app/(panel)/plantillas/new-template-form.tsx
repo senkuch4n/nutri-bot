@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { Button, Field, FormError, Input } from "@/components/ui";
+import { Insist } from "./insist";
 import { createTemplateAction, type TemplateState } from "./actions";
 
 const initial: TemplateState = { ok: false };
@@ -16,6 +17,7 @@ export function NewTemplateForm({ onCancel }: { onCancel?: () => void }) {
       </Field>
       <input type="hidden" name="notes" value="" />
       <FormError message={state.error} />
+      <Insist active={pending} />
       <div className="flex justify-end gap-2">
         {onCancel ? (
           <Button type="button" variant="secondary" onClick={onCancel}>

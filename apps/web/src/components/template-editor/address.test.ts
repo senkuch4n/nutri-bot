@@ -13,22 +13,10 @@ describe("addressWriter", () => {
   });
   afterEach(() => void vi.useRealTimers());
 
-  it("arrastrando no escribe nada, por más columnas que cruce; al soltar, una sola vez", () => {
-    const { update } = addressWriter(() => href, replace);
-    for (let i = 0; i < 200; i += 1) {
-      update({ comida: `m${i % 5}`, dia: "lun" }, true);
-      vi.advanceTimersByTime(100);
-    }
-    expect(replace).not.toHaveBeenCalled();
-    update({ comida: "m3", dia: "lun" }, false);
-    vi.advanceTimersByTime(SETTLE_MS);
-    expect(replace.mock.calls).toEqual([["https://numa.test/plantillas/1?dia=lun&comida=m3"]]);
-  });
-
   it("con una flecha apretada escribe donde se queda, no cada paso", () => {
     const { update } = addressWriter(() => href, replace);
     for (const comida of ["a", "b", "c", "d"]) {
-      update({ comida, dia: null }, false);
+      update({ comida, dia: null });
       vi.advanceTimersByTime(30);
     }
     vi.advanceTimersByTime(SETTLE_MS);
@@ -39,20 +27,45 @@ describe("addressWriter", () => {
   it("al irse por un link escribe ya lo que estaba esperando, una sola vez; sin nada pendiente, nada", () => {
     const { update, flush } = addressWriter(() => href, replace);
     flush();
-    update({ comida: "x", dia: null }, false);
+    update({ comida: "x", dia: null });
     flush();
     vi.advanceTimersByTime(SETTLE_MS);
     flush();
-    expect(replace.mock.calls).toEqual([["https://numa.test/plantillas/1?dia=lun&comida=x"]]);
+    expect(replace.mock.calls).toEqual([["https://numa.test/plantillas/1?comida=x"]]);
   });
 
   it("si ya dice eso no escribe, y al irse de la pantalla tampoco", () => {
     const { update, cancel } = addressWriter(() => href, replace);
-    update({ comida: null, dia: "lun" }, false);
+    update({ comida: null, dia: "lun" });
     vi.advanceTimersByTime(SETTLE_MS);
-    update({ comida: "x", dia: "lun" }, false);
+    update({ comida: "x", dia: "lun" });
     cancel();
     vi.advanceTimersByTime(SETTLE_MS);
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("si no se puede escribir todavía, gana lo último que se eligió hasta entonces", () => {
+    let free = () => {};
+    const { update, cancel } = addressWriter(() => href, replace, (write) => (free = write));
+    update({ dia: "mar" });
+    vi.advanceTimersByTime(SETTLE_MS + 200);
+    update({ dia: "jue" });
+    vi.advanceTimersByTime(SETTLE_MS + 200);
+    expect(replace).not.toHaveBeenCalled();
+    free();
+    expect(replace.mock.calls).toEqual([["https://numa.test/plantillas/1?dia=jue"]]);
+    // Y si mientras tanto se fue a otro lado, nada.
+    update({ dia: "vie" });
+    vi.advanceTimersByTime(SETTLE_MS);
+    cancel();
+    free();
+    expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("lo que deja de estar elegido se va de la dirección", () => {
+    const { update } = addressWriter(() => href, replace);
+    update({ comida: "x", dia: null });
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(href).toBe("https://numa.test/plantillas/1?comida=x");
   });
 });

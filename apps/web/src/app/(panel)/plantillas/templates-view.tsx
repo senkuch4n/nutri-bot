@@ -1,46 +1,119 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { PLAN_SHAPE_TEXT, filterPlans, groupPlans } from "@nutri-bot/core";
-import { EdgeBlur, useEdgeBlur } from "@/components/edge-blur";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { PLAN_SHAPE_TEXT, filterPlans, groupPlans, type Weekday } from "@nutri-bot/core";
+import { EdgeBlur, EdgeFoot, useEdgeBlur } from "@/components/edge-blur";
 import { SearchPill } from "@/components/search-pill";
 import { Button } from "@/components/ui";
+import { SaveScopeContext } from "@/lib/track-save";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { firstToShow, stepTo } from "./library";
+import { Insist } from "./insist";
+import { editorHref, firstToShow, stepTo } from "./library";
 import { MenuList, rowId } from "./menu-list";
+import type { MenuPaneHandle } from "./menu-pane";
 import { MenuReader } from "./menu-reader";
 import type { MenuView } from "./menu-view";
+import { MenusContext } from "./menus-context";
+import { ModeSwap } from "./mode-swap";
 import { NewTemplateDialog } from "./new-template-dialog";
+import { SEARCH_LINE } from "./search-line";
 import { PlantillasTabs } from "./plantillas-tabs";
+import { saves } from "./saves";
 import { useOpenMenu } from "./use-open-menu";
 import { usePush } from "./use-push";
 import "./templates.css";
 
 const T = PLAN_SHAPE_TEXT;
 
-/** Plantillas › Menús: la lista y, al lado, el menú elegido (diseño: 07-lectura). En el teléfono, uno por vez. */
-export function TemplatesView({ menus, initialMenu = null }: { menus: readonly MenuView[]; initialMenu?: string | null }) {
-  if (menus.length === 0) return <FirstVisit />;
-  return <Library menus={menus} initialMenu={initialMenu} />;
+/**
+ * Plantillas › Menús: la lista y, al lado, el menú elegido (diseño: 07-lectura). En el teléfono, uno por vez. `children` es ese mismo menú
+ * para editarlo ([id]/page.tsx): ocupa el lugar del que se lee, y la lista sigue donde estaba.
+ */
+export function TemplatesView({ menus, children }: { menus: readonly MenuView[]; children?: ReactNode }) {
+  const opened = useOpenMenu(saves.whenSaved);
+  const { editing } = opened;
+  const router = useRouter();
+
+  // Irse mientras algo se guarda descarta en Next lo que devuelve: cuando termina, se trae de nuevo.
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    if (wasEditing.current === editing) return;
+    wasEditing.current = editing;
+    if (saves.saving()) saves.whenSaved(() => router.refresh());
+  }, [editing, router]);
+  useEffect(() => {
+    // Se preguntó antes de recargar y se quedó: escribir la dirección (use-open-menu.ts) también descarta lo que se estaba guardando.
+    const onBeforeUnload = () => {
+      if (saves.saving()) saves.whenSaved(() => router.refresh());
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [router]);
+  useEffect(() => {
+    // Queda aunque la pantalla se vaya: lo que no se guardó se puede corregir desde cualquier otra.
+    saves.open = (menu) => router.push(editorHref(menu, null), { scroll: false });
+  }, [router]);
+
+  const { open: { day }, setDay, done } = opened;
+  const shared = useMemo(() => ({ day, setDay, done, saves }), [day, setDay, done]);
+  const scope = useMemo(() => saves.scope(editing ?? ""), [editing]);
+  if (menus.length === 0 && editing === null) return <FirstVisit />;
+  return (
+    <SaveScopeContext.Provider value={scope}>
+      <MenusContext.Provider value={shared}>
+        <Library menus={menus} opened={opened}>{children}</Library>
+        <DrawSaved menus={menus} />
+        <Insist active={opened.moving} />
+      </MenusContext.Provider>
+    </SaveScopeContext.Provider>
+  );
 }
 
-function Library({ menus, initialMenu }: { menus: readonly MenuView[]; initialMenu: string | null }) {
+/** Cuándo se insiste después de guardar, en ms. */
+const INSIST = [60, 300, 1200];
+
+/**
+ * Con dos cambios guardados casi juntos, React (el de Next 15.5) a veces deja lo que devolvió el servidor sin dibujar hasta la próxima
+ * actualización: la transición queda suspendida y nadie la despierta. Mientras no lleguen los menús nuevos, esto es esa actualización.
+ */
+function DrawSaved({ menus }: { menus: readonly MenuView[] }) {
+  const [, insist] = useState(0);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const stop = useCallback(() => timers.current.splice(0).forEach(clearTimeout), []);
+  useEffect(() => stop, [menus, stop]);
+  useEffect(
+    () =>
+      saves.subscribe(() => {
+        stop();
+        if (!saves.saving()) timers.current = INSIST.map((ms) => setTimeout(() => insist((n) => n + 1), ms));
+      }),
+    [stop],
+  );
+  return null;
+}
+
+function Library({ menus, opened, children }: { menus: readonly MenuView[]; opened: ReturnType<typeof useOpenMenu>; children: ReactNode }) {
   const [query, setQuery] = useState("");
   const order = useMemo(() => groupPlans(menus).flatMap((group) => group.plans), [menus]);
   const groups = useMemo(() => groupPlans(filterPlans(menus, query)), [menus, query]);
   const visible = useMemo(() => groups.flatMap((group) => group.plans.map(({ id }) => id)), [groups]);
   const slim = useMediaQuery("(max-width: 767px)");
-  const { picked, alreadyMoved, open, browse, close } = useOpenMenu(initialMenu);
+  const { open: { menu: picked, day: pickedDay }, editing, alreadyMoved, pick, browse, setDay, close } = opened;
 
   const has = (id: string | null) => order.some((menu) => menu.id === id);
-  const isOpen = has(picked);
+  const isOpen = editing !== null || has(picked);
   // Sin ninguno en la dirección, el que mejor muestra qué es un menú. En el teléfono, el que se está yendo sigue siendo el mismo.
-  const first = firstToShow(order).id;
-  const [shown, setShown] = useState(isOpen ? picked! : first);
-  const next = isOpen ? picked! : slim && has(shown) ? shown : first;
-  if (next !== shown) setShown(next);
-  const index = order.findIndex(({ id }) => id === next);
-  const menu = order[index]!;
+  const [shown, setShown] = useState({ id: picked, day: pickedDay });
+  const next = isOpen
+    ? { id: editing ?? picked!, day: pickedDay }
+    : slim && has(shown.id) ? shown : { id: order.length > 0 ? firstToShow(order).id : null, day: pickedDay };
+  if (next.id !== shown.id || next.day !== shown.day) setShown(next);
+  const current = next.id ?? "";
+  const index = order.findIndex(({ id }) => id === current);
+  // Uno recién creado se puede estar editando antes de llegar a la lista.
+  const menu = order[index];
+  const day: Weekday = next.day === null || next.day === "WEEK" ? (menu?.firstDay ?? "MON") : next.day;
 
   const sideRef = useRef<HTMLElement>(null);
   const listScroller = useRef<HTMLDivElement>(null);
@@ -48,16 +121,26 @@ function Library({ menus, initialMenu }: { menus: readonly MenuView[]; initialMe
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const readerRef = useRef<HTMLElement>(null);
-  const readerScroller = useRef<HTMLDivElement>(null);
-  useEdgeBlur(listScroller, header);
+  const pane = useRef<MenuPaneHandle>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
+  const measureEdges = useEdgeBlur(listScroller, header, foot);
+  // Al buscar cambia cuánto queda por debajo sin que nadie haga scroll.
+  useLayoutEffect(measureEdges, [groups, measureEdges]);
   usePush(isOpen, { slim, instant: alreadyMoved, list: sideRef, reader: readerRef });
 
   // En el teléfono el foco va a lo que quedó adelante.
   const wasOpen = useRef(isOpen);
+  // La entrada de las filas es una sola vez (templates.css).
+  const [intro, setIntro] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setIntro(false), 1000);
+    return () => clearTimeout(timer);
+  }, []);
   useEffect(() => {
     if (wasOpen.current === isOpen) return;
     wasOpen.current = isOpen;
-    if (slim) (isOpen ? readerScroller : listRef).current?.focus({ preventScroll: true });
+    if (slim) (isOpen ? readerRef.current?.querySelector<HTMLElement>("[data-scroller]") : listRef.current)?.focus({ preventScroll: true });
   }, [isOpen, slim]);
 
   /** Trae la fila a la vista, sin que quede debajo del encabezado. */
@@ -68,12 +151,13 @@ function Library({ menus, initialMenu }: { menus: readonly MenuView[]; initialMe
     const view = box.getBoundingClientRect();
     // Arriba queda lugar para el nombre del grupo.
     const above = view.top + header.current.offsetHeight + 34 - top;
-    const below = bottom + 12 - view.bottom;
+    // Y abajo, para que no quede en el difuminado.
+    const below = bottom + 52 - view.bottom;
     if (above > 0) box.scrollTop -= above;
     else if (below > 0) box.scrollTop += below;
   }, []);
   // Quien llega con un menú en la dirección lo ve también en la lista.
-  useEffect(() => reveal(menu.id), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => reveal(current), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function search(value: string) {
     setQuery(value);
@@ -82,7 +166,7 @@ function Library({ menus, initialMenu }: { menus: readonly MenuView[]; initialMe
 
   /** En el teléfono, elegir es abrir: las flechas de un teclado externo solo recorren. */
   function step(id: string) {
-    if (slim) setShown(id);
+    if (slim) setShown({ id, day: null });
     else browse(id);
     reveal(id);
   }
@@ -91,50 +175,49 @@ function Library({ menus, initialMenu }: { menus: readonly MenuView[]; initialMe
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      if (slim) open(menu.id);
-      else readerScroller.current?.focus({ preventScroll: true });
+      if (slim) pick(current);
+      else readerRef.current?.querySelector<HTMLElement>("[data-scroller]")?.focus({ preventScroll: true });
       return;
     }
-    const to = stepTo(visible, menu.id, event.key);
+    const to = stepTo(visible, current, event.key);
     if (to === null) return;
     event.preventDefault();
-    if (to !== menu.id) step(to);
+    if (to !== current) step(to);
   }
 
   /** Del buscador a los resultados. */
   function onSearchKey(event: KeyboardEvent<HTMLElement>) {
     if ((event.key !== "ArrowDown" && event.key !== "Enter") || visible.length === 0 || event.target !== searchRef.current) return;
     event.preventDefault();
-    if (!visible.includes(menu.id)) step(visible[0]!);
+    if (!visible.includes(current)) step(visible[0]!);
     listRef.current?.focus({ preventScroll: true });
   }
 
   function onReaderKey(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.key !== "Escape" || event.defaultPrevented || editing !== null) return;
     if (slim) close();
     else listRef.current?.focus({ preventScroll: true });
   }
 
   return (
-    <div className="menus-screen ink-accent" data-open={isOpen}>
-      <section ref={sideRef} aria-label="Lista de menús" inert={slim && isOpen} className="menus-list min-w-0 md:border-r md:border-border">
+    <div className="menus-screen ink-accent" data-open={isOpen} data-intro={intro || undefined}>
+      <section ref={sideRef} aria-label="Lista de menús" inert={slim && isOpen} className="menus-list min-w-0 md:relative md:border-r md:border-border">
         <div ref={listScroller} className="flex h-full flex-col overflow-y-auto overscroll-contain">
-          <header ref={header} onKeyDown={onSearchKey} className="sticky top-0 z-[2] shrink-0 px-4 pb-1 pt-4 md:px-5 md:pt-3.5 lg:pt-[1.125rem]">
+          <header ref={header} onKeyDown={onSearchKey} className="sticky top-0 z-[2] shrink-0 px-4 pb-1 pt-3 md:px-7 md:pt-[1.125rem]">
             <EdgeBlur />
-            <SideTitle action={<NewTemplateDialog />} />
-            <p className="mt-3 text-pretty text-callout text-muted-foreground-vibrant">Menús listos para reutilizar con tus pacientes.</p>
+            <SideTitle action={<NewTemplateDialog compact />} />
             <SearchPill
               value={query}
               onChange={search}
               label={T.search}
               clearLabel={T.clearSearch}
               inputRef={searchRef}
-              className="mt-3 lg:[&_button]:size-9 lg:[&_input]:h-9 lg:[&_input]:text-callout lg:[&_svg]:size-4"
+              className={SEARCH_LINE}
             />
           </header>
           <p role="status" className="sr-only">{query.trim() === "" ? "" : T.count(visible.length)}</p>
           {visible.length > 0 ? (
-            <MenuList groups={groups} query={query} current={menu.id} onPick={open} onKeyDown={onListKey} listRef={listRef} />
+            <MenuList groups={groups} query={query} current={current} onPick={pick} onKeyDown={onListKey} listRef={listRef} />
           ) : (
             <NoMatches
               query={query}
@@ -145,23 +228,27 @@ function Library({ menus, initialMenu }: { menus: readonly MenuView[]; initialMe
             />
           )}
         </div>
+        <EdgeFoot ref={foot} />
       </section>
-      <div className="contents" onKeyDown={onReaderKey}>
-        <MenuReader menu={menu} index={index} still={slim} onBack={close} readerRef={readerRef} scrollerRef={readerScroller} />
-      </div>
+      <article ref={readerRef} aria-labelledby="menu-title" onKeyDown={onReaderKey} className="menu-reader relative min-w-0 overflow-clip">
+        <ModeSwap editing={editing} menu={current} layer={layer} still={slim && !isOpen}>
+          {editing !== null ? children : menu ? (
+            <MenuReader ref={pane} menu={menu} index={index} still={slim} day={day} onDay={setDay} onBack={close} layer={layer} />
+          ) : null}
+        </ModeSwap>
+        <div ref={layer} className="pointer-events-none absolute inset-0 z-[1] overflow-clip" />
+      </article>
     </div>
   );
 }
 
 function SideTitle({ action }: { action?: ReactNode }) {
   return (
-    <>
-      <div className="flex min-h-11 items-center justify-between gap-4 lg:min-h-9">
-        <h1 className="text-title-1 font-semibold">Plantillas</h1>
-        {action}
-      </div>
-      <PlantillasTabs active="menus" className="mb-0 mt-3.5 [&>ul]:grid [&_a]:max-lg:h-10" />
-    </>
+    <div className="flex min-h-11 items-center justify-between gap-3 lg:min-h-9">
+      <h1 className="sr-only">Plantillas</h1>
+      <PlantillasTabs active="menus" />
+      {action}
+    </div>
   );
 }
 
@@ -182,7 +269,7 @@ const SAMPLE: [string, number][] = [["Desayuno", 3], ["Almuerzo", 3], ["Merienda
 function FirstVisit() {
   return (
     <div className="menus-screen ink-accent max-md:overflow-y-auto" data-open="false">
-      <section aria-label="Plantillas" className="px-4 pt-4 md:border-r md:border-border md:px-5 md:pt-3.5 lg:pt-[1.125rem]">
+      <section aria-label="Plantillas" className="px-4 pt-4 md:border-r md:border-border md:px-7 md:pt-[1.125rem]">
         <SideTitle />
         <p className="mt-3 text-callout text-muted-foreground">Todavía no hay menús.</p>
       </section>

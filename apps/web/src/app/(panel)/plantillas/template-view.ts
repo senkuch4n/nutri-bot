@@ -1,9 +1,8 @@
 import {
-  PLAN_IMPORT_TEXT, atwaterBreakdown, computeItemMacros, energyShares, isKcalUnknown, measureItemGrams, planMealShapes, planShape, recipeItemMacros,
+  PLAN_IMPORT_TEXT, atwaterBreakdown, computeItemMacros, isKcalUnknown, measureItemGrams, planMealShapes, planShape, recipeItemMacros,
   type AtwaterMacros, type FoodMacros, type Macros, type PlanMealShape, type PlanShape, type PlanShapeMeal, type TemplateStatusKey, type Weekday,
 } from "@nutri-bot/core";
 import type { MealItemView, MealView } from "@/components/meals-editor";
-import { itemLabel } from "@/components/weekly-menu/labels";
 import { toMealView } from "@/lib/meal-view";
 
 // Lo que la lista y la plantilla abierta calculan igual.
@@ -83,14 +82,11 @@ export function applyEdit(meals: readonly TemplateMeal[], edit: TemplateEdit): T
 
 const alcoholOf = (item: MealItemView) => item.kcalBreakdown?.parts.find(({ key }) => key === "alcohol")?.grams;
 
-/** De qué macros sale la energía de un alimento. */
-export const itemShares = (item: MealItemView) => energyShares(item.macros, alcoholOf(item) ?? 0);
-
 const toShapeMeals = (meals: readonly MealView[]): PlanShapeMeal[] =>
   meals.map((meal) => ({
     ...meal,
     items: meal.items.map((item) => ({
-      id: item.id, weekday: item.weekday, macros: item.macros, incomplete: item.recipe?.macrosIncomplete, text: itemLabel(item),
+      id: item.id, weekday: item.weekday, macros: item.macros, incomplete: item.recipe?.macrosIncomplete,
       alcohol: alcoholOf(item),
     })),
   }));
@@ -100,7 +96,7 @@ export const templateShape = (status: TemplateStatusKey, meals: readonly MealVie
 /** Todas las comidas como quedan ese día, también si el día no está cargado. */
 export const templateMealShapes = (meals: readonly MealView[], day: Weekday): PlanMealShape[] => planMealShapes(toShapeMeals(meals), day);
 
-/** HU-020: "Importada de PDF · sin revisar / · revisada" (publicada: solo "Importada de PDF"). */
+/** HU-020: "Importado de PDF · sin revisar / · revisado" (publicado: solo "Importado de PDF"). */
 export function importedLabel({ origin, status, reviewedAt }: { origin: string; status: TemplateStatusKey; reviewedAt: Date | null }): string | null {
   if (origin !== "IMPORT") return null;
   if (status === "PUBLISHED") return PLAN_IMPORT_TEXT.importedPublished;

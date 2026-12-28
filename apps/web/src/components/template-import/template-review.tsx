@@ -13,6 +13,7 @@ import {
 } from "@/components/primitives/dropdown-menu";
 import { Button } from "@/components/ui";
 import { notify } from "@/lib/notify";
+import { useTrackSave } from "@/lib/track-save";
 import { cn } from "@/lib/utils";
 import { LinkRecipeDialog } from "./link-recipe-dialog";
 import { MoveUnplacedDialog } from "./move-unplaced-dialog";
@@ -21,15 +22,16 @@ import type { TemplateReviewProps } from "./types";
 /** Textos sin ubicar más largos que esto se muestran plegados (line-clamp-3). */
 const LONG_UNPLACED = 200;
 const ROW = "flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-1";
-const PILL = "rounded-full max-lg:h-11";
-const PLAIN = "rounded-full text-muted-foreground hover:text-foreground max-lg:h-11";
+const PILL = "rounded-full bg-background shadow-card max-lg:h-11";
+const PLAIN = "rounded-full text-muted-foreground-vibrant hover:text-foreground max-lg:h-11";
 
 /**
- * HU-020 (SDD 7.2): revisión de un borrador importado de PDF: "Publicar plantilla", el texto sin ubicar que
+ * HU-020 (SDD 7.2): revisión de un borrador importado de PDF: "Publicar", el texto sin ubicar que
  * la frena y los avisos del importador. Solo se monta si la plantilla es borrador.
  */
 export function TemplateReview({ templateId, hints, meals, sections }: TemplateReviewProps) {
   const [pending, startTransition] = useTransition();
+  const track = useTrackSave();
   const whyId = useId();
   const unplaced = hints.filter((h): h is Extract<TemplateImportHint, { kind: "UNPLACED" }> => h.kind === "UNPLACED");
   const notices = hints.filter((h) => h.kind !== "UNPLACED");
@@ -39,22 +41,23 @@ export function TemplateReview({ templateId, hints, meals, sections }: TemplateR
 
   function publish() {
     startTransition(async () => {
-      const r = await publishTemplateAction({ templateId });
+      const r = await track(publishTemplateAction({ templateId }));
       if (r.ok) notify.saved(PLAN_IMPORT_TEXT.published);
       else notify.error(r.error);
     });
   }
 
   return (
-    <section aria-label="Revisión del borrador">
-      <div className="flex items-end justify-between gap-4 sm:items-center">
-        <div className="min-w-0">
-          <h2 className="text-balance text-title-3 font-medium">
-            {blocked === 0 ? "Lista para publicar" : blocked === 1 ? "Falta ubicar una línea" : `Faltan ubicar ${blocked} líneas`}
-          </h2>
-          <p id={whyId} className="mt-0.5 text-pretty text-muted-foreground">
+    <section aria-label="Revisión del borrador" className="mt-4 rounded-[1.25rem] bg-muted p-4 more-contrast:border more-contrast:border-input">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0 max-w-[26rem]">
+          <h3 className="text-balance text-headline">
+            <span className="text-warning">{PLAN_IMPORT_TEXT.draftChip}. </span>
+            {blocked === 0 ? "Listo para publicar" : blocked === 1 ? "Falta ubicar una línea" : `Faltan ubicar ${blocked} líneas`}
+          </h3>
+          <p id={whyId} className="mt-0.5 text-pretty text-body text-muted-foreground-vibrant">
             {blocked === 0
-              ? "Dale una última mirada y publicala para poder aplicarla a tus pacientes."
+              ? "Dale una última mirada y publicalo para poder usarlo con tus pacientes."
               : `El PDF ${blocked === 1 ? "la trae, pero no dice en qué comida va" : "las trae, pero no dice en qué comida van"}.`}
           </p>
         </div>
@@ -64,7 +67,7 @@ export function TemplateReview({ templateId, hints, meals, sections }: TemplateR
           disabled={blocked > 0}
           aria-describedby={whyId}
           onClick={publish}
-          className="h-11 shrink-0 rounded-full px-5 disabled:bg-secondary disabled:text-placeholder disabled:opacity-100"
+          className="h-11 shrink-0 rounded-full px-5 disabled:bg-fill-hover disabled:text-placeholder disabled:opacity-100"
         >
           {pending ? PLAN_IMPORT_TEXT.publishing : "Publicar"}
         </Button>
@@ -97,11 +100,12 @@ export function TemplateReview({ templateId, hints, meals, sections }: TemplateR
 
 function HintRow({ templateId, hint }: { templateId: string; hint: TemplateImportHint }) {
   const [pending, startTransition] = useTransition();
+  const track = useTrackSave();
   const [linking, setLinking] = useState(false);
 
   function dismiss() {
     startTransition(async () => {
-      const r = await dismissTemplateHintAction({ templateId, hintId: hint.id });
+      const r = await track(dismissTemplateHintAction({ templateId, hintId: hint.id }));
       if (!r.ok) notify.error(r.error);
     });
   }
@@ -151,6 +155,7 @@ function UnplacedRow({
 }) {
   const confirm = useConfirm();
   const [pending, startTransition] = useTransition();
+  const track = useTrackSave();
   const [expanded, setExpanded] = useState(false);
   const [moveTo, setMoveTo] = useState<"meal" | "section" | null>(null);
   const textId = useId();
@@ -164,7 +169,7 @@ function UnplacedRow({
     });
     if (!ok) return;
     startTransition(async () => {
-      const r = await dismissTemplateHintAction({ templateId, hintId: hint.id });
+      const r = await track(dismissTemplateHintAction({ templateId, hintId: hint.id }));
       if (!r.ok) notify.error(r.error);
     });
   }

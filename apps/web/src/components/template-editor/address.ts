@@ -4,10 +4,10 @@ export const SETTLE_MS = 300;
 type Params = Record<string, string | null>;
 
 /**
- * Deja la comida y el día elegidos en la dirección recién cuando se asientan: nunca mientras se arrastra, y una sola vez si se pasa
- * rápido por varios. Safari admite pocos cambios seguidos del historial y, si se pasa, tira un error.
+ * Deja lo elegido en la dirección recién cuando se asienta: una sola vez si se pasa rápido por varios. `null` lo saca. Safari admite pocos cambios seguidos
+ * del historial y, si se pasa, tira un error. `whenFree`: escribe recién cuando se puede, y lo último que se haya elegido hasta entonces.
  */
-export function addressWriter(read: () => string, replace: (href: string) => void) {
+export function addressWriter(read: () => string, replace: (href: string) => void, whenFree: (write: () => void) => void = (write) => write()) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let waiting: Params | null = null;
   const cancel = () => {
@@ -20,21 +20,32 @@ export function addressWriter(read: () => string, replace: (href: string) => voi
     cancel();
     if (params) write(params);
   };
+  let queued = false;
+  const settle = () => {
+    if (queued) return;
+    queued = true;
+    whenFree(() => {
+      queued = false;
+      flush();
+    });
+  };
 
   function write(params: Params) {
     const url = new URL(read());
-    for (const [name, value] of Object.entries(params)) if (value !== null) url.searchParams.set(name, value);
+    for (const [name, value] of Object.entries(params)) {
+      if (value === null) url.searchParams.delete(name);
+      else url.searchParams.set(name, value);
+    }
     if (url.toString() !== read()) replace(url.toString());
   }
 
   return {
     cancel,
     flush,
-    update(params: Params, live: boolean) {
+    update(params: Params) {
       cancel();
-      if (live) return;
       waiting = params;
-      timer = setTimeout(flush, SETTLE_MS);
+      timer = setTimeout(settle, SETTLE_MS);
     },
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstToShow, hrefWithMenu, menuInHref, stepTo } from "./library";
+import { dayInHref, editorHref, firstToShow, hrefWithMenu, menuInHref, stepTo } from "./library";
 
 describe("la dirección", () => {
   it("lleva el menú abierto y se puede leer de vuelta, sin tocar lo demás", () => {
@@ -8,6 +8,19 @@ describe("la dirección", () => {
     expect(menuInHref(open)).toBe("t 1");
     expect(hrefWithMenu(open, null)).toBe("https://numa.test/plantillas?x=1");
     expect(menuInHref("https://numa.test/plantillas")).toBeNull();
+  });
+  it("editando también dice qué menú es, y volver a la lista conserva el menú y el día", () => {
+    const editing = `https://numa.test${editorHref("t 1", "WED")}`;
+    expect(editing).toBe("https://numa.test/plantillas/t%201?dia=mie");
+    expect([menuInHref(editing), dayInHref(editing)]).toEqual(["t 1", "WED"]);
+    expect(hrefWithMenu(editing, "t 1", "WED")).toBe("https://numa.test/plantillas?dia=mie&menu=t+1");
+    expect(editorHref("a", null)).toBe("/plantillas/a");
+    // La otra sección no es un menú.
+    expect(menuInHref("https://numa.test/plantillas/disenos")).toBeNull();
+  });
+  it("el día es del menú: al pasar a otro no se arrastra", () => {
+    expect(hrefWithMenu("https://numa.test/plantillas?menu=a&dia=mie", "b")).toBe("https://numa.test/plantillas?menu=b");
+    expect(dayInHref("https://numa.test/plantillas?menu=a&dia=nada")).toBeNull();
   });
 });
 

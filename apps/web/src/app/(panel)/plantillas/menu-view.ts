@@ -53,14 +53,16 @@ export const PARTIAL = "suma parcial";
 /** Todavía no hay nada para comer: ni PDF ni paciente que lo pueda usar. */
 export const isBlank = ({ shape: { missing } }: MenuView) => missing !== null && missing !== "QUANTITIES";
 
-/** Debajo del nombre, en la lista: lo que tiene, y solo lo que no es lo de siempre. */
+/** El nombre en la lista: en el grupo de semanas, sin repetir que es una. */
+export const listTitle = ({ title, shape }: MenuView) => (shape.kind === "WEEK" && title.replace(/,\s*semana completa\s*$/i, "").trim()) || title;
+
+/** Debajo del nombre, en la lista: solo lo que cambia cómo se lee el número, o lo que falta. */
 export function menuAbout(menu: MenuView): string {
-  const { meals, shape, draft, imported } = menu;
-  if (draft) return imported ? "importado de PDF" : "";
+  const { shape, draft } = menu;
+  if (draft) return "";
   if (isBlank(menu)) return PLAN_SHAPE_TEXT.missing[shape.missing!];
-  const count = `${meals.length} ${meals.length === 1 ? "comida" : "comidas"}`;
-  const how = shape.weekly ? " por día" : shape.optionsOnly ? " para elegir, kcal en promedio" : "";
-  return `${count}${how}${shape.partial ? `, ${PARTIAL}` : ""}${imported ? ", importado de PDF" : ""}`;
+  const said = [shape.optionsOnly && shape.kcal !== null ? "kcal en promedio" : "", shape.partial ? PARTIAL : ""].filter(Boolean).join(", ");
+  return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
 /** De qué es el número grande. */

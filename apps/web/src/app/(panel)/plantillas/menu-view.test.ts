@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayText, foundIn, mealText, menuAbout, menuPending, menuUnit, type MenuMeal, type MenuView } from "./menu-view";
+import { dayText, foundIn, listTitle, mealText, menuAbout, menuPending, menuUnit, type MenuMeal, type MenuView } from "./menu-view";
 
 const serving = (names: string[], kcal: number | null = 100, partial = false) => ({
   kcal, partial, foods: names.map((name) => ({ id: name, name, note: null, amount: null, grams: null })),
@@ -13,19 +13,24 @@ const menu = (extra: Partial<MenuView> = {}, shape: Partial<MenuView["shape"]> =
 });
 
 describe("lo que dice la lista de cada menú", () => {
-  it("cuántas comidas tiene, y solo lo que no es lo de siempre", () => {
-    expect(menuAbout(menu())).toBe("2 comidas");
-    expect(menuAbout(menu({ meals: [meal("Cena", [serving(["Sopa"])])] }))).toBe("1 comida");
-    expect(menuAbout(menu({}, { weekly: true }))).toBe("2 comidas por día");
-    expect(menuAbout(menu({ imported: true }, { optionsOnly: true }))).toBe("2 comidas para elegir, kcal en promedio, importado de PDF");
-    expect(menuAbout(menu({}, { partial: true }))).toBe("2 comidas, suma parcial");
+  it("nada, si es lo de siempre; si no, cómo se lee el número", () => {
+    expect(menuAbout(menu())).toBe("");
+    expect(menuAbout(menu({ imported: true }, { weekly: true }))).toBe("");
+    expect(menuAbout(menu({}, { optionsOnly: true }))).toBe("Kcal en promedio");
+    expect(menuAbout(menu({}, { partial: true }))).toBe("Suma parcial");
+    expect(menuAbout(menu({}, { optionsOnly: true, partial: true }))).toBe("Kcal en promedio, suma parcial");
   });
 
-  it("un borrador dice de dónde vino, y uno sin terminar, qué le falta", () => {
-    expect(menuAbout(menu({ draft: true, imported: true }))).toBe("importado de PDF");
-    expect(menuAbout(menu({ draft: true }))).toBe("");
+  it("uno sin terminar dice qué le falta", () => {
+    expect(menuAbout(menu({ draft: true, imported: true }))).toBe("");
     expect(menuAbout(menu({ meals: [] }, { kcal: null, missing: "MEALS" }))).toBe("Sin comidas");
     expect(menuAbout(menu({}, { kcal: null, missing: "FOODS" }))).toBe("Sin alimentos");
+  });
+
+  it("el nombre no repite el grupo, y nunca queda vacío", () => {
+    expect(listTitle(menu({ title: "Sin TACC, semana completa" }, { kind: "WEEK" }))).toBe("Sin TACC");
+    expect(listTitle(menu({ title: "Sin TACC, semana completa" }))).toBe("Sin TACC, semana completa");
+    expect(listTitle(menu({ title: ", semana completa" }, { kind: "WEEK" }))).toBe(", semana completa");
   });
 });
 

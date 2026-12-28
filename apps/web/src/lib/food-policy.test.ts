@@ -73,8 +73,9 @@ vi.mock("@/lib/services", () => ({ listServices: vi.fn().mockResolvedValue([]) }
 import { PatientRecord } from "../app/(panel)/pacientes/[id]/patient-record";
 import PlanPage from "../app/(panel)/pacientes/[id]/planes/[planId]/page";
 import { PlanDetail } from "../app/(panel)/pacientes/[id]/planes/[planId]/plan-detail";
-import TemplatePage from "../app/(panel)/plantillas/[id]/page";
-import TemplatesPage from "../app/(panel)/plantillas/page";
+import TemplatePage from "../app/(panel)/plantillas/(menus)/[id]/page";
+import MenusLayout from "../app/(panel)/plantillas/(menus)/layout";
+import TemplatesPage from "../app/(panel)/plantillas/(menus)/page";
 import FoodsPage from "../app/(panel)/alimentos/page";
 import { generateAiPlanAction } from "../app/(panel)/pacientes/[id]/planes/[planId]/ai-actions";
 import { addPlanMealItemAction } from "../app/(panel)/pacientes/[id]/planes/[planId]/actions";
@@ -155,13 +156,14 @@ describe("patient record template picker", () => {
 
 describe("private template pages", () => {
   it("lists only the authorized tenant's templates", async () => {
-    await TemplatesPage();
+    await MenusLayout({ children: null });
     expect(mocks.listTemplatesWithMeals.mock.calls).toEqual([["tenant"]]);
     expect(mocks.listTemplates).not.toHaveBeenCalled();
   });
 
   it("does not query templates without a tenant context (requirePageContext → /inicio)", async () => {
     mocks.access.mockResolvedValue(null);
+    await expect(MenusLayout({ children: null })).rejects.toThrow("no_context");
     await expect(TemplatesPage()).rejects.toThrow("no_context");
     await expect(TemplatePage({ params: Promise.resolve({ id: "other" }) })).rejects.toThrow("no_context");
     expect(mocks.listTemplatesWithMeals).not.toHaveBeenCalled();

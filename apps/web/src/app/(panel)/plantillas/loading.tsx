@@ -11,22 +11,17 @@ export default function PlantillasLoading() {
   return (
     <div role="status" aria-busy="true" className="menus-screen" data-open="false">
       <span className="sr-only">Cargando…</span>
-      <div className="menus-list px-4 pt-4 md:border-r md:border-border md:px-5 md:pt-3.5 lg:pt-[1.125rem]">
-        <div className="flex min-h-11 items-center justify-between gap-4 lg:min-h-9">
-          <p aria-hidden className="text-title-1 font-semibold">Plantillas</p>
-          <Skeleton className="h-11 w-28 rounded-full lg:h-9" />
+      <div className="menus-list px-4 pt-4 md:border-r md:border-border md:px-7 md:pt-[1.125rem]">
+        <div className="flex min-h-11 items-center justify-between gap-3 lg:min-h-9">
+          <PlantillasTabs active="menus" />
+          <Skeleton className="size-11 rounded-full lg:size-9" />
         </div>
-        <PlantillasTabs active="menus" className="mb-0 mt-3.5 [&>ul]:grid [&_a]:max-lg:h-10" />
-        <Skeleton className="mt-3 h-5 w-72 max-w-full" />
-        <Skeleton className="mt-3 h-11 rounded-full lg:h-9" />
-        <div className="mt-9 space-y-4 px-0.5">
+        <div className="mt-4 h-[2.8125rem] border-b border-border" />
+        <div className="mt-[3.625rem] space-y-6">
           {ROWS.map((width, i) => (
             <div key={i} className="flex items-center justify-between">
-              <div className="space-y-1.5">
-                <Skeleton className={cn("h-4", width)} />
-                <Skeleton className="h-3.5 w-20" />
-              </div>
-              <Skeleton className="h-5 w-12" />
+              <Skeleton className={cn("h-4", width)} />
+              <Skeleton className="h-3.5 w-10" />
             </div>
           ))}
         </div>

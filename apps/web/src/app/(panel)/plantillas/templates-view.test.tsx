@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { filterPlans, groupPlans, planShape, planSearchText } from "@nutri-bot/core";
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+const address = vi.hoisted(() => ({ search: "", id: undefined as string | undefined }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(address.search), useParams: () => (address.id ? { id: address.id } : {}), useRouter: () => ({}),
+}));
 vi.mock("./actions", () => ({ createTemplateAction: vi.fn() }));
 
 import { MenuList } from "./menu-list";
@@ -37,7 +40,10 @@ const MENUS = [
   menu("borrador", "Descenso anterior", [meal("Cena", [serving([food("Zapallo")], 200)])], { kind: "UNFINISHED", kcal: 1300 }, { draft: true, imported: true, notices: 7 }),
   menu("nuevo", "Menú nuevo", [], { kind: "UNFINISHED", kcal: null, missing: "MEALS" }),
 ];
-const view = (props: Partial<Parameters<typeof TemplatesView>[0]> = {}) => renderToStaticMarkup(<TemplatesView menus={MENUS} {...props} />);
+const view = ({ initialMenu, day, ...props }: Partial<Parameters<typeof TemplatesView>[0]> & { initialMenu?: string; day?: string } = {}) => {
+  address.search = new URLSearchParams({ ...(initialMenu && { menu: initialMenu }), ...(day && { dia: day }) }).toString();
+  return renderToStaticMarkup(<TemplatesView menus={MENUS} {...props} />);
+};
 // Las cifras que se mueven son dibujo (aria-hidden): el número entero va aparte, para leerse.
 const words = (html: string) => html.replace(/<span[^>]*data-digits[^>]*>(?:<span[^>]*><span[^>]*>.<\/span><\/span>)*<\/span>/g, "").replace(/<[^>]+>/g, " ").replace(/ /g, " ").replace(/\s+/g, " ").trim();
 const rows = (html: string) => [...html.matchAll(/<div[^>]*role="option"[\s\S]*?<\/div>/g)].map((m) => m[0]);
@@ -49,22 +55,27 @@ describe("la lista", () => {
     expect(html).toMatch(/<h1[^>]*>Plantillas<\/h1>/);
     expect(html).toMatch(/<a [^>]*(aria-current="page"[^>]*href="\/plantillas"|href="\/plantillas"[^>]*aria-current="page")[^>]*>Menús<\/a>/);
     expect(html).toMatch(/<a [^>]*href="\/plantillas\/disenos"[^>]*>Diseños de PDF<\/a>/);
-    expect(html).toContain("Menús listos para reutilizar con tus pacientes.");
-    expect(html).toContain("Nuevo menú");
+    expect(html).toMatch(/<button[^>]*aria-label="Nuevo menú"/);
     expect(words(html)).not.toMatch(/\bplan(es)?\b/i);
   });
 
-  it("agrupa los menús, de menos a más kcal, con sus comidas y su total", () => {
+  it("agrupa los menús, de menos a más kcal: el nombre, su total y solo lo que hay que saber antes de abrirlo", () => {
     const html = view();
     expect([...html.matchAll(/role="group" aria-labelledby="([^"]+)"/g)]).toHaveLength(3);
     expect(rows(html).map(words)).toEqual([
-      "Descenso gradual 3 comidas, suma parcial 1.820 kcal por día",
-      "Sin cuentas 1 comida Sin cantidades",
-      "Vegetariana 2 comidas por día 896 kcal por día en promedio",
-      "Descenso anterior Borrador importado de PDF 1.300 kcal por día",
+      "Descenso gradual Suma parcial 1.820 kcal por día",
+      "Sin cuentas Sin cantidades",
+      "Vegetariana 896 kcal por día en promedio",
+      "Descenso anterior Borrador 1.300 kcal por día",
       "Menú nuevo Sin comidas",
     ]);
     for (const title of ["Un día", "Semana completa", "Para terminar"]) expect(html).toContain(`>${title}<`);
+  });
+
+  it("en el grupo de semanas el nombre no repite que es una semana; el menú abierto sí lo dice entero", () => {
+    const html = view({ menus: [{ ...MENUS[0]!, title: "Sin TACC, semana completa" }], initialMenu: "semana" });
+    expect(words(rows(html)[0]!)).toBe("Sin TACC 896 kcal por día en promedio");
+    expect(reader(html)).toMatch(/<h2[^>]*>Sin TACC, semana completa<\/h2>/);
   });
 
   it("sin menús explica para qué sirven y ofrece crear uno, sin buscador ni lista", () => {
@@ -113,7 +124,39 @@ describe("la elección", () => {
   });
 });
 
+describe("editando", () => {
+  const editing = (id: string, props = {}) => {
+    address.id = id;
+    try {
+      return view({ children: <p>El editor</p>, ...props });
+    } finally {
+      address.id = undefined;
+    }
+  };
+  it("la lista sigue ahí con el mismo menú elegido, y el editor ocupa el lugar del que se lee", () => {
+    const html = editing("semana");
+    expect(rows(html)).toHaveLength(MENUS.length);
+    expect(html).toMatch(/id="menu-semana"[^>]*aria-selected="true"/);
+    expect(html).toContain('data-open="true"');
+    expect(words(reader(html))).toBe("El editor");
+  });
+  it("uno recién creado se edita aunque todavía no esté en la lista", () => {
+    expect(words(reader(editing("nuevo-1")))).toBe("El editor");
+    expect(words(reader(editing("nuevo-1", { menus: [] })))).toBe("El editor");
+  });
+  it("sin editar, lo que venga de la página no se muestra", () => {
+    expect(view({ children: <p>El editor</p> })).not.toContain("El editor");
+  });
+});
+
 describe("el menú abierto", () => {
+  it("con un día en la dirección abre en ese, y Editar lo conserva", () => {
+    const html = reader(view({ initialMenu: "semana", day: "mie" }));
+    expect(words(html)).toContain("Miércoles, 880 kcal");
+    expect(words(html)).toContain("Garbanzos");
+    expect(html).toContain('href="/plantillas/semana?dia=mie"');
+  });
+
   it("se lee: total, nota, comidas con kcal, alimentos con medida y gramos, y sus textos", () => {
     const html = reader(view({ initialMenu: "dia" }));
     const text = words(html);
@@ -164,6 +207,12 @@ describe("el menú abierto", () => {
 
   it("no ofrece lo que todavía no existe", () => {
     expect(view({ initialMenu: "dia" })).not.toMatch(/Usar con un paciente|Ver como PDF|Importar un PDF/);
+  });
+
+  it("la lista y el menú se desenfocan arriba y abajo, donde sigue el contenido", () => {
+    const html = view();
+    expect(html.match(/class="edge-blur"/g)).toHaveLength(2);
+    expect(html.match(/class="edge-blur edge-blur--bottom"/g)).toHaveLength(2);
   });
 
   it("el blur del borde es dibujo: no lo lee nadie", () => {

@@ -1,288 +1,273 @@
 "use client";
 
 import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
-import * as Tabs from "@radix-ui/react-tabs";
-import { CalendarRange, Copy } from "lucide-react";
 import {
-  PLAN_IMPORT_TEXT, WEEKDAY_LABELS, WEEKDAYS, computeWeeklyTotals, planFigure, type TemplateImportHint, type Weekday,
+  PLAN_IMPORT_TEXT, WEEKDAY_LABELS, computeWeeklyTotals, formatPlanKcal, type TemplateImportHint, type Weekday,
 } from "@nutri-bot/core";
-import { deleteTemplateMealItemAction } from "@/app/(panel)/plantillas/actions";
-import {
-  applyEdit, templateMealShapes, templateShape, type TemplateItem, type TemplateMeal as TemplateMealView,
-} from "@/app/(panel)/plantillas/template-view";
-import { TEMPLATE_BODY } from "@/app/(panel)/plantillas/templates-frame";
 import { setMeasureItemQtyAction } from "@/app/(panel)/food-measure-actions";
+import { deleteTemplateMealItemAction } from "@/app/(panel)/plantillas/actions";
+import { readerHref } from "@/app/(panel)/plantillas/library";
+import { MENU_COLUMN, MenuPane } from "@/app/(panel)/plantillas/menu-pane";
+import { MenuKcal, WeekDays } from "@/app/(panel)/plantillas/menu-parts";
+import { isBlank } from "@/app/(panel)/plantillas/menu-view";
+import { useMenus } from "@/app/(panel)/plantillas/menus-context";
+import { DaySwap } from "@/app/(panel)/plantillas/swap";
+import {
+  applyEdit, templateMealShapes, templateShape, type TemplateItem, type TemplateMeal,
+} from "@/app/(panel)/plantillas/template-view";
+import { menuViewOf } from "@/app/(panel)/plantillas/to-menu-view";
 import { setRecipeItemPortionsAction } from "@/app/(panel)/recipe-picker-actions";
 import { copyDayAction } from "@/app/(panel)/weekly-menu-actions";
 import { FoodCatalogProvider, type FoodOption } from "@/components/food-catalog";
 import type { FoodMeasureView } from "@/components/food-measures/types";
-import { useMenuDay } from "@/components/meals-editor";
 import { PlanSectionsEditor } from "@/components/plan-sections/plan-sections-editor";
 import type { PlanSectionView } from "@/components/plan-sections/types";
-import { RecipePickerSheet } from "@/components/recipe-picker/recipe-picker-sheet";
 import { TemplateReview } from "@/components/template-import/template-review";
-import { Button, cn } from "@/components/ui";
-import { CompactTotalsBar } from "@/components/weekly-menu/compact-totals-bar";
+import { Button, ButtonLink, cn } from "@/components/ui";
 import { CopyDayDialog } from "@/components/weekly-menu/copy-day-dialog";
-import type { DaySelection } from "@/components/weekly-menu/day-selector";
-import { copiedDayMessage } from "@/components/weekly-menu/labels";
+import { copiedDayMessage, withArticle } from "@/components/weekly-menu/labels";
 import { useMenuUndo } from "@/components/weekly-menu/use-menu-undo";
+import { isPlainLeftClick } from "@/lib/motion";
 import { notify } from "@/lib/notify";
-import { toDayParam } from "@/components/weekly-menu/day-param";
-import { AddMealDialog } from "./add-meal-dialog";
-import { addressWriter } from "./address";
-import { QUIET_BUTTON } from "./add-to-meal";
-import type { Side } from "./energy-motion";
-import { MealTabs } from "./meal-tabs";
-import { TemplateBand } from "./template-band";
-import { TemplateMeal } from "./template-meal";
+import { useTrackSave } from "@/lib/track-save";
+import { QUIET_BUTTON } from "./add-food";
+import { AddMeal } from "./add-meal";
+import { EditMeal } from "./edit-meal";
+import { InlineText } from "./inline-text";
+import { MacrosLine } from "./macros-line";
+import { useMenuHeading } from "./menu-heading";
+import { SaveNote } from "./save-note";
+import { TemplateMenu } from "./template-menu";
 import { TemplateWeek } from "./template-week";
 
 const integer = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
 
 export interface TemplateEditorProps {
   template: { id: string; title: string; notes: string | null; draft: boolean; imported: string | null; edited: string };
-  meals: TemplateMealView[];
+  meals: TemplateMeal[];
   foods: FoodOption[];
   measures: Record<string, FoodMeasureView[]>;
   sections: PlanSectionView[];
   /** Avisos del importador (solo en un borrador). */
   hints: TemplateImportHint[];
-  initialDay: DaySelection;
-  /** ?comida= (el id); si no está entre las comidas, la primera. */
-  initialMeal: string | null;
 }
 
 /**
- * La plantilla abierta: arriba la franja con sus columnas y, debajo de ellas, una sola comida, la elegida; debajo del título, sus notas y
- * sus textos. Usa las mismas acciones que el editor de un plan (components/meals-editor.tsx).
+ * El menú que se estaba leyendo, para cambiarlo en el lugar: la misma columna (plantillas/menu-reader.tsx), con los controles que hacen
+ * falta. Todo se guarda solo, con las mismas acciones que el editor de un plan (components/meals-editor.tsx).
  */
-export function TemplateEditor({ template, meals: saved, foods, measures, sections, hints, initialDay, initialMeal }: TemplateEditorProps) {
-  const { id, notes, draft, imported, edited } = template;
+export function TemplateEditor({ template, meals: stored, foods, measures, sections, hints }: TemplateEditorProps) {
+  const { id, title, notes, draft, imported, edited } = template;
+  const { day: chosen, setDay, done, saves } = useMenus();
+  const track = useTrackSave();
   // Un cambio de cantidad o un alimento que se quita se ven ya, en todas las cifras; si el servidor no lo acepta, vuelven.
-  const [meals, showEdit] = useOptimistic(saved, applyEdit);
+  const [meals, showEdit] = useOptimistic(stored, applyEdit);
   const [, startEdit] = useTransition();
-  const shape = useMemo(() => templateShape(draft ? "DRAFT" : "PUBLISHED", meals), [draft, meals]);
-  const weekly = computeWeeklyTotals(meals);
-  const { selected, setSelected, goToMeal } = useMenuDay(initialDay, weekly.isWeekly, false);
-  const day = weekly.isWeekly && selected !== "WEEK" ? selected : null;
-  const showWeek = weekly.isWeekly && day === null;
-  const [from, setFrom] = useState<Side>(0);
-  const [live, setLive] = useState(false);
-  const { meal, picked, pick, pickNext } = useMeal(meals, initialMeal, setFrom);
-  useAddress(picked, weekly.isWeekly ? toDayParam(selected) : null, live);
-  const pickDay = (next: Weekday) => {
-    setFrom(day ? sideOf(WEEKDAYS.indexOf(day), WEEKDAYS.indexOf(next)) : 0);
-    setSelected(next);
-  };
+  const { view, shape } = useMemo(() => ({
+    view: menuViewOf({ id, title, notes, draft, imported: imported !== null, notices: hints.length, texts: sections }, meals),
+    shape: templateShape(draft ? "DRAFT" : "PUBLISHED", meals),
+  }), [id, title, notes, draft, imported, hints, sections, meals]);
+  const heading = useMenuHeading({ id, title, notes });
+
+  const { isWeekly, loadedDays } = computeWeeklyTotals(meals);
+  // Con cuál se abrió: el primero cargado puede cambiar mientras se edita, y la pantalla no se mueve por eso.
+  const [opened] = useState(view.firstDay);
+  const day = !isWeekly || chosen === "WEEK" ? null : (chosen ?? opened);
+  const showWeek = isWeekly && day === null;
+  const shapes = useMemo(() => templateMealShapes(meals, day ?? "MON"), [meals, day]);
+  const today = day ? shape.days.find(({ weekday }) => weekday === day) : null;
+  const dayLoaded = day !== null && loadedDays.includes(day);
+
+  const macros = today ? today.macros : shape.macros;
+  const fiber = macros ? `Fibra: ${integer.format(macros.fiber)} g ${day ? `el ${WEEKDAY_LABELS[day].lower}` : "por día"}` : null;
 
   const { pending: copying, run } = useMenuUndo("template", id);
   const [copyVariant, setCopyVariant] = useState<"to-others" | "into-day" | null>(null);
-  // Un solo buscador para todas las comidas; `picker` se conserva al cerrar, así el panel sale con su contenido.
-  const [picker, setPicker] = useState<{ mealId: string; day: Weekday | null } | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [addingMeal, setAddingMeal] = useState(false);
-  const { endRef, passed } = useBandPassed();
+  const addMealRef = useRef<{ open: () => void }>(null);
+  const { goTo, goToNext } = useGoToMeal(meals, day, showWeek ? () => setDay("MON") : null);
 
-  // Pasar de un día a la semana (y volver) saca de la pantalla lo que se tocó: el foco sigue a lo que llega en su lugar.
-  const weekRef = useRef<HTMLElement>(null);
-  const moved = useRef(false);
-  useEffect(() => {
-    if (!moved.current) return;
-    moved.current = false;
-    (showWeek ? weekRef.current : document.getElementById(`meal-${meal?.id}`))?.focus({ preventScroll: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al pasar de una vista a la otra.
-  }, [showWeek]);
-
-  const figure = planFigure(shape, day);
-  const shapes = templateMealShapes(meals, day ?? "MON");
-  const dayLoaded = day !== null && weekly.loadedDays.includes(day);
-  const fiber = figure.macros
-    ? `Fibra: ${integer.format(figure.macros.fiber)} g ${day ? `el ${WEEKDAY_LABELS[day].lower}` : "por día"}`
-    : null;
-
+  const quantities = useLatest((item, quantity) => {
+    const owner = { kind: "template" as const, ownerId: id, itemId: item.id };
+    return item.recipe ? setRecipeItemPortionsAction({ ...owner, portions: quantity }) : setMeasureItemQtyAction({ ...owner, qty: quantity });
+  });
   function changeQuantity(item: TemplateItem, quantity: number) {
     startEdit(async () => {
       showEdit({ kind: "quantity", itemId: item.id, quantity });
-      const owner = { kind: "template" as const, ownerId: id, itemId: item.id };
-      const result = item.recipe
-        ? await setRecipeItemPortionsAction({ ...owner, portions: quantity })
-        : await setMeasureItemQtyAction({ ...owner, qty: quantity });
-      if (!result.ok) notify.error(result.error);
+      await quantities.save(item, quantity);
     });
   }
 
-  async function removeItem(formData: FormData) {
-    showEdit({ kind: "remove", itemId: String(formData.get("itemId")) });
-    await deleteTemplateMealItemAction(formData);
+  function removeItem(itemId: string) {
+    startEdit(async () => {
+      showEdit({ kind: "remove", itemId });
+      // Lo que faltaba guardar de su cantidad ya no importa.
+      const removal = quantities.drop(itemId);
+      const form = new FormData();
+      form.set("itemId", itemId);
+      form.set("templateId", id);
+      const result = await track(deleteTemplateMealItemAction(form).then(() => ({ ok: true as const })));
+      if (result.ok) return;
+      removal.undo();
+      notify.error("No se pudo quitar. Probá de nuevo.");
+    });
   }
 
-  const reading = meal ? (
-    <TemplateMeal
-      templateId={id}
-      meal={meal}
-      shape={shapes.find((s) => s.id === meal.id)!}
-      day={day}
-      weekly={weekly.isWeekly}
-      from={from}
-      live={live}
-      rangeAbove={!weekly.isWeekly && meals.length <= 3}
-      isFirst={meal === meals[0]}
-      isLast={meal === meals.at(-1)}
-      onQuantity={changeQuantity}
-      onRemove={removeItem}
-      onAddRecipe={() => {
-        setPicker({ mealId: meal.id, day });
-        setPickerOpen(true);
-      }}
-      onModeChanged={(mode) => {
-        // Una plantilla que se vuelve semanal abre en el lunes, no en la semana entera.
-        if (!weekly.isWeekly && mode === "PER_DAY") setSelected("MON");
-      }}
-    />
-  ) : null;
-  function choose(value: string, dragging = false) {
-    setLive(dragging);
-    if (weekly.isWeekly) pickDay(value as Weekday);
-    else pick(value);
+  const [leaving, setLeaving] = useState(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
+  /** Vuelve a leer recién cuando no queda nada por guardar; si algo no se guardó, se queda y lo muestra. */
+  function finish() {
+    if (leaving) return;
+    setLeaving(true);
+    saves.finish(id, (ok) => {
+      if (!here.current) return; // Mientras tanto se eligió otro menú, o se volvió con Atrás.
+      if (ok) done(day);
+      else setLeaving(false);
+    });
   }
+
+  const [firstMeal] = meals;
 
   return (
     <FoodCatalogProvider foods={foods} measures={measures}>
-      <Tabs.Root
-        value={(weekly.isWeekly ? day : meal?.id) ?? ""}
-        onValueChange={(value) => choose(value)}
-        // En la semana entera no hay ninguna elegida: pasar con el teclado por las columnas no la cambia.
-        activationMode={showWeek ? "manual" : "automatic"}
+      <MenuPane
+        title={
+          <>
+            {heading.title.value}
+            {view.shape.kcal === null ? null : <span className="font-normal text-muted-foreground">{`  ${formatPlanKcal(view.shape.kcal)} kcal`}</span>}
+          </>
+        }
+        actions={
+          <>
+            <SaveNote menu={id} />
+            <TemplateMenu id={id} onAddMeal={() => addMealRef.current?.open()} />
+            <ButtonLink
+              href={readerHref(id, day)}
+              replace
+              prefetch={false}
+              data-mode-action
+              aria-busy={leaving || undefined}
+              onClick={(event) => {
+                if (!isPlainLeftClick(event)) return;
+                event.preventDefault();
+                finish();
+              }}
+              className="h-11 shrink-0 rounded-full px-4 lg:h-9"
+            >
+              Listo
+            </ButtonLink>
+          </>
+        }
       >
-        <TemplateBand template={template} shape={shape} day={day} mealId={meal?.id ?? null} onSelect={choose} onAddMeal={() => setAddingMeal(true)} />
-        <div ref={endRef} aria-hidden />
-        {figure.macros ? (
-          <div className="pointer-events-none sticky top-14 z-20 h-0 lg:top-0">
-            <div className="absolute inset-x-0 top-2">
-              <CompactTotalsBar
-                visible={passed}
-                title={day ? WEEKDAY_LABELS[day].long : showWeek ? "Promedio diario" : "Total del día"}
-                totals={figure.macros}
-                targetKcal={null}
+        <div className={MENU_COLUMN}>
+          <h2 id="menu-title" className="sr-only">{title}</h2>
+          <div data-part data-flip="title" data-big-title>
+            <InlineText
+              label="Nombre del menú"
+              maxLength={140}
+              {...heading.title}
+              className="text-title-1 font-semibold md:text-large-title md:font-semibold"
+            />
+          </div>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6">
+            <MenuKcal menu={view} />
+            {/* En una semana, los del día elegido van con él. */}
+            {day ? null : <MacrosLine of={shape.days[0]} className="mt-1" />}
+          </div>
+          {shape.missing === "QUANTITIES" && !draft ? <p data-tool className="mt-1 max-w-[34rem] text-pretty text-body text-muted-foreground">{PLAN_IMPORT_TEXT.noQuantities("template")}</p> : null}
+          {draft ? (
+            <div data-part data-tool>
+              <TemplateReview
+                templateId={id}
+                hints={hints}
+                meals={meals.map(({ id: mealId, name, mode }) => ({ id: mealId, name, mode }))}
+                sections={sections.map(({ id: sectionId, title: name }) => ({ id: sectionId, title: name }))}
               />
             </div>
+          ) : null}
+          <div data-part data-flip="notes" className={cn("max-w-[34rem]", draft ? "mt-4" : "mt-2")}>
+            <InlineText
+              multiline
+              label="Notas"
+              maxLength={2000}
+              placeholder="Agregá una nota: para quién es, qué tener en cuenta."
+              {...heading.notes}
+              className="text-body text-muted-foreground-vibrant"
+            />
           </div>
-        ) : null}
+          {isBlank(view) && firstMeal && !showWeek ? (
+            <div data-part data-tool className="mt-5">
+              <Button onClick={() => goTo(firstMeal.id, true)} className="h-11 rounded-full px-5">
+                Agregar {`a ${withArticle(firstMeal.name)}`.replace(/^a el /, "al ")}{firstMeal.mode === "PER_DAY" && day ? ` del ${WEEKDAY_LABELS[day].lower}` : ""}
+              </Button>
+            </div>
+          ) : null}
 
-        <div className={cn(TEMPLATE_BODY, "animate-fade-in")}>
-          {/* Debajo del título: lo que es de la plantilla o del día. */}
-          <div className="empty:hidden max-lg:px-2 max-lg:pt-5 lg:pt-6">
-            {draft ? (
-              <div className="pb-5">
-                <TemplateReview
-                  templateId={id}
-                  hints={hints}
-                  meals={meals.map(({ id: mealId, name, mode }) => ({ id: mealId, name, mode }))}
-                  sections={sections.map(({ id: sectionId, title }) => ({ id: sectionId, title }))}
-                />
-              </div>
-            ) : null}
-            {day && meal ? (
-              <div className="-ml-2.5 flex flex-wrap items-center gap-x-1 lg:mb-4 lg:flex-col lg:items-start">
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    moved.current = true;
-                    setSelected("WEEK");
-                  }}
-                  className={QUIET_BUTTON}
-                >
-                  <CalendarRange aria-hidden />
-                  Ver la semana
-                </Button>
+          {isWeekly ? (
+            <>
+              <WeekDays menu={view} day={day} onDay={setDay} />
+              <div data-part data-tool className="-ml-2.5 mt-2 flex flex-wrap items-center gap-x-1">
                 {dayLoaded ? (
                   <Button variant="ghost" loading={copying} onClick={() => setCopyVariant("to-others")} className={QUIET_BUTTON}>
-                    {copying ? null : <Copy aria-hidden />}
-                    <span>Copiar <span className="max-sm:hidden">este día </span>a…</span>
+                    Copiar este día a…
                   </Button>
                 ) : null}
+                {day && !dayLoaded && loadedDays.length > 0 ? (
+                  <Button variant="ghost" loading={copying} onClick={() => setCopyVariant("into-day")} className={QUIET_BUTTON}>
+                    Copiar otro día acá
+                  </Button>
+                ) : null}
+                {day ? (
+                  <Button variant="ghost" onClick={() => setDay("WEEK")} className={QUIET_BUTTON}>
+                    Ver la semana
+                  </Button>
+                ) : null}
+                <MacrosLine of={today} className="ml-auto pl-2.5 max-[1199px]:w-full max-[1199px]:pt-1" />
               </div>
-            ) : null}
-          </div>
+            </>
+          ) : null}
 
-          {/* Debajo de las columnas, de borde a borde: sale del piso de la elegida. */}
-          <div className="min-w-0 max-lg:px-2 max-lg:pt-3 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pb-4 lg:pt-4">
-            {!meal ? (
-              <section className="py-2">
-                <h2 className="text-title-3 font-medium">Armá el día</h2>
-                <p className="mt-0.5 text-muted-foreground">Cada comida que agregues levanta una columna.</p>
-                <Button onClick={() => setAddingMeal(true)} className="mt-5 h-11 rounded-full px-5">
-                  Agregar comida
-                </Button>
-              </section>
-            ) : showWeek ? (
+          <DaySwap menu={id} day={day} order={meals.map((meal) => meal.id)} className={cn("menu-meals menu-meals-edit relative", isWeekly ? "mt-3" : "mt-8")}>
+            {showWeek ? (
               <TemplateWeek
-                meals={meals}
-                shape={shape}
-                ref={weekRef}
-                onSelect={(nextDay, mealId) => {
-                  moved.current = true;
-                  if (mealId) pick(mealId);
-                  goToMeal(nextDay, mealId ?? meal.id);
+                menu={view}
+                onSelect={(next, mealId) => {
+                  setDay(next);
+                  goTo(mealId);
                 }}
               />
             ) : (
-              <Tabs.Content value={day ?? meal.id} tabIndex={-1} className="outline-none">
-                {day ? (
-                  <>
-                    {!dayLoaded ? (
-                      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                        <p className="text-body-lg">El {WEEKDAY_LABELS[day].lower} todavía no tiene comidas.</p>
-                        {weekly.loadedDays.length > 0 ? (
-                          <Button variant="secondary" loading={copying} onClick={() => setCopyVariant("into-day")} className="h-11 rounded-full">
-                            {copying ? null : <Copy aria-hidden />}
-                            Copiar otro día acá
-                          </Button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    <MealTabs shapes={shapes} selected={meal.id} onSelect={(value) => { setLive(false); pick(value); }} label={`Comidas del ${WEEKDAY_LABELS[day].lower}`}>
-                      {reading}
-                    </MealTabs>
-                  </>
-                ) : (
-                  reading
-                )}
-              </Tabs.Content>
+              meals.map((meal, i) => (
+                <EditMeal
+                  key={meal.id}
+                  templateId={id}
+                  meal={meal}
+                  view={view.meals[i]!}
+                  shape={shapes[i]!}
+                  day={day}
+                  isFirst={i === 0}
+                  isLast={i === meals.length - 1}
+                  onQuantity={changeQuantity}
+                  onRemove={removeItem}
+                  onModeChanged={(mode) => {
+                    // Un menú que se vuelve semanal abre en el lunes, no en la semana entera.
+                    if (!isWeekly && mode === "PER_DAY") setDay("MON");
+                  }}
+                />
+              ))
             )}
-          </div>
-
-          <aside className="space-y-4 max-lg:mt-8 max-lg:px-2 lg:pb-8 lg:[div:empty+div+&]:pt-6">
-            {notes ? <p className="whitespace-pre-line text-pretty text-body text-muted-foreground-vibrant [overflow-wrap:anywhere]">{notes}</p> : null}
-            <PlanSectionsEditor kind="template" ownerId={id} sections={sections} variant="plain" />
-            <div className="space-y-1 text-pretty text-callout tabular-nums text-muted-foreground">
-              {shape.missing === "QUANTITIES" ? <p>{PLAN_IMPORT_TEXT.noQuantities("template")}</p> : null}
-              <p>{[fiber, imported, edited].filter(Boolean).join(" · ")}</p>
+            <AddMeal ref={addMealRef} templateId={id} names={meals.map(({ name }) => name)} onAdded={goToNext} />
+            <div data-part data-flip={sections.length > 0 ? "texts" : undefined} className="border-t border-border pt-5">
+              <PlanSectionsEditor kind="template" ownerId={id} sections={sections} variant="plain" />
             </div>
-          </aside>
+          </DaySwap>
+          <p data-tool className="mt-6 text-pretty text-subheadline text-muted-foreground">{[fiber, imported, edited].filter(Boolean).join(" · ")}</p>
         </div>
-      </Tabs.Root>
+      </MenuPane>
 
-      <AddMealDialog
-        open={addingMeal}
-        onClose={() => setAddingMeal(false)}
-        onAdded={() => {
-          pickNext();
-          if (showWeek) setSelected("MON");
-        }}
-        templateId={id}
-      />
-      <RecipePickerSheet
-        open={pickerOpen}
-        onOpenChange={setPickerOpen}
-        kind="template"
-        ownerId={id}
-        meals={meals}
-        mealId={picker?.mealId ?? null}
-        focusDay={picker?.day ?? null}
-        target={null}
-      />
       {day ? (
         <CopyDayDialog
           open={copyVariant !== null}
@@ -291,7 +276,7 @@ export function TemplateEditor({ template, meals: saved, foods, measures, sectio
           }}
           variant={copyVariant ?? "to-others"}
           day={day}
-          loadedDays={weekly.loadedDays}
+          loadedDays={loadedDays}
           onConfirm={(source, to) => run(() => copyDayAction({ kind: "template", ownerId: id, from: source, to }), copiedDayMessage(source, to))}
         />
       ) : null}
@@ -299,52 +284,81 @@ export function TemplateEditor({ template, meals: saved, foods, measures, sectio
   );
 }
 
-const sideOf = (from: number, to: number) => Math.sign(to - from) as Side;
-
 /**
- * La comida elegida. `onSide`: de qué lado llega. `pickNext`: elige la
- * próxima que aparezca, para que la recién agregada quede abierta.
+ * Tocando «+» varias veces seguidas se guarda de a una: mientras una está en camino solo cuenta la última. Todas esperan a que quede
+ * guardada, y si no se puede se avisa una vez.
  */
-function useMeal(meals: readonly TemplateMealView[], initial: string | null, onSide: (side: Side) => void) {
-  const [picked, setPicked] = useState(initial);
-  const [known, setKnown] = useState<ReadonlySet<string> | null>(null);
-  const meal = meals.find(({ id }) => id === picked) ?? meals[0] ?? null;
+function useLatest(send: (item: TemplateItem, quantity: number) => Promise<{ ok: true } | { ok: false; error: string }>) {
+  const track = useTrackSave();
+  const going = useRef(new Map<string, { latest: number; saved: Promise<void> }>());
+  const dropped = useRef(new Map<string, (() => void) | null>());
+  const save = (item: TemplateItem, quantity: number): Promise<void> => {
+    const now = going.current.get(item.id);
+    if (now) {
+      now.latest = quantity;
+      return now.saved;
+    }
+    const next = { latest: quantity, saved: Promise.resolve() };
+    const untilLatest = async () => {
+      for (;;) {
+        const sent = next.latest;
+        const result = await send(item, sent);
+        if (dropped.current.has(item.id)) {
+          if (!result.ok || next.latest !== sent) dropped.current.set(item.id, () => void save(item, next.latest));
+          return { ok: true as const };
+        }
+        if (!result.ok || next.latest === sent) return result;
+      }
+    };
+    going.current.set(item.id, next);
+    next.saved = track(untilLatest()).then((result) => {
+      going.current.delete(item.id);
+      if (!result.ok) notify.error(result.error);
+    });
+    return next.saved;
+  };
+  return {
+    save,
+    /** Se quita el alimento; `undo` si al final no se pudo, y guarda la cantidad que había quedado. */
+    drop(itemId: string) {
+      dropped.current.set(itemId, null);
+      return {
+        undo() {
+          const resume = dropped.current.get(itemId);
+          dropped.current.delete(itemId);
+          resume?.();
+        },
+      };
+    },
+  };
+}
 
-  function pick(id: string) {
-    const at = (of: string | undefined) => meals.findIndex((other) => other.id === of);
-    onSide(sideOf(at(meal?.id), at(id)));
-    setPicked(id);
-  }
-
+/** Lleva a una comida: la trae a la vista y deja el foco en su «Agregar», o lo abre. `goToNext`: a la próxima que aparezca. */
+function useGoToMeal(meals: readonly TemplateMeal[], day: Weekday | null, leaveWeek: (() => void) | null) {
+  const [target, setTarget] = useState<{ id: string; open: boolean } | null>(null);
+  const known = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {
-    const added = known && meals.find(({ id }) => !known.has(id));
+    const added = known.current && meals.find(({ id }) => !known.current!.has(id));
     if (!added) return;
-    setKnown(null);
-    pick(added.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando cambian las comidas.
-  }, [meals, known]);
-
-  return { meal, picked, pick, pickNext: () => setKnown(new Set(meals.map(({ id }) => id))) };
-}
-
-/** ?comida= y ?dia=, sin pedir nada al servidor. `live`: se está arrastrando. */
-function useAddress(comida: string | null, dia: string | null, live: boolean) {
-  const [writer] = useState(() => addressWriter(() => window.location.href, (href) => window.history.replaceState(null, "", href)));
-  useEffect(() => writer.update({ comida, dia }, live), [writer, comida, dia, live]);
-  useEffect(() => writer.cancel, [writer]);
-}
-
-/** `passed`: la franja ya quedó arriba de lo que se ve. `endRef` va justo debajo de ella. */
-function useBandPassed() {
-  const endRef = useRef<HTMLDivElement>(null);
-  const [passed, setPassed] = useState(false);
+    known.current = null;
+    setTarget({ id: added.id, open: false });
+    leaveWeek?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando aparece una comida.
+  }, [meals]);
   useEffect(() => {
-    if (!endRef.current) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry) setPassed(!entry.isIntersecting && entry.boundingClientRect.top < window.innerHeight / 2);
-    }, { rootMargin: "-56px 0px 0px" }); // lo que tapa la barra del panel
-    observer.observe(endRef.current);
-    return () => observer.disconnect();
-  }, []);
-  return { endRef, passed };
+    if (!target) return;
+    const meal = document.getElementById(`meal-${target.id}`);
+    const add = meal?.querySelector<HTMLButtonElement>("[data-add-to-meal]");
+    if (!meal || !add) return;
+    setTarget(null);
+    if (target.open) return add.click();
+    meal.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    add.focus({ preventScroll: true });
+  }, [target, day, meals]);
+  return {
+    goTo: (id: string | null, open = false) => setTarget(id === null ? null : { id, open }),
+    goToNext: () => {
+      known.current = new Set(meals.map(({ id }) => id));
+    },
+  };
 }

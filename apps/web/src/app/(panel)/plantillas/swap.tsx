@@ -1,14 +1,15 @@
 "use client";
 
 import { Component, createRef, type ReactNode, type RefObject } from "react";
-import type { Weekday } from "@nutri-bot/core";
-import { WEEKDAYS } from "@nutri-bot/core";
+import { WEEKDAYS, type Weekday } from "@nutri-bot/core";
 import { Pace, arrive, glideFrom, leave, leaveBehind, prefersReducedMotion, settle } from "@/lib/soft-focus";
+import type { MenuPaneHandle } from "./menu-pane";
 
 // Los dos cambios de contenido del menú abierto. Son clases porque hace falta mirar el DOM justo antes de que React lo cambie
 // (getSnapshotBeforeUpdate): de ahí sale la copia que se desenfoca. Lo que se anima se marca en el contenido:
 //   data-part   un bloque; llega escalonado, y si algo de arriba cambia de alto, acompaña.
 //   data-day    lo que cambia con el día, adentro de un bloque.
+//   data-meal   un bloque que es una comida, con su id: editando se agregan, se quitan y cambian de lugar.
 
 const PART = "[data-part]";
 export const MENU = { travel: 8, blur: 12, leave: 220, wait: 75 };
@@ -27,8 +28,8 @@ interface MenuSwapProps {
   index: number;
   /** Donde quedan las copias que se van: por debajo de la barra y sin scroll. */
   layer: RefObject<HTMLElement | null>;
-  /** La barra: su título también cambia de nombre. */
-  chrome: RefObject<HTMLElement | null>;
+  /** El título de su barra también cambia de nombre. */
+  pane: RefObject<MenuPaneHandle | null>;
   /** En el teléfono el menú se cambia tapado: no hay nada que mostrar. */
   still: boolean;
   /** Con el contenido nuevo ya puesto y antes de mostrarlo: volver arriba. */
@@ -54,7 +55,7 @@ export class MenuSwap extends Component<MenuSwapProps> {
     }
     // Si el anterior todavía se está yendo, termina de irse: sacarlo de golpe se vería como un parpadeo.
     const reduced = prefersReducedMotion();
-    const chrome = this.props.chrome.current;
+    const chrome = this.props.pane.current?.bar;
     const named = chrome?.hasAttribute("data-titled") ? chrome.querySelector<HTMLElement>("[data-bar-title]") : null;
     this.name = named && chrome && !reduced ? leaveBehind(named, chrome) : null;
     return { ghost: reduced ? null : leaveBehind(host, layer, PART), name: this.name, still: false };
@@ -88,38 +89,64 @@ export class MenuSwap extends Component<MenuSwapProps> {
   }
 }
 
-type DayBefore = { tops: number[]; ghosts: HTMLElement[]; still: boolean };
+interface DaySwapProps {
+  menu: string;
+  /** null: la semana entera. */
+  day: Weekday | null;
+  /** Las comidas, en su orden (editando). */
+  order?: readonly string[];
+  className?: string;
+  children: ReactNode;
+}
+type DayBefore = { tops: Map<Element, number>; still: boolean };
 
-/** De un día a otro: cambia solo lo que es de ese día, desde su lado; lo que se repite se queda, y lo de abajo acompaña. */
-export class DaySwap extends Component<{ menu: string; day: Weekday; className?: string; children: ReactNode }> {
+/**
+ * De un día a otro: cambia solo lo que es de ese día, desde su lado; lo que se repite se queda, y lo de abajo acompaña. Y lo mismo si
+ * cambian las comidas: la nueva toma el foco, la que se borra lo pierde y las demás van a su nuevo lugar.
+ */
+export class DaySwap extends Component<DaySwapProps> {
   private host = createRef<HTMLDivElement>();
   private pace = new Pace();
   private ghosts: HTMLElement[] = [];
 
-  getSnapshotBeforeUpdate(prev: DaySwap["props"]): DayBefore | null {
+  getSnapshotBeforeUpdate(prev: DaySwapProps): DayBefore | null {
+    const { menu, day, order } = this.props;
     const host = this.host.current;
-    if (!host || (prev.day === this.props.day && prev.menu === this.props.menu)) return null;
+    const sameDay = prev.day === day;
+    if (!host || (sameDay && prev.menu === menu && prev.order?.join() === order?.join())) return null;
     for (const ghost of this.ghosts) ghost.remove();
     this.ghosts = [];
-    if (prev.menu !== this.props.menu) return null;
-    const hurried = this.pace.hurried();
-    const tops = all(host, PART).map((part) => part.getBoundingClientRect().top);
-    if (!hurried && !prefersReducedMotion()) this.ghosts = all(host, "[data-day]").map((el) => leaveBehind(el, el.parentElement!));
-    return { tops, ghosts: this.ghosts, still: hurried };
+    if (prev.menu !== menu) return null;
+    const still = this.pace.hurried();
+    const parts = all(host, PART);
+    const tops = new Map(parts.map((part) => [part as Element, part.getBoundingClientRect().top]));
+    if (!still && !prefersReducedMotion()) {
+      const going = sameDay ? parts.filter(({ dataset }) => dataset.meal !== undefined && !order?.includes(dataset.meal)) : all(host, "[data-day]");
+      this.ghosts = going.map((el) => leaveBehind(el, sameDay ? host : el.parentElement!));
+    }
+    return { tops, still };
   }
 
-  componentDidUpdate(prev: DaySwap["props"], _state: unknown, before: DayBefore | null) {
+  componentDidUpdate(prev: DaySwapProps, _state: unknown, before: DayBefore | null) {
     const host = this.host.current;
     if (!before || !host) return;
-    const parts = all(host, PART);
-    const changing = all(host, "[data-day]").filter((el) => !this.ghosts.includes(el));
+    const isGhost = (el: HTMLElement) => this.ghosts.some((ghost) => ghost.contains(el));
+    const parts = all(host, PART).filter((el) => !isGhost(el));
+    const sameDay = prev.day === this.props.day;
+    const changing = sameDay ? parts.filter((part) => !before.tops.has(part)) : all(host, "[data-day]").filter((el) => !isGhost(el));
     [...parts, ...changing].forEach(settle);
     if (before.still) return;
-    const side = WEEKDAYS.indexOf(this.props.day) < WEEKDAYS.indexOf(prev.day) ? -1 : 1;
     const tops = parts.map((part) => part.getBoundingClientRect().top);
-    parts.forEach((part, i) => glideFrom(part, 0, before.tops[i]! - tops[i]!));
-    changing.forEach((el) => arrive(el, { x: side * DAY.travel, y: 0, blur: DAY.blur }, DAY.wait));
-    for (const ghost of before.ghosts) leave(ghost, { x: side * -DAY.travel, y: 0, blur: DAY.blur }, DAY.leave);
+    parts.forEach((part, i) => {
+      const top = before.tops.get(part);
+      if (top !== undefined) glideFrom(part, 0, top - tops[i]!);
+    });
+    const at = (day: Weekday | null) => (day === null ? -1 : WEEKDAYS.indexOf(day));
+    const side = sameDay ? 0 : at(this.props.day) < at(prev.day) ? -1 : 1;
+    // Una comida que se agrega no reemplaza a otra: esperar sería mostrar un hueco.
+    const wait = this.ghosts.length > 0 ? DAY.wait : 0;
+    for (const el of changing) arrive(el, { x: side * DAY.travel, y: 0, blur: DAY.blur }, wait);
+    for (const ghost of this.ghosts) leave(ghost, { x: side * -DAY.travel, y: 0, blur: DAY.blur }, DAY.leave);
   }
 
   render() {
