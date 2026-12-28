@@ -39,3 +39,13 @@ export function rowHasContent(r: {
 }): boolean {
   return Boolean(r.foodId) || r.label.trim() !== "" || r.grams.trim() !== "" || r.household.trim() !== "" || r.noQuantity;
 }
+
+/** No se pudo guardar: lo dice el servidor o, si no hubo respuesta, el formulario. */
+export const SAVE_ERROR = "No se pudo guardar la receta. Probá de nuevo.";
+
+/** La pregunta antes de perder lo que se cargó. */
+export const LEAVE_RECIPE = {
+  title: "¿Salir sin guardar?",
+  description: "Los cambios de esta receta se van a perder.",
+  confirmLabel: "Salir sin guardar",
+};
