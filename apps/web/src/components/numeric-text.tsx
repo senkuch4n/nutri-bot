@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils";
 
 /** Lo que tarda cada cifra después de la anterior, en ms. */
 const STEP = 18;
+/** Lo que tarda en irse una cifra y lo que espera la nueva, en ms: se cruzan cuando las dos están borrosas. */
+const LEAVE = 170;
+const WAIT = 50;
 
 /**
  * Un número que cambia cifra por cifra: la que cambia sale desenfocándose y la nueva toma su lugar, hacia arriba si sube y hacia
@@ -31,7 +34,7 @@ export function NumericText({ value, text, className, children }: { value: numbe
     if (!was || pace.hurried() || prefersReducedMotion()) return;
 
     const side = value >= was.value ? 1 : -1;
-    const travel = { y: side * height * 0.4, blur: 5 };
+    const travel = { y: side * height * 0.4, blur: 6 };
     let changed = 0;
     // Las que salen, desde donde estaban: el punto es más angosto y corre a las que siguen.
     [...was.text].forEach((char, i) => {
@@ -40,10 +43,10 @@ export function NumericText({ value, text, className, children }: { value: numbe
       old.textContent = char;
       old.dataset.old = "";
       Object.assign(old.style, { left: `${was.lefts[i]}px`, width: "auto" });
-      leave(old, { x: 0, y: -travel.y, blur: travel.blur });
+      leave(old, { x: 0, y: -travel.y, blur: travel.blur }, LEAVE);
     });
     slots.forEach((slot, i) => {
-      if (was.text[i] !== text[i]) arrive(slot.firstElementChild!, { x: 0, ...travel }, changed++ * STEP);
+      if (was.text[i] !== text[i]) arrive(slot.firstElementChild!, { x: 0, ...travel }, WAIT + changed++ * STEP);
     });
     if (unit) glideFrom(unit, was.width - width + shift, 0, true);
   }, [text, value, pace]);

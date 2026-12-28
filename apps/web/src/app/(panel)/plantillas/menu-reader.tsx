@@ -64,7 +64,7 @@ export function MenuReader({ menu, index, still, onBack, readerRef, scrollerRef 
           onSwap={toTop}
           className="menu-column px-4 pb-10 pt-2 md:px-6 md:pb-12 md:pt-4 min-[1200px]:px-10"
         >
-          <MenuPage menu={menu} still={still} day={day} onDay={(next) => setChoice({ menu: menu.id, day: next })} />
+          <MenuPage menu={menu} day={day} onDay={(next) => setChoice({ menu: menu.id, day: next })} />
         </MenuSwap>
       </div>
       <div ref={layer} className="pointer-events-none absolute inset-0 z-[1] overflow-clip" />
@@ -103,7 +103,7 @@ function ReaderChrome({ ref, menu, still, day, onBack }: { ref: RefObject<HTMLDi
   );
 }
 
-function MenuPage({ menu, still, day, onDay }: { menu: MenuView; still: boolean; day: Weekday; onDay: (day: Weekday) => void }) {
+function MenuPage({ menu, day, onDay }: { menu: MenuView; day: Weekday; onDay: (day: Weekday) => void }) {
   const { shape, title, draft, notes, meals, texts } = menu;
   const pending = menuPending(menu);
   const byDay = menu.days !== null && !isBlank(menu);
@@ -115,8 +115,8 @@ function MenuPage({ menu, still, day, onDay }: { menu: MenuView; still: boolean;
       {shape.kcal === null ? (
         <p data-part className="mt-2 flex min-h-[2.125rem] items-center text-body text-muted-foreground">{PLAN_SHAPE_TEXT.missing[shape.missing ?? "QUANTITIES"]}</p>
       ) : (
-        <p data-part data-keep className="mt-2 text-body text-muted-foreground">
-          <NumericText key={still ? menu.id : "kcal"} value={shape.kcal} text={formatPlanKcal(shape.kcal)} className="text-title-1 font-medium text-foreground">
+        <p data-part className="mt-2 text-body text-muted-foreground">
+          <NumericText key={menu.id} value={shape.kcal} text={formatPlanKcal(shape.kcal)} className="text-title-1 font-medium text-foreground">
             <span className="whitespace-pre"> {menuUnit(menu)}</span>
           </NumericText>
         </p>

@@ -8,19 +8,18 @@ import { Pace, arrive, glideFrom, leave, leaveBehind, prefersReducedMotion, sett
 // Los dos cambios de contenido del menú abierto. Son clases porque hace falta mirar el DOM justo antes de que React lo cambie
 // (getSnapshotBeforeUpdate): de ahí sale la copia que se desenfoca. Lo que se anima se marca en el contenido:
 //   data-part   un bloque; llega escalonado, y si algo de arriba cambia de alto, acompaña.
-//   data-keep   el bloque que sigue siendo el mismo de un menú a otro (sus kcal): viaja, no se reemplaza.
 //   data-day    lo que cambia con el día, adentro de un bloque.
 
 const PART = "[data-part]";
-const MENU = { travel: 14, blur: 8 };
-const DAY = { travel: 12, blur: 6 };
+export const MENU = { travel: 8, blur: 12, leave: 220, wait: 75 };
+export const DAY = { travel: 8, blur: 10, leave: 170, wait: 50 };
 /** Lo que tarda cada bloque después del anterior, en ms; los que siguen al último llegan con él. */
-const STEP = 18;
+const STEP = 6;
 const LAST = 5;
 
 const all = (root: ParentNode, selector: string) => [...root.querySelectorAll<HTMLElement>(selector)];
 
-type MenuBefore = { ghost: HTMLElement | null; name: HTMLElement | null; keepTop: number | null; still: boolean };
+type MenuBefore = { ghost: HTMLElement | null; name: HTMLElement | null; still: boolean };
 
 interface MenuSwapProps {
   id: string;
@@ -38,7 +37,7 @@ interface MenuSwapProps {
   children: ReactNode;
 }
 
-/** De un menú a otro: el anterior se desenfoca y el nuevo toma el foco, bloque por bloque. */
+/** De un menú a otro: el anterior se desenfoca entero y, ya ilegible, se funde en el nuevo, que toma el foco. */
 export class MenuSwap extends Component<MenuSwapProps> {
   private host = createRef<HTMLDivElement>();
   private pace = new Pace();
@@ -48,16 +47,17 @@ export class MenuSwap extends Component<MenuSwapProps> {
     const [host, layer] = [this.host.current, this.props.layer.current];
     if (prev.id === this.props.id || !host || !layer) return null;
     const hurried = this.pace.hurried();
-    layer.replaceChildren();
     this.name?.remove();
-    if (this.props.still || hurried) return { ghost: null, name: null, keepTop: null, still: true };
+    if (this.props.still || hurried) {
+      layer.replaceChildren();
+      return { ghost: null, name: null, still: true };
+    }
+    // Si el anterior todavía se está yendo, termina de irse: sacarlo de golpe se vería como un parpadeo.
     const reduced = prefersReducedMotion();
     const chrome = this.props.chrome.current;
     const named = chrome?.hasAttribute("data-titled") ? chrome.querySelector<HTMLElement>("[data-bar-title]") : null;
     this.name = named && chrome && !reduced ? leaveBehind(named, chrome) : null;
-    const keep = host.querySelector<HTMLElement>("[data-keep]")?.getBoundingClientRect();
-    const seen = keep !== undefined && keep.bottom > layer.getBoundingClientRect().top;
-    return { ghost: reduced ? null : leaveBehind(host, layer, PART), name: this.name, keepTop: seen ? keep.top : null, still: false };
+    return { ghost: reduced ? null : leaveBehind(host, layer, PART), name: this.name, still: false };
   }
 
   componentDidUpdate(prev: MenuSwapProps, _state: unknown, before: MenuBefore | null) {
@@ -73,16 +73,10 @@ export class MenuSwap extends Component<MenuSwapProps> {
     let order = 0;
     parts.forEach((part, i) => {
       if (tops[i]! > bottom) return;
-      if (part.dataset.keep !== undefined && before.keepTop !== null) {
-        const old = before.ghost?.querySelector<HTMLElement>("[data-keep]");
-        if (old) old.style.visibility = "hidden";
-        glideFrom(part, 0, before.keepTop - tops[i]!);
-        return;
-      }
-      arrive(part, { x: 0, y: side * MENU.travel, blur: MENU.blur }, Math.min(order++, LAST) * STEP);
+      arrive(part, { x: 0, y: side * MENU.travel, blur: MENU.blur }, MENU.wait + Math.min(order++, LAST) * STEP);
     });
-    if (before.name) leave(before.name, { x: 0, y: side * -MENU.travel * 0.4, blur: MENU.blur });
-    if (before.ghost) leave(before.ghost, { x: 0, y: side * -MENU.travel * 0.7, blur: MENU.blur });
+    if (before.name) leave(before.name, { x: 0, y: side * -MENU.travel * 0.4, blur: MENU.blur }, MENU.leave);
+    if (before.ghost) leave(before.ghost, { x: 0, y: side * -MENU.travel * 0.7, blur: MENU.blur }, MENU.leave);
   }
 
   render() {
@@ -124,8 +118,8 @@ export class DaySwap extends Component<{ menu: string; day: Weekday; className?:
     const side = WEEKDAYS.indexOf(this.props.day) < WEEKDAYS.indexOf(prev.day) ? -1 : 1;
     const tops = parts.map((part) => part.getBoundingClientRect().top);
     parts.forEach((part, i) => glideFrom(part, 0, before.tops[i]! - tops[i]!));
-    changing.forEach((el) => arrive(el, { x: side * DAY.travel, y: 0, blur: DAY.blur }));
-    for (const ghost of before.ghosts) leave(ghost, { x: side * -DAY.travel, y: 0, blur: DAY.blur });
+    changing.forEach((el) => arrive(el, { x: side * DAY.travel, y: 0, blur: DAY.blur }, DAY.wait));
+    for (const ghost of before.ghosts) leave(ghost, { x: side * -DAY.travel, y: 0, blur: DAY.blur }, DAY.leave);
   }
 
   render() {

@@ -60,15 +60,25 @@ const QUICK = springEasing(0.18);
 /** `linear()` falta en navegadores de antes de 2024: ahí va la curva de siempre. */
 const timing = (spring: typeof STANDARD) =>
   CSS.supports("transition-timing-function", "linear(0, 1)") ? spring : { easing: easings.out, duration: spring.duration / 1.5 };
-const LEAVE_MS = 200;
+
+/**
+ * El desenfoque y la opacidad van cada uno por su curva, para que se vea el foco y no un fundido: lo que se va primero se desenfoca,
+ * todavía entero, y después se apaga; lo que llega se ve enseguida, todavía borroso, y después se enfoca de a poco.
+ */
+export const FOCUS = {
+  leave: { ms: 220, opacity: "cubic-bezier(0.55, 0, 0.7, 1)", blur: "cubic-bezier(0.2, 0.6, 0.4, 1)" },
+  arrive: { opacity: { ms: 130, easing: "ease-out" }, blur: STANDARD },
+};
 
 /** Toma el foco. Con movimiento reducido, solo aparece. */
 export function arrive(el: Element, from: Travel, delay = 0): void {
   settle(el);
   const reduced = prefersReducedMotion();
   const { opacity, ...rest } = arriveFrames(from, reduced);
-  el.animate({ opacity } as PropertyIndexedKeyframes, { duration: reduced ? durations.fade : 220, delay, easing: "ease-out", fill: "backwards" });
-  if (!reduced) el.animate(rest, { ...timing(STANDARD), delay, fill: "backwards" });
+  const { ms, easing } = FOCUS.arrive.opacity;
+  // Sin copia que se vaya, esperar sería mostrar un hueco.
+  el.animate({ opacity } as PropertyIndexedKeyframes, { duration: reduced ? durations.fade : ms, delay: reduced ? 0 : delay, easing, fill: "backwards" });
+  if (!reduced) el.animate(rest, { ...timing(FOCUS.arrive.blur), delay, fill: "backwards" });
 }
 
 /** Va desde donde se lo veía hasta su lugar. `quick`: para lo que tiene que correrse antes de que llegue otra cosa. */
@@ -115,8 +125,10 @@ export function leaveBehind(el: HTMLElement, layer: HTMLElement, parts?: string)
 }
 
 /** Pierde el foco y se va del todo. Es para copias (leaveBehind). */
-export function leave(copy: HTMLElement, to: Travel): void {
-  copy.animate(leaveFrames(to, getComputedStyle(copy)), { duration: LEAVE_MS, easing: easings.out, fill: "forwards" }).finished.then(
+export function leave(copy: HTMLElement, to: Travel, duration = FOCUS.leave.ms): void {
+  const { opacity, ...rest } = leaveFrames(to, getComputedStyle(copy));
+  copy.animate(rest, { duration, easing: FOCUS.leave.blur, fill: "forwards" });
+  copy.animate({ opacity } as PropertyIndexedKeyframes, { duration, easing: FOCUS.leave.opacity, fill: "forwards" }).finished.then(
     () => copy.remove(),
     () => copy.remove(),
   );

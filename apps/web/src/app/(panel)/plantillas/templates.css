@@ -93,6 +93,7 @@
     gap: 1rem;
   }
   .menu-meal > header > div {
+    flex-grow: 1; /* El mismo lugar con cualquier texto: el que se va al cambiar de día no salta. */
     text-align: right;
   }
 }
