@@ -62,6 +62,49 @@
   );
 }
 
+/* Abajo: el mismo degradado de foco, al revés. */
+.edge-foot {
+  position: absolute;
+  inset: auto var(--scrollbar, 0px) 0 0;
+  z-index: 2;
+  height: 4.5rem;
+  pointer-events: none;
+}
+.edge-blur--bottom {
+  inset: 0;
+}
+.edge-blur--bottom > span {
+  inset: var(--end) 0 0;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.2) 0.375rem, rgb(0 0 0 / 0.8) 1.125rem, #000 1.5rem);
+  mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.2) 0.375rem, rgb(0 0 0 / 0.8) 1.125rem, #000 1.5rem);
+}
+.edge-blur--bottom > :nth-child(2) {
+  --end: 0.625rem;
+}
+.edge-blur--bottom > :nth-child(3) {
+  --end: 1.25rem;
+}
+.edge-blur--bottom > :nth-child(4) {
+  --end: 1.875rem;
+}
+.edge-blur--bottom > :nth-child(5) {
+  --end: 2.5rem;
+  top: var(--end);
+}
+.edge-blur--bottom > :nth-child(6) {
+  inset: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+  background: linear-gradient(
+    to top,
+    hsl(var(--background) / 0.92),
+    hsl(var(--background) / 0.78) 25%,
+    hsl(var(--background) / 0.46) 52%,
+    hsl(var(--background) / 0.16) 78%,
+    hsl(var(--background) / 0)
+  );
+}
+
 /* Sin blur, o si se pidió menos transparencia o más contraste: una barra sólida que termina donde termina el cromo. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .edge-blur > :nth-child(6) {
@@ -81,5 +124,11 @@
 @media (prefers-contrast: more) {
   .edge-blur > :nth-child(6) {
     box-shadow: 0 1px 0 hsl(var(--input));
+  }
+}
+/* Abajo no hay nada escrito encima: con menos transparencia o más contraste, el contenido llega nítido hasta el borde. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .edge-foot {
+    display: none;
   }
 }

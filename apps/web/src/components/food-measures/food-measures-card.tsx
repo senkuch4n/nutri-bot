@@ -18,7 +18,7 @@ import { MeasureFormDialog, type MeasureDialogFood } from "./measure-form-dialog
 import type { FoodMeasureView, MeasurePrefill } from "./types";
 
 // `initial` se conserva al cerrar: el título no cambia durante la animación de salida.
-type DialogState = { open: boolean; initial?: FoodMeasureView | MeasurePrefill };
+type DialogState = { open: boolean; origin: HTMLElement | null; initial?: FoodMeasureView | MeasurePrefill };
 
 /**
  * "Pasar a medida": si parseUnitHint lee el texto ("1 taza ≈ 180 g", también N ≠ 1 con la división de
@@ -52,7 +52,7 @@ export function FoodMeasuresCard({
   className?: string;
 }) {
   const legacyHint = measures.length === 0 && unitHint?.trim() ? unitHint.trim() : null;
-  const [dialog, setDialog] = useState<DialogState>({ open: false });
+  const [dialog, setDialog] = useState<DialogState>({ open: false, origin: null });
   const [pending, startTransition] = useTransition();
   const confirm = useConfirm();
 
@@ -89,7 +89,7 @@ export function FoodMeasuresCard({
               <Button
                 variant="secondary"
                 className="mt-3 h-11"
-                onClick={() => setDialog({ open: true, initial: legacyMeasurePrefill(legacyHint) })}
+                onClick={(event) => setDialog({ open: true, origin: event.currentTarget, initial: legacyMeasurePrefill(legacyHint) })}
               >
                 {MEASURE_TEXT.legacyButton}
               </Button>
@@ -97,7 +97,7 @@ export function FoodMeasuresCard({
           ) : (
             <p className="text-subheadline text-muted-foreground">{MEASURE_TEXT.empty}</p>
           )}
-          <Button size="lg" variant={legacyHint ? "secondary" : undefined} onClick={() => setDialog({ open: true })}>
+          <Button size="lg" variant={legacyHint ? "secondary" : undefined} onClick={(event) => setDialog({ open: true, origin: event.currentTarget })}>
             <Plus aria-hidden />
             {MEASURE_TEXT.addButton}
           </Button>
@@ -135,7 +135,7 @@ export function FoodMeasuresCard({
                   <Button
                     variant="ghost"
                     className="h-11"
-                    onClick={() => setDialog({ open: true, initial: m })}
+                    onClick={(event) => setDialog({ open: true, origin: event.currentTarget, initial: m })}
                     aria-label={`${MEASURE_TEXT.edit} ${m.name}`}
                   >
                     {MEASURE_TEXT.edit}
@@ -153,7 +153,7 @@ export function FoodMeasuresCard({
               </li>
             ))}
           </ul>
-          <Button variant="secondary" size="lg" onClick={() => setDialog({ open: true })}>
+          <Button variant="secondary" size="lg" onClick={(event) => setDialog({ open: true, origin: event.currentTarget })}>
             <Plus aria-hidden />
             {MEASURE_TEXT.addButton}
           </Button>
@@ -162,6 +162,7 @@ export function FoodMeasuresCard({
 
       <MeasureFormDialog
         open={dialog.open}
+        origin={dialog.origin}
         onClose={() => setDialog((d) => ({ ...d, open: false }))}
         food={food}
         initial={dialog.initial}

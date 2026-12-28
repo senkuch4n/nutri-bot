@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MODE } from "@/app/(panel)/plantillas/mode-swap";
 import { DAY, MENU } from "@/app/(panel)/plantillas/swap";
 import { FOCUS, HURRY_MS, Pace, arriveFrames, leaveFrames, springEasing } from "./soft-focus";
 
@@ -69,7 +70,7 @@ const arriving = (ms: number, { wait }: typeof MENU) => ({
   blur: 1 - ease(FOCUS.arrive.blur.easing, (ms - wait) / FOCUS.arrive.blur.duration),
 });
 
-describe.each([["menú", MENU], ["día", DAY]])("lo que se percibe al cambiar de %s", (_name, swap) => {
+describe.each([["menú", MENU], ["día", DAY], ["leer a editar", MODE]])("lo que se percibe al cambiar de %s", (_name, swap) => {
   const times = Array.from({ length: 600 }, (_, ms) => ms);
 
   it("lo que se va se desenfoca antes de apagarse", () => {

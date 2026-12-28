@@ -20,7 +20,7 @@ const render = (initial?: Parameters<typeof MeasureFormBody>[0]["initial"]) =>
   );
 
 describe("MeasureFormBody (HU-018d)", () => {
-  it("nueva: campos, los 16 chips de 44 px, enlace de plural y sin vista previa", () => {
+  it("nueva: campos, los 16 chips (44 px en el teléfono), enlace de plural y sin vista previa", () => {
     const html = render();
     const t = text(html);
     expect(t).toContain("Medida");
@@ -30,11 +30,10 @@ describe("MeasureFormBody (HU-018d)", () => {
     expect(html).toContain('role="group" aria-label="Sugerencias de medidas"');
     const chips = [...html.matchAll(/<button type="button"[^>]*aria-pressed="(true|false)"[^>]*>/g)];
     expect(chips).toHaveLength(16);
-    for (const c of chips) expect(c[0]).toMatch(/\bh-11\b/);
+    for (const c of chips) expect(c[0]).toMatch(/\bmax-md:h-11\b/);
     expect(t).toContain("cda (cucharada)");
     expect(t).not.toContain("= ");
     expect(t).toContain("Guardar");
-    expect(t).toContain("Cancelar");
   });
 
   it("editar: vista previa con el plural automático y la kcal de 1 medida", () => {

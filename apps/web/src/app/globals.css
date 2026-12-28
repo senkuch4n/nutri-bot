@@ -884,8 +884,9 @@
 /* Campo del Asistente: una cápsula de vidrio. Con el foco, una luz recorre el borde una vez y queda un
    borde neutro; mientras responde, la luz no para. */
 .ai-field,
-.ai-lens {
-  /* Vidrio: deja pasar la luz de atrás, más viva, con el canto brillante arriba y abajo. */
+.ai-lens,
+.glass {
+  /* Vidrio (.glass, para cualquier pantalla): deja pasar la luz de atrás, más viva, con el canto brillante arriba y abajo. */
   background: linear-gradient(180deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.38));
   backdrop-filter: blur(1.5rem) saturate(1.9);
   box-shadow:
@@ -1019,7 +1020,8 @@
 }
 @media (prefers-reduced-transparency: reduce) {
   .ai-field,
-  .ai-lens {
+  .ai-lens,
+  .glass {
     background: #fff;
     backdrop-filter: none;
   }
@@ -1035,7 +1037,8 @@
   }
 }
 @media (prefers-contrast: more) {
-  .ai-field {
+  .ai-field,
+  .glass {
     box-shadow: 0 0 0 1px hsl(var(--input));
   }
   .group\/ask:focus-within .ai-field {
@@ -1043,7 +1046,8 @@
   }
 }
 @media (forced-colors: active) {
-  .ai-field {
+  .ai-field,
+  .glass {
     border: 1px solid;
   }
   .group\/ask:focus-within .ai-field {
@@ -1135,6 +1139,347 @@
     opacity: 0;
     transform: translateX(var(--from, 0));
   }
+}
+/* ─── Recetas ─── Lo que corre sin esperar a que cargue nada: la llegada y el puntero sobre los estantes.
+   --landing es el resorte de lib/motion con el rebote de lo que aterriza (recipes-motion.ts, springCurve(0.2)). */
+.recipe-panel,
+[data-shelves],
+.recipe-cascade {
+  --landing: linear(0, 0.057, 0.188, 0.344, 0.498, 0.635, 0.749, 0.837, 0.903, 0.949, 0.98, 0.999, 1.009, 1.014, 1.015, 1.014, 1.012, 1.01, 1.008, 1.005, 1);
+}
+/* El modal de «Nueva receta» (new-recipe-modal.tsx) nace de un botón negro, que es la misma píldora de la tarjeta: `--ink` es cuánto
+   le queda de botón. Lo de adentro (recipe-composer.tsx) se escribe donde se va a leer: en reposo el campo es el texto, y al usarlo su
+   superficie apenas se aclara. El cursor, en el verde de la marca, dice dónde se está; el anillo es para quien recorre con Tab. */
+/* De negro a blanco pasa por el verde: por el gris se vería sucio. */
+.recipe-pill {
+  background-color: color-mix(
+    in srgb,
+    hsl(var(--foreground)) clamp(0%, (var(--ink) - 0.5) * 200%, 100%),
+    color-mix(in srgb, oklch(0.62 0.11 var(--brand-hue)) clamp(0%, var(--ink) * 200%, 100%), rgb(255 255 255 / 0.75))
+  );
+  color: color-mix(in srgb, hsl(var(--background)) clamp(0%, (var(--ink) - 0.25) * 400%, 100%), hsl(var(--foreground)));
+}
+/* Los márgenes del lado blanco: en el diálogo, en la hoja del celular y con poco alto. */
+.recipe-composer {
+  --side-x: 2rem;
+  --side-edge: 2rem;
+  --side-top: 2.5rem;
+  --side-bottom: 2rem;
+  --search-top: 1.5rem;
+  --rows-top: 5.25rem;
+  --part-top: 1rem;
+  caret-color: var(--brand);
+}
+.recipe-composer:is([data-sheet], [data-low]) {
+  --search-top: 0.75rem;
+  --rows-top: 4.25rem;
+  --part-top: 0.25rem;
+}
+.recipe-composer[data-sheet] {
+  --side-x: 1.25rem;
+  --side-edge: 1rem;
+  --side-top: 1rem;
+  --side-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+.recipe-composer[data-low] {
+  --side-x: 1.5rem;
+  --side-edge: 1.5rem;
+  --side-top: 1.5rem;
+  --side-bottom: 1rem;
+}
+.recipe-field {
+  outline: none;
+  transition: background-color var(--duration-hover) var(--ease-out);
+}
+.recipe-field-soft {
+  background-color: #f5f4f7;
+}
+.recipe-field-brand {
+  background-color: oklch(0.48 0.11 var(--brand-hue) / 0.08);
+}
+.recipe-field:is(:hover, :focus, :focus-within) {
+  background-color: oklch(0.48 0.11 var(--brand-hue) / 0.06);
+}
+.recipe-field-brand:is(:hover, :focus) {
+  background-color: oklch(0.48 0.11 var(--brand-hue) / 0.11);
+}
+/* La cantidad que falta se ve como el lugar donde va. */
+.recipe-amount[data-empty] {
+  margin-left: 0;
+  background-color: oklch(0.48 0.11 var(--brand-hue) / 0.09);
+}
+/* La medida casera, igual al crear la receta y al leerla. Mide siempre lo mismo: con el puntero encima o escribiendo solo cambia el
+   tono. Vacía es una invitación, más tenue. */
+.recipe-measure {
+  max-width: 100%;
+  border-radius: 0.75rem;
+  padding: 0.125rem 0.625rem;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+  letter-spacing: -0.006em;
+  color: oklch(0.38 0.05 var(--brand-hue));
+  background-color: oklch(0.48 0.11 var(--brand-hue) / 0.09);
+}
+.recipe-measure:is(:hover, :focus-within) {
+  background-color: oklch(0.48 0.11 var(--brand-hue) / 0.13);
+}
+.recipe-measure-empty {
+  background-color: oklch(0.48 0.11 var(--brand-hue) / 0.04);
+}
+.recipe-measure-empty:is(:hover, :focus-within) {
+  background-color: oklch(0.48 0.11 var(--brand-hue) / 0.09);
+}
+/* El nombre es el título de la tarjeta: no tiene superficie propia. */
+.recipe-field-title:is(:hover, :focus-within) {
+  background-color: transparent;
+}
+.recipe-field-title textarea::placeholder {
+  color: oklch(0.43 0.045 var(--brand-hue));
+}
+/* El campo del primer ingrediente es parte de la tarjeta: blanco, sin borde. */
+.recipe-first {
+  background-color: rgb(255 255 255 / 0.82);
+  transition: background-color var(--duration-hover) var(--ease-out);
+}
+.recipe-first:is(:hover, :focus-within) {
+  background-color: rgb(255 255 255 / 0.96);
+}
+.recipe-field:is([aria-invalid="true"], :has([aria-invalid="true"])),
+.recipe-stepper[data-invalid] {
+  background-color: hsl(var(--destructive) / 0.08);
+}
+.recipe-field-title:has([aria-invalid="true"]) {
+  background-color: transparent;
+}
+.recipe-composer[data-tabbing] :is(.recipe-field:is(:focus, :focus-within), .recipe-first:focus-within, .recipe-stepper:has(input:focus)) {
+  box-shadow: 0 0 0 2px var(--brand);
+}
+.recipe-composer[data-tabbing] .recipe-field-title:focus-within {
+  overflow: visible;
+  border-radius: 0.5rem;
+  box-shadow: 0 0 0 0.5rem rgb(255 255 255 / 0.4), 0 0 0 calc(0.5rem + 2px) var(--brand);
+}
+/* Los bordes de la columna: lo que se enfoca queda más adentro. */
+.recipe-composer :is(input, textarea, button) {
+  scroll-margin-block: 1rem 2rem;
+}
+.recipe-composer .recipe-part [role="combobox"] {
+  scroll-margin-block: 1rem 17rem;
+}
+/* Las partes del lado blanco, de a una. La que se va ya casi no se ve cuando aparece la otra. */
+.recipe-part {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(calc(var(--way, 0) * 0.625rem));
+  transition:
+    opacity 70ms ease-out,
+    transform 250ms var(--ease-out),
+    visibility 0s 70ms;
+}
+.recipe-part[data-on] {
+  visibility: inherit;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 170ms ease-out 30ms,
+    transform 300ms var(--ease-out) 20ms;
+}
+/* Lo que scrollea se funde en los bordes en lugar de cortarse. */
+.recipe-part[data-part] {
+  mask-image: linear-gradient(to bottom, transparent, black 0.75rem, black calc(100% - 1.5rem), transparent);
+}
+.recipe-missing {
+  position: absolute;
+  left: calc(100% + 0.375rem);
+  top: 50%;
+  width: 0.375rem;
+  height: 0.375rem;
+  margin-top: -0.125rem;
+  border-radius: 9999px;
+  background-color: var(--brand);
+  transition:
+    transform 200ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+@media (max-width: 1023px) {
+  .recipe-missing {
+    left: calc(100% + 0.125rem);
+    top: 0.25rem;
+  }
+}
+.recipe-why {
+  position: relative;
+  margin-left: -0.5rem;
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: hsl(var(--muted-foreground));
+  transition: color var(--duration-hover) var(--ease-out);
+}
+.recipe-why::after {
+  content: "";
+  position: absolute;
+  inset: -0.5rem 0;
+}
+.recipe-why:hover {
+  color: hsl(var(--foreground));
+}
+.recipe-why:focus-visible {
+  outline: 2px solid var(--brand);
+}
+.recipe-link {
+  position: relative;
+  border-radius: 0.5rem;
+  padding-block: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--brand);
+}
+.recipe-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.recipe-link:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+/* Tipo, momentos y etiquetas: chicas y suaves. `ChipGroup` no recibe clases. */
+.recipe-picks div:has(> button) {
+  gap: 0.375rem;
+}
+.recipe-picks button[data-state] {
+  height: 2.125rem;
+  border-color: transparent;
+  padding-inline: 0.875rem;
+  background-color: #f5f4f7;
+  font-weight: 400;
+  transition:
+    background-color var(--duration-hover) var(--ease-out),
+    color var(--duration-hover) var(--ease-out),
+    transform var(--duration-release) var(--ease-out);
+}
+.recipe-picks button[data-state]:active {
+  transform: scale(0.96);
+}
+.recipe-picks button[data-state][data-state="on"] {
+  background-color: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 500;
+}
+.recipe-picks span[id] {
+  font-weight: 400;
+  color: hsl(var(--muted-foreground));
+}
+.recipe-step {
+  animation: recipe-cascade 220ms var(--ease-out) backwards;
+}
+.recipe-options {
+  animation: home-fade 120ms var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .recipe-step {
+    animation-name: home-fade;
+  }
+  .recipe-picks button[data-state]:active {
+    transform: none;
+  }
+}
+/* El foco que movió la pantalla sin que se use el teclado (focus-ring.ts). */
+[data-quiet-focus]:focus-visible {
+  outline: none !important;
+}
+/* La nube se inclina hacia la barra elegida. `translate` y no `transform`: ese es de Motion, que la lleva hacia el puntero. */
+.recipe-panel > .brand-cloud {
+  translate: calc(var(--lean, 0) * 9%) 0;
+  transition: translate 560ms var(--ease-out);
+}
+/* La llegada: el marco del panel no se mueve; se despierta lo de adentro. */
+.recipe-panel-enter {
+  animation: home-fade 200ms var(--ease-out) backwards;
+}
+.recipe-panel-enter > .brand-cloud {
+  animation: recipe-wake 860ms var(--ease-out) backwards;
+}
+@keyframes recipe-wake {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+.recipe-bar-enter {
+  animation: recipe-rise 560ms var(--landing) calc(70ms + var(--i) * 80ms) backwards;
+}
+.recipe-grams-enter {
+  animation-name: recipe-rise-grams;
+}
+@keyframes recipe-rise {
+  from {
+    transform: translateY(var(--rise));
+  }
+}
+@keyframes recipe-rise-grams {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rise));
+  }
+}
+/* Las barritas de los estantes: crecen en una ola al llegar, se estiran una tras otra al apuntarlas y ceden al apretar. */
+.recipe-mark {
+  transform-origin: 50% 100%;
+  transition: transform 260ms var(--ease-out);
+}
+.recipe-mark-enter {
+  animation: recipe-grow 440ms var(--landing) calc(120ms + var(--wave) * 24ms + var(--bar) * 24ms) backwards;
+}
+@keyframes recipe-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-recipe]:hover .recipe-mark {
+    transform: scaleY(1.14);
+    transition: transform 440ms var(--landing) calc(var(--bar) * 40ms);
+  }
+}
+[data-recipe]:active .recipe-mark {
+  transform: scaleY(0.86);
+  transition: transform 100ms var(--ease-out);
+}
+/* Los ingredientes y los pasos, de a uno. En el celular ya se mueve la página entera. */
+@media (min-width: 768px) {
+  .recipe-cascade {
+    animation: recipe-cascade 280ms var(--ease-out) calc(20ms + var(--i, 0) * 22ms) backwards;
+  }
+}
+@keyframes recipe-cascade {
+  from {
+    opacity: 0;
+    transform: translateY(0.625rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recipe-panel > .brand-cloud {
+    translate: none;
+    animation: none;
+  }
+  .recipe-bar-enter,
+  .recipe-mark-enter {
+    animation: none;
+  }
+  .recipe-cascade {
+    animation: home-fade var(--duration-fade) var(--ease-out) backwards;
+  }
+  [data-recipe]:is(:hover, :active) .recipe-mark {
+    transform: none;
+  }
+}
+.home-fade {
+  animation: home-fade 240ms var(--ease-out) backwards;
 }
 /* Movimiento reducido: queda solo el fundido. */
 @keyframes home-fade {
