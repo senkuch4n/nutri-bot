@@ -36,6 +36,7 @@ import {
   recipeYieldText,
   scopeForDaysToAdd,
   stepperAriaLabel,
+  suggestRecipes,
   type PickerScope,
   type RecipeImpact,
 } from "./recipe-picker";
@@ -436,6 +437,29 @@ describe("búsqueda del buscador (D13 y la HU)", () => {
   it("una receta con avena sin el momento aparece recién con 'Todos'", () => {
     expect(filterRecipes(cards, { ...filters, query: "avena" }).some((c) => c.name === "Galletitas")).toBe(false);
     expect(filterRecipes(cards, { ...filters, moment: null, query: "avena" }).some((c) => c.name === "Galletitas")).toBe(true);
+  });
+});
+
+describe("suggestRecipes", () => {
+  const card = (name: string, moments: RecipeMomentKey[], ingredients: string[] = []) => ({
+    name, type: null, moments, tags: [], searchText: recipeSearchText({ name, ingredientNames: ingredients, tags: [] }),
+  });
+  const cards = [card("Tarta", ["LUNCH"]), card("Mousse", ["SNACK"], ["Palta"]), card("Barritas", ["SNACK"]), card("Ensalada", ["LUNCH"], ["Palta"])];
+  const names = (mealName: string, query = "") => {
+    const { fitting, others } = suggestRecipes(cards, mealName, query);
+    return [fitting.map((c) => c.name), others.map((c) => c.name)];
+  };
+  it("primero las de esa comida, y todas las demás después", () => {
+    expect(names("Colación")).toEqual([["Barritas", "Mousse"], ["Ensalada", "Tarta"]]);
+  });
+  it("si el nombre no dice el momento, o ninguna es de ese, van todas juntas", () => {
+    expect(names("Pre entreno")).toEqual([[], ["Barritas", "Ensalada", "Mousse", "Tarta"]]);
+    expect(names("Cena")).toEqual([[], ["Barritas", "Ensalada", "Mousse", "Tarta"]]);
+  });
+  it("buscar mira en todas, también por ingrediente, sin esconder las de otro momento", () => {
+    expect(names("Colación", "palta")).toEqual([["Mousse"], ["Ensalada"]]);
+    expect(names("Colación", "tarta")).toEqual([[], ["Tarta"]]);
+    expect(names("Colación", "zapallo")).toEqual([[], []]);
   });
 });
 

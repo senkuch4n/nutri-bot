@@ -23,6 +23,7 @@ export * from "./prescriptions";
 export * from "./isak";
 export * from "./anthropometricReports";
 export * from "./inquiries";
+export * from "./inquiryReplies";
 export * from "./botAi";
 export { clearExpiredConversationText, listTenantsWithExpiredConversationText } from "./conversationState";
 export * from "./aiUsage";

@@ -117,6 +117,7 @@ export const OUTBOX_TEXT = {
   filterLabel: "Qué mensajes ver",
   /** Tipo de la fila de un aviso a varias pacientes. */
   broadcastKind: "Aviso",
+  replyKind: "Respuesta a una consulta",
   broadcastTo: pacientes,
   queueTitle: "Mensajes que mandó el bot",
   live: "Se actualiza sola",

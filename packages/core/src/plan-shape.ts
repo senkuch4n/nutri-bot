@@ -1,6 +1,6 @@
 /**
  * La forma de una plantilla: qué comidas tiene su día (o cada día de su semana) y cuántas kcal vale cada una. Es lo que
- * dibuja Plantillas. Las cuentas son las de weekly-menu.ts, las mismas que muestra la plantilla abierta. `null` es "no se
+ * muestra Plantillas. Las cuentas son las de weekly-menu.ts, las mismas que muestra la plantilla abierta. `null` es "no se
  * sabe" (texto libre, sin cantidades) y nunca se muestra como cero. En las sumas no aporta nada: el promedio de una semana
  * cuenta igual un día cargado solo con texto libre, como la plantilla abierta.
  */
@@ -18,8 +18,6 @@ export interface PlanShapeItem extends WeeklyMenuItem {
   incomplete?: boolean;
   /** Gramos de alcohol: dan energía y no están en los macros. */
   alcohol?: number;
-  /** Cómo se llama. De lo que no tiene kcal se dibuja su largo, como un renglón escrito. */
-  text?: string;
 }
 export interface PlanShapeMeal extends WeeklyMenuMeal {
   name: string;
@@ -38,7 +36,7 @@ export interface EnergyShares {
   alcohol: number;
 }
 
-/** Lo que mide una columna. Con `kcal` null no hay nada que medir. */
+/** Lo que se cuenta de una comida o de un día. Con `kcal` null no se sabe. */
 export interface PlanMeasure {
   kcal: number | null;
   macros: Macros | null;
@@ -48,20 +46,12 @@ export interface PlanMeasure {
   shares: EnergyShares | null;
   /** Hay algo sin kcal que esta suma no cuenta. */
   partial: boolean;
-  /** Lo que no tiene kcal: el largo de cada texto. */
-  lines: number[];
 }
 
 export interface PlanMealShape extends PlanMeasure {
   id: string;
   name: string;
-  /** Sin alimentos. */
-  empty: boolean;
-  /** Comida para elegir una: opciones con kcal y opciones en total. Sus kcal son el promedio. */
-  options: { counted: number; total: number } | null;
-  /** Cada opción por separado, si hay más de una y alguna se puede medir. */
-  choices: Omit<PlanMeasure, "partial">[] | null;
-  /** De la opción con menos kcal a la que tiene más, si no se leen iguales. */
+  /** En una comida para elegir una, de la opción con menos kcal a la que tiene más, si no se leen iguales. */
   range: { min: number; max: number } | null;
 }
 export interface PlanDayShape extends PlanMeasure {
@@ -113,7 +103,7 @@ function alcoholMeal<T extends PlanShapeMeal>(meal: T): T {
 }
 
 /** De dónde sale la energía de unos macros y unos gramos de alcohol; null si no aportan. */
-export function energyShares(macros: Macros | null, alcohol: number): EnergyShares | null {
+function energyShares(macros: Macros | null, alcohol: number): EnergyShares | null {
   if (!macros) return null;
   const { shares, main } = energySource({ protein: macros.protein, carbs: macros.carbs, fat: macros.fat, alcohol });
   const of = (key: keyof EnergyShares) => (shares.find((share) => share.key === key)?.percent ?? 0) / 100;
@@ -123,22 +113,17 @@ export function energyShares(macros: Macros | null, alcohol: number): EnergyShar
 const measure = (macros: Macros | null, alcohol = 0) => ({
   kcal: macros?.kcal ?? null, macros, alcohol: macros ? alcohol : 0, shares: energyShares(macros, alcohol),
 });
-const linesOf = (items: readonly PlanShapeItem[]) => items.filter((item) => item.macros === null).map((item) => item.text?.length ?? 0);
 
 function mealShape(meal: PlanShapeMeal, day: Weekday): PlanMealShape {
   const items = itemsForDay(meal, day);
-  const counted = items.filter((item) => item.macros !== null).length;
+  const counted = items.some((item) => item.macros !== null);
   const { macros, optionsRange } = mealTotalForDay(meal, day);
   const [min, max] = [optionsRange?.minKcal ?? 0, optionsRange?.maxKcal ?? 0];
   return {
     id: meal.id,
     name: meal.name,
-    ...measure(counted > 0 ? macros : null, mealTotalForDay(alcoholMeal(meal), day).macros.protein),
-    partial: counted > 0 && isPartial(meal.isOptions, items),
-    lines: linesOf(items),
-    empty: items.length === 0,
-    options: meal.isOptions ? { counted, total: items.length } : null,
-    choices: meal.isOptions && counted > 0 && items.length > 1 ? items.map((item) => ({ ...measure(item.macros, item.alcohol), lines: linesOf([item]) })) : null,
+    ...measure(counted ? macros : null, mealTotalForDay(alcoholMeal(meal), day).macros.protein),
+    partial: counted && isPartial(meal.isOptions, items),
     range: formatPlanKcal(min) !== formatPlanKcal(max) ? { min, max } : null,
   };
 }
@@ -168,7 +153,6 @@ export function planShape({ status, meals: source }: PlanShapeSource): PlanShape
       weekday: weekly ? day : null,
       ...measure(known ? totals.days[day].macros : null, alcohol[day].macros.protein),
       meals: shapes,
-      lines: shapes.flatMap((meal) => meal.lines),
       partial: known && meals.some((meal) => isPartial(meal.isOptions, itemsForDay(meal, day))),
     };
   });
@@ -218,105 +202,18 @@ export function planKcalUnit(shape: Pick<PlanShape, "weekly" | "optionsOnly">): 
   return shape.weekly ? "kcal por día en promedio" : "kcal por día";
 }
 
-/** El número grande de la superficie y lo que dice al lado: de la plantilla entera, o de un día de su semana. */
-export function planFigure(shape: PlanShape, weekday: Weekday | null): { kcal: number | null; macros: Macros | null; text: string; partial: boolean } {
-  const day = shape.days.find((d) => weekday !== null && d.weekday === weekday);
-  if (!day || shape.kcal === null) {
-    const text = shape.kcal === null ? PLAN_SHAPE_TEXT.missing[shape.missing ?? "QUANTITIES"] : planKcalUnit(shape);
-    return { kcal: shape.kcal, macros: shape.macros, text, partial: shape.partial };
-  }
-  const { lower } = WEEKDAY_LABELS[day.weekday!];
-  const average = formatPlanKcal(shape.kcal);
-  const { kcal, macros, partial } = day;
-  if (kcal !== null) return { kcal, macros, text: `kcal el ${lower}, ${average} en promedio`, partial };
-  const why = day.lines.length > 0 ? PLAN_SHAPE_TEXT.missing.QUANTITIES : "Sin cargar";
-  return { kcal, macros, text: `${why} el ${lower}. ${average} ${planKcalUnit(shape)}`, partial };
-}
-
-/** "Editada el 25 dic", en la zona del consultorio; con el año si no es el de `now`. */
+/** "Editado el 25 dic", en la zona del consultorio; con el año si no es el de `now`. */
 export function planEditedText(updatedAt: Date, timeZone: string, now: Date = new Date()): string {
   const year = (date: Date) => new Intl.DateTimeFormat("es-AR", { year: "numeric", timeZone }).format(date);
   const date = new Intl.DateTimeFormat("es-AR", {
     day: "numeric", month: "short", timeZone, ...(year(updatedAt) === year(now) ? {} : { year: "numeric" }),
   }).format(updatedAt);
-  return `Editada el ${date}`;
-}
-
-function describeMeal({ name, kcal, options }: PlanMealShape): string {
-  const value = kcal === null ? PLAN_SHAPE_TEXT.noKcal : formatPlanKcal(kcal);
-  if (!options || options.total < 2) return `${name} ${value}`;
-  return `${name} ${value}${kcal === null ? "" : " en promedio"} (a elegir entre ${options.total})`;
-}
-
-/** Lo que dice el dibujo, en palabras. */
-export function describePlanShape(shape: PlanShape): string {
-  const parts: string[] = [];
-  if (shape.kcal === null) parts.push(PLAN_SHAPE_TEXT.missing[shape.missing ?? "QUANTITIES"]);
-  else parts.push(`${formatPlanKcal(shape.kcal)} ${planKcalUnit(shape)}${shape.partial ? ", suma parcial" : ""}`);
-
-  if (!shape.weekly) {
-    parts.push(shape.days.flatMap((day) => day.meals.filter((meal) => !meal.empty).map(describeMeal)).join(", "));
-  } else {
-    parts.push([...new Set(shape.days.flatMap((day) => day.meals.filter((meal) => !meal.empty).map((meal) => meal.name)))].join(", "));
-    if (shape.kcal !== null) {
-      const days = shape.days.map(({ weekday, kcal, meals }, i) => {
-        const { long, lower } = WEEKDAY_LABELS[weekday!];
-        const value = kcal !== null ? formatPlanKcal(kcal) : meals.length > 0 ? PLAN_SHAPE_TEXT.noKcal : "sin cargar";
-        return `${i === 0 ? long : lower} ${value}`;
-      });
-      parts.push(days.join(", "));
-    }
-  }
-  return parts.filter(Boolean).join(". ");
+  return `Editado el ${date}`;
 }
 
 /** El alcohol se nombra solo donde dice algo: desde un 2 % de la energía. */
 export function hasAlcohol({ shares }: Pick<PlanMeasure, "shares">): boolean {
   return (shares?.alcohol ?? 0) >= 0.02;
-}
-
-/** Una columna (una comida o un día entero) en palabras, con lo que sus colores muestran. */
-export function describePlanColumn(name: string, column: PlanMealShape | PlanDayShape): string {
-  const { kcal, macros, alcohol, partial } = column;
-  const meal = "empty" in column ? column : null;
-  if (kcal === null || !macros) {
-    if (meal ? meal.empty : column.lines.length === 0) return `${name}, ${meal ? "sin alimentos" : "sin cargar"}`;
-    return `${name}, ${PLAN_SHAPE_TEXT.noKcal}`;
-  }
-  const grams = (value: number) => `${integerFormat.format(value)} g`;
-  return [
-    name,
-    meal?.choices ? `elegí una de ${meal.choices.length}` : null,
-    meal?.range ? `de ${formatPlanKcal(meal.range.min)} a ${formatPlanKcal(meal.range.max)} kcal, ${formatPlanKcal(kcal)} en promedio` : `${formatPlanKcal(kcal)} kcal`,
-    partial ? "suma parcial" : null,
-    `proteínas ${grams(macros.protein)}`,
-    `carbohidratos ${grams(macros.carbs)}`,
-    `grasas ${grams(macros.fat)}`,
-    hasAlcohol(column) ? `alcohol ${grams(alcohol)}` : null,
-  ].filter(Boolean).join(", ");
-}
-
-/** Hasta dónde llega una columna: en una comida para elegir, la opción con más kcal. */
-export function planPeak(column: PlanMealShape | PlanDayShape): number {
-  return ("range" in column ? column.range?.max : undefined) ?? column.kcal ?? 0;
-}
-
-/** Las kcal que llenan un riel de la plantilla abierta: su columna más alta llega al 85 % y arriba queda lugar para la cifra. */
-export function planTrack(kcals: readonly (number | null)[]): number {
-  return Math.max(1, ...kcals.map((kcal) => kcal ?? 0)) / 0.85;
-}
-
-const LINKING = new Set(["a", "al", "con", "de", "del", "el", "en", "la", "las", "los", "para", "por"]);
-
-/** Nombres para donde no entra el completo: "Colación de la mañana" → "Colación mañana". Si dos quedan iguales, van completos. */
-export function shortMealNames(names: readonly string[]): string[] {
-  const isLinking = (word: string) => LINKING.has(word.toLocaleLowerCase("es-AR"));
-  const short = names.map((name) => {
-    const words = name.trim().split(/\s+/);
-    if (words.length < 3 || isLinking(words[0]!)) return name;
-    return words.filter((word, i) => i === words.length - 1 || !isLinking(word)).join(" ");
-  });
-  return names.map((name, i) => (short.some((other, j) => j !== i && other === short[i]) ? name : short[i]!));
 }
 
 const collator = new Intl.Collator("es", { sensitivity: "base" });
