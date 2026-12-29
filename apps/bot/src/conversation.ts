@@ -10,6 +10,7 @@ import {
   findOrCreatePatientByJid,
   countBotAiQuestionsToday,
   getTenantAiSettings,
+  getTenantAccess,
   getTenantProfessional,
   isMercadoPagoCheckoutAvailable,
   markBotAiQuestionHandedOff,
@@ -220,6 +221,16 @@ export async function handleIncoming(
       select: { id: true },
     });
     if (known) await sendPortalLink(tenant, jid, send);
+    return;
+  }
+
+  // HU-030: gate before conversation state, patient writes or AI. Lookup errors
+  // propagate to the transport's existing error handler without replying.
+  const access = await getTenantAccess(tenant.tenantId, now);
+  if (access.mode !== "full") {
+    if (access.mode === "read_only" && menuDigit(text, 4) === "4") {
+      await sendPortalLink(tenant, jid, send);
+    }
     return;
   }
 
@@ -880,8 +891,10 @@ export async function handleIncomingMedia(
   scope?: TenantRef,
 ): Promise<void> {
   const now = opts.now ?? new Date();
-  const pro = await conversationProfessional(scope);
+  const tenant = scope ?? await getConversationTenant();
+  const pro = await getTenantProfessional(tenant.tenantId);
   if (pro.botPaused) return;
+  if ((await getTenantAccess(tenant.tenantId, now)).mode !== "full") return;
   // Una lectura sin inicialización no crea pacientes ni estado para contactos desconocidos.
   const row = await readState(scope, jid);
   if (
