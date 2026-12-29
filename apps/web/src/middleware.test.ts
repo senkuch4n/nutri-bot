@@ -256,6 +256,12 @@ describe("matcher", () => {
   it.each(["/opengraph-image.png", "/icon.png", "/apple-icon.png"])("serves %s for link previews without authentication", (pathname) => {
     expect(matcher.test(pathname)).toBe(false);
   });
+  it("sirve /robots.txt sin autenticación", () => {
+    expect(matcher.test("/robots.txt")).toBe(false);
+  });
+  it.each(["/robots.txt/x", "/robots.txtx", "/robotsXtxt", "/pacientes/robots.txt"])("la exclusión de robots es exacta: %s sigue protegida", (pathname) => {
+    expect(matcher.test(pathname)).toBe(true);
+  });
   // HU-029b (§B.6.6): el webhook de suscripciones de Arzium tampoco pasa por la puerta del panel.
   it("excluye el webhook exacto de suscripciones", () => {
     expect(matcher.test("/api/webhooks/mercadopago-suscripciones")).toBe(false);
