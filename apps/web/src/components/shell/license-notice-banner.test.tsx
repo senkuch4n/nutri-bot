@@ -43,7 +43,7 @@ const paid = {
 const regularization = 'href="/ajustes/suscripcion"';
 
 async function render(layout: typeof PanelLayout | typeof SubscriptionLayout) {
-  const tree = await layout({ children: <p>Contenido accesible</p> });
+  const tree = await layout({ children: <p>Contenido accesible</p>, ajustes: null });
   const html = renderToStaticMarkup(tree.type === PanelShell ? await PanelShell(tree.props) : tree);
   expect(html).toContain("Contenido accesible");
   return html;
