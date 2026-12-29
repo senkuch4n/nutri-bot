@@ -28,6 +28,8 @@ export interface DraftRules<V extends Texts> {
   send: (value: V) => Promise<SaveResult>;
   /** Qué se pierde: `value` es lo escrito, `fields` lo que no se guardó. */
   lost: (value: V, fields: readonly (keyof V)[], saved: V) => string;
+  /** Lo abre para corregirlo; sin esto, como un menú de Plantillas. */
+  open?: () => void;
 }
 export interface DraftView<V extends Texts> {
   value: V;
@@ -151,7 +153,7 @@ export function createSaves({ tell, hush }: Voice) {
     return () => {
       if (held.get(key) === entry) held.delete(key);
       const unsent = entry.sending ? null : peek();
-      if (unsent) orphan(key, unsent, entry.error ?? "Te fuiste antes de mandarlo.", entry.error ? undefined : unsent.action);
+      if (unsent) orphan(key, unsent, entry.error ?? "Quedó a medio hacer. Todavía estás a tiempo.", entry.error ? undefined : unsent.action);
       say();
     };
   }
@@ -228,7 +230,7 @@ export function createSaves({ tell, hush }: Voice) {
           id: told,
           text: rules.lost(clean(value), fieldsLeft, base),
           why: error ?? why ?? SAVE_ERROR,
-          action: error ? { label: "Reintentar", run: flush } : { label: "Corregir", run: () => api.open(menuOf(key)) },
+          action: error ? { label: "Reintentar", run: flush } : { label: "Corregir", run: () => (rules.open ? rules.open() : api.open(menuOf(key))) },
           discard: drop,
         });
       };

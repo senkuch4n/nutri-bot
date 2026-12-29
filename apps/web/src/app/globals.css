@@ -52,6 +52,15 @@
   }
 }
 
+/* Un aviso con superficie propia (toast.custom): la de los demás asomaría alrededor. */
+[data-sonner-toaster] li[data-sonner-toast][data-styled="false"] {
+  padding: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 /* ─── Contenido nuevo entra con un fundido corto (skeleton → contenido, §9.3) ─── */
 #contenido > *,
 [data-portal-main] > * {

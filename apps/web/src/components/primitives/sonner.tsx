@@ -22,12 +22,12 @@ const sonnerVars = {
  */
 export const toastClassNames = {
   toast:
-    "group toast group/toast material-float group-[.toaster]:rounded-lg group-[.toaster]:!shadow-float group-[.toaster]:text-callout group-[.toaster]:text-foreground",
+    "group toast group/toast material-float group-[.toaster]:!rounded-[1.25rem] group-[.toaster]:!p-4 group-[.toaster]:!shadow-float group-[.toaster]:text-callout group-[.toaster]:text-foreground",
   title: "font-semibold",
   description: "group-[.toast]:text-subheadline group-[.toast]:text-muted-foreground",
   icon: "group-data-[type=success]/toast:text-success group-data-[type=error]/toast:text-destructive group-data-[type=info]/toast:text-info group-data-[type=warning]/toast:text-warning",
-  actionButton: "group-[.toast]:!rounded-md group-[.toast]:!bg-primary group-[.toast]:!text-primary-foreground",
-  cancelButton: "group-[.toast]:!rounded-md group-[.toast]:!bg-secondary group-[.toast]:!text-foreground",
+  actionButton: "group-[.toast]:!min-h-9 group-[.toast]:!rounded-full group-[.toast]:!px-4 group-[.toast]:!bg-foreground group-[.toast]:!text-background",
+  cancelButton: "group-[.toast]:!min-h-9 group-[.toast]:!rounded-full group-[.toast]:!px-4 group-[.toast]:!bg-secondary group-[.toast]:!text-foreground",
 }
 
 // Sin next-themes: el modo oscuro queda preparado en los tokens pero no se activa (D3 → 017f).
