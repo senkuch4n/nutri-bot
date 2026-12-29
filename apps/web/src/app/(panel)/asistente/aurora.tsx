@@ -2,8 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import { m, useAnimationFrame, useReducedMotionConfig, useSpring, useTransform } from "motion/react";
+import { usePanelTheme } from "@/components/shell/panel-theme";
 import type { OrbMotion } from "./numa-orb";
-import { createShader } from "./shader";
+import { brandTone, createShader } from "./shader";
 
 /** Es todo desenfoque: con pocos píxeles alcanza, y agrandado no se nota. */
 const WIDTH = 384;
@@ -49,6 +50,7 @@ void main() {
  *  queda el degradado de `.ai-aurora`. Con `off` se apaga y deja de dibujarse. */
 export function Aurora({ motion, off }: { motion: OrbMotion; off: boolean }) {
   const reduced = useReducedMotionConfig();
+  const { theme } = usePanelTheme(); // al cambiar de tema se vuelve a dibujar
   const host = useRef<HTMLSpanElement>(null);
   const draw = useRef<(() => void) | null>(null);
   const lean = useSpring(0, LEAN);
@@ -72,10 +74,10 @@ export function Aurora({ motion, off }: { motion: OrbMotion; off: boolean }) {
     const shader = createShader(canvas, FRAGMENT);
     if (!shader) return;
     const { gl, at, color } = shader;
-    const hue = parseFloat(getComputedStyle(el).getPropertyValue("--brand-hue")) || 158;
-    color("uLime", `oklch(0.92 0.105 ${hue - 34})`);
-    color("uMint", `oklch(0.86 0.115 ${hue - 6})`);
-    color("uAqua", `oklch(0.87 0.09 ${hue + 15})`);
+    const { hue, glow } = brandTone(el);
+    color("uLime", `oklch(0.92 ${0.105 * glow} ${hue - 34})`);
+    color("uMint", `oklch(0.86 ${0.115 * glow} ${hue - 6})`);
+    color("uAqua", `oklch(0.87 ${0.09 * glow} ${hue + 15})`);
     gl.viewport(0, 0, WIDTH, HEIGHT);
     const [turn, energy, side] = [at("uTurn"), at("uEnergy"), at("uLean")];
     const paint = () => {
@@ -99,7 +101,7 @@ export function Aurora({ motion, off }: { motion: OrbMotion; off: boolean }) {
       canvas.remove();
       shader.dispose();
     };
-  }, [motion.turn, motion.mood, lean]);
+  }, [motion.turn, motion.mood, lean, theme]);
 
   // Cuadro por medio: es tan lenta que no se nota, y gasta la mitad.
   const skip = useRef(false);

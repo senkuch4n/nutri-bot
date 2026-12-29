@@ -274,7 +274,7 @@
 }
 /* El botón de «Editar» que se vuelve la tarjeta: verde claro, y su texto en el verde de la marca. */
 .recipe-pill[data-soft] {
-  background-color: color-mix(in srgb, oklch(0.93 0.03 var(--brand-hue)) calc(var(--ink) * 100%), rgb(255 255 255 / 0.75));
+  background-color: color-mix(in srgb, oklch(0.93 calc(0.03 * var(--brand-glow)) var(--brand-hue)) calc(var(--ink) * 100%), rgb(255 255 255 / 0.75));
   color: color-mix(in srgb, var(--brand) calc(var(--ink) * 100%), hsl(var(--foreground)));
 }
 @media (prefers-reduced-motion: reduce) {

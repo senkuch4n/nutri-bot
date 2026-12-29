@@ -52,7 +52,7 @@ export function MonthVessel({
         style={{ flexGrow: full ? 1 : collected, flexBasis: 0 }}
       >
         <span aria-hidden className={cn("absolute inset-0 -z-10 transition-opacity", FILL, collected <= 0 && "opacity-0")}>
-          <BrandSurface as="span" track={surface} className="block size-full rounded-[1.75rem]" style={{ background: "oklch(0.94 0.032 var(--brand-hue))" }} />
+          <BrandSurface as="span" track={surface} className="block size-full rounded-[1.75rem]" style={{ background: "oklch(0.94 calc(0.032 * var(--brand-glow)) var(--brand-hue))" }} />
         </span>
         <span className={cn(TAG, "bg-white/65")}>{T.collected}</span>
         <span
@@ -157,14 +157,14 @@ export function MonthsPanel({
               >
                 <span className="flex w-full flex-1 flex-col justify-end">
                   <span
-                    className={cn("home-bar relative block w-full overflow-hidden rounded-[0.75rem] bg-[oklch(0.91_0.03_var(--brand-hue))] transition-[height]", FILL)}
+                    className={cn("home-bar relative block w-full overflow-hidden rounded-[0.75rem] bg-[oklch(0.91_calc(0.03*var(--brand-glow))_var(--brand-hue))] transition-[height]", FILL)}
                     style={{ ...order(i), height: height(m.collected + m.owed) }}
                   >
                     <span
                       className={cn(
                         "absolute inset-x-0 bottom-0 rounded-[0.75rem] transition-[height,background-color]",
                         FILL,
-                        active ? "bg-[var(--brand)]" : "bg-[oklch(0.76_0.07_var(--brand-hue))] group-hover/bar:bg-[oklch(0.66_0.09_var(--brand-hue))]",
+                        active ? "bg-[var(--brand)]" : "bg-[oklch(0.76_calc(0.07*var(--brand-glow))_var(--brand-hue))] group-hover/bar:bg-[oklch(0.66_calc(0.09*var(--brand-glow))_var(--brand-hue))]",
                       )}
                       style={{ height: m.collected + m.owed > 0 ? `${(m.collected / (m.collected + m.owed)) * 100}%` : 0 }}
                     />

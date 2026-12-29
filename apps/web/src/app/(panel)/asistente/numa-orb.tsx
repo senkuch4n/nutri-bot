@@ -3,7 +3,9 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { m, useAnimationFrame, useMotionValue, useReducedMotionConfig, useSpring, useTransform, type MotionValue } from "motion/react";
 import { cn } from "@/components/ui";
+import { usePanelTheme } from "@/components/shell/panel-theme";
 import { ORB_BLEED, releaseOrbRenderer, takeOrbRenderer, type OrbRenderer } from "./orb-shader";
+import { brandTone } from "./shader";
 
 /** Lento al subir y al bajar: la esfera cambia de ánimo, no de golpe. */
 const MOOD = { stiffness: 40, damping: 14, mass: 1 };
@@ -50,6 +52,7 @@ const MIN_PIXELS = 240;
  *  `className`, en `--orb`. Debajo del lienzo hay una versión en CSS: es la que se ve hasta que carga o si no hay WebGL. */
 export function NumaOrb({ motion, className, follow = false }: { motion: OrbMotion; className: string; follow?: boolean }) {
   const reduced = useReducedMotionConfig();
+  const { theme } = usePanelTheme(); // al cambiar de tema se vuelve a dibujar
   const host = useRef<HTMLSpanElement>(null);
   const renderer = useRef<OrbRenderer | null>(null);
   const deg = (speed: number) => (turn: number) => (turn * speed * 180) / Math.PI;
@@ -77,8 +80,8 @@ export function NumaOrb({ motion, className, follow = false }: { motion: OrbMoti
     const el = host.current;
     if (!el) return;
     const side = el.offsetWidth * ORB_BLEED * Math.min(window.devicePixelRatio || 1, 2);
-    const hue = parseFloat(getComputedStyle(el).getPropertyValue("--brand-hue")) || 158;
-    const orb = takeOrbRenderer(Math.round(Math.max(side, MIN_PIXELS)), hue);
+    const tone = brandTone(el);
+    const orb = takeOrbRenderer(Math.round(Math.max(side, MIN_PIXELS)), tone);
     if (!orb) return;
     let lost = false;
     const onLost = () => {
@@ -96,9 +99,9 @@ export function NumaOrb({ motion, className, follow = false }: { motion: OrbMoti
       renderer.current = null;
       delete el.dataset.live;
       if (lost) orb.canvas.remove();
-      else releaseOrbRenderer(orb, hue);
+      else releaseOrbRenderer(orb, tone);
     };
-  }, [motion.turn, motion.mood]);
+  }, [motion.turn, motion.mood, theme]);
 
   useAnimationFrame(() => {
     if (reduced) return;

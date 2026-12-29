@@ -30,7 +30,7 @@ import type { AwaitingDeposit } from "./data";
 import { UNDO_MS, type HeldCollection } from "./use-collections";
 
 export const SOFT =
-  "rounded-full bg-[var(--brand-soft)] text-[var(--brand)] hover:bg-[oklch(0.48_0.11_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_0.11_var(--brand-hue)/0.22)]";
+  "rounded-full bg-[var(--brand-soft)] text-[var(--brand)] hover:bg-[oklch(0.48_calc(0.11*var(--brand-chroma))_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_calc(0.11*var(--brand-chroma))_var(--brand-hue)/0.22)]";
 const PANEL = "rounded-[1.75rem] border border-black/[0.05] bg-[#fcfbfd] p-4 sm:p-6";
 /** Las páginas se recortan en el borde del panel, no en el de la lista. */
 const EDGE = "-mx-4 sm:-mx-6";
@@ -202,7 +202,7 @@ export function OwedPanel({
                               animate={{ opacity: 1, scale: 1 }}
                               exit={{ opacity: 0, scale: 0.8 }}
                               transition={springs.toggle}
-                              className="absolute inset-0 grid place-items-center rounded-full bg-[oklch(0.95_0.025_var(--brand-hue))] text-[var(--brand)]"
+                              className="absolute inset-0 grid place-items-center rounded-full bg-[oklch(0.95_calc(0.025*var(--brand-glow))_var(--brand-hue))] text-[var(--brand)]"
                             >
                               <Check className="size-5" strokeWidth={2.5} aria-hidden />
                               {h.expired ? null : <Countdown ms={UNDO_MS} elapsed={Date.now() - h.at} />}

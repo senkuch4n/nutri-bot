@@ -1,7 +1,7 @@
 /* La ficha del paciente: la curva se dibuja de izquierda a derecha y los puntos aparecen a su paso. */
 .weight-line {
   fill: none;
-  stroke: oklch(0.36 0.08 var(--brand-hue));
+  stroke: oklch(0.36 calc(0.08 * var(--brand-chroma)) var(--brand-hue));
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -23,14 +23,14 @@
   height: 0.75rem;
   border-radius: 50%;
   background: white;
-  box-shadow: 0 0 0 2.5px oklch(0.36 0.08 var(--brand-hue));
+  box-shadow: 0 0 0 2.5px oklch(0.36 calc(0.08 * var(--brand-chroma)) var(--brand-hue));
   transition:
     scale 260ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 160ms;
 }
 [aria-pressed="true"] .weight-dot {
   scale: 1.4;
-  background: oklch(0.36 0.08 var(--brand-hue));
+  background: oklch(0.36 calc(0.08 * var(--brand-chroma)) var(--brand-hue));
 }
 @media (prefers-reduced-motion: reduce) {
   .weight-curve {
@@ -66,4 +66,19 @@
   .plan-form {
     animation: none;
   }
+}
+
+/* Los campos dentro de un panel gris: blancos, sin borde. El foco y el error siguen pintando el suyo. */
+@media not (prefers-contrast: more) {
+  .soft-fields :is(input, select, textarea):not([aria-invalid="true"], :focus-visible) {
+    border-color: transparent;
+  }
+}
+.soft-fields :is(input, select, textarea) {
+  border-radius: 0.75rem;
+}
+/* Los desplegables de medidas ya están adentro de ese panel: sin otra caja. */
+.soft-fields .bg-muted\/60 {
+  padding: 0;
+  background: transparent;
 }

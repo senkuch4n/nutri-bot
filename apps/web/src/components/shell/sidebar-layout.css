@@ -16,9 +16,9 @@
   overflow: hidden;
   border-radius: 9999px;
   background:
-    radial-gradient(circle at var(--avatar-x1) var(--avatar-y1), oklch(0.9 0.11 calc(var(--brand-hue) - var(--avatar-warm))), transparent 62%),
-    radial-gradient(circle at var(--avatar-x2) var(--avatar-y2), oklch(0.5 0.17 calc(var(--brand-hue) + var(--avatar-cool))), transparent 68%),
-    oklch(0.68 0.14 var(--brand-hue));
+    radial-gradient(circle at var(--avatar-x1) var(--avatar-y1), oklch(0.9 calc(0.11 * var(--brand-glow)) calc(var(--brand-hue) - var(--avatar-warm) * var(--brand-spread))), transparent 62%),
+    radial-gradient(circle at var(--avatar-x2) var(--avatar-y2), oklch(0.5 calc(0.17 * var(--brand-chroma)) calc(var(--brand-hue) + var(--avatar-cool) * var(--brand-spread))), transparent 68%),
+    oklch(0.68 calc(0.14 * var(--brand-glow)) var(--brand-hue));
 }
 .account-avatar::after {
   content: "";
@@ -46,8 +46,8 @@
   letter-spacing: 0.01em;
   color: white;
   text-shadow:
-    0 0.03em 0.08em oklch(0.35 0.09 var(--brand-hue) / 0.45),
-    0 0 0.5em oklch(0.4 0.1 var(--brand-hue) / 0.6);
+    0 0.03em 0.08em oklch(0.35 calc(0.09 * var(--brand-chroma)) var(--brand-hue) / 0.45),
+    0 0 0.5em oklch(0.4 calc(0.1 * var(--brand-chroma)) var(--brand-hue) / 0.6);
 }
 
 @media (min-width: 1024px) {

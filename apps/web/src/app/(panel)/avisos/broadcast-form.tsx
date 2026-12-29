@@ -240,8 +240,8 @@ export function BroadcastForm({
               "origin-bottom-left rounded-[1.625rem] rounded-bl-lg bg-background px-5 py-4 transition-shadow duration-300 sm:px-6 sm:py-5",
               "focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--brand)]",
               lifted
-                ? "shadow-[0_26px_50px_-20px_oklch(0.4_0.1_var(--brand-hue)/0.55)]"
-                : "shadow-[0_10px_30px_-14px_oklch(0.4_0.08_var(--brand-hue)/0.35)]",
+                ? "shadow-[0_26px_50px_-20px_oklch(0.4_calc(0.1*var(--brand-chroma))_var(--brand-hue)/0.55)]"
+                : "shadow-[0_10px_30px_-14px_oklch(0.4_calc(0.08*var(--brand-chroma))_var(--brand-hue)/0.35)]",
             )}
             initial={round === 0 ? false : { opacity: 0, scale: 0.96, x: 0, y: 12 }}
             animate={
@@ -400,7 +400,7 @@ function CrowdItem({
   return (
     <li
       className={cn(
-        "relative size-10 shrink-0 rounded-full ring-2 ring-[oklch(0.95_0.02_var(--brand-hue))] transition-transform duration-500 ease-out-soft motion-reduce:transform-none md:size-8 xl:size-10 2xl:size-12",
+        "relative size-10 shrink-0 rounded-full ring-2 ring-[oklch(0.95_calc(0.02*var(--brand-glow))_var(--brand-hue))] transition-transform duration-500 ease-out-soft motion-reduce:transform-none md:size-8 xl:size-10 2xl:size-12",
         index > 0 && "-ml-2",
       )}
       style={{ transform: lit ? `translateX(${index * 0.125}rem)` : undefined, transitionDelay: `${index * 20}ms` }}

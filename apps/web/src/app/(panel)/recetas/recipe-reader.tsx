@@ -91,7 +91,7 @@ export function RecipeReader({ ref, recipe, index, still, onBack, layer }: {
 }
 
 const ACTION =
-  "mr-2 h-11 shrink-0 rounded-full bg-[var(--brand-soft)] px-4 text-[var(--brand)] hover:bg-[oklch(0.48_0.11_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_0.11_var(--brand-hue)/0.22)] lg:h-9";
+  "mr-2 h-11 shrink-0 rounded-full bg-[var(--brand-soft)] px-4 text-[var(--brand)] hover:bg-[oklch(0.48_calc(0.11*var(--brand-chroma))_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_calc(0.11*var(--brand-chroma))_var(--brand-hue)/0.22)] lg:h-9";
 
 /** De acá nace el modal (edit-recipe-modal.tsx lo busca por `data-edit-recipe`). */
 function EditButton({ id }: { id: string }) {

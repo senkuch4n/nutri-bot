@@ -160,7 +160,7 @@ export function UnnamedCard({
         onClick={() => onSetName(row)}
         className={cn(
           "absolute inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--brand-soft)] text-callout font-medium text-[var(--brand)] press touch-target",
-          "hover:bg-[oklch(0.48_0.11_var(--brand-hue)/0.18)]",
+          "hover:bg-[oklch(0.48_calc(0.11*var(--brand-chroma))_var(--brand-hue)/0.18)]",
           "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
           grid ? "bottom-5 left-5 px-4" : "inset-y-0 right-5 my-auto w-10 sm:right-6 sm:w-auto sm:px-4",
         )}

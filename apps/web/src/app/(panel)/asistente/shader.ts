@@ -50,3 +50,20 @@ export function createShader(canvas: HTMLCanvasElement, fragment: string) {
     dispose: () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
   };
 }
+
+/** Tono e intensidad del tema del panel, para los colores que van a un canvas. */
+export interface BrandTone {
+  hue: number;
+  glow: number;
+  /** Cuánto se abren los tonos vecinos. */
+  spread: number;
+}
+
+export function brandTone(el: Element): BrandTone {
+  const style = getComputedStyle(el);
+  const read = (name: string, fallback: number) => {
+    const value = parseFloat(style.getPropertyValue(name));
+    return Number.isNaN(value) ? fallback : value;
+  };
+  return { hue: read("--brand-hue", 158), glow: read("--brand-glow", 1), spread: read("--brand-spread", 1) };
+}

@@ -5,21 +5,21 @@
 }
 @media (hover: hover) {
   .free-element:hover:not([data-selected]) {
-    outline: calc(1.5 * var(--px)) solid oklch(0.6 0.11 var(--brand-hue) / 0.6);
+    outline: calc(1.5 * var(--px)) solid oklch(0.6 calc(0.11 * var(--brand-glow)) var(--brand-hue) / 0.6);
   }
 }
 .free-element:focus-visible {
-  outline: calc(2 * var(--px)) solid oklch(0.6 0.13 var(--brand-hue));
+  outline: calc(2 * var(--px)) solid oklch(0.6 calc(0.13 * var(--brand-glow)) var(--brand-hue));
 }
 
 .free-frame {
   position: absolute;
   box-sizing: border-box;
-  border: 1.5px solid oklch(0.6 0.13 var(--brand-hue));
+  border: 1.5px solid oklch(0.6 calc(0.13 * var(--brand-glow)) var(--brand-hue));
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.55);
 }
 .free-frame[data-writing] {
-  border-color: oklch(0.6 0.13 var(--brand-hue) / 0.5);
+  border-color: oklch(0.6 calc(0.13 * var(--brand-glow)) var(--brand-hue) / 0.5);
 }
 
 /* Se agarra en 24 px, se ve más chica. */
@@ -40,7 +40,7 @@
   border-radius: 1rem;
   background: #fff;
   box-shadow:
-    0 0 0 1.5px oklch(0.6 0.13 var(--brand-hue)),
+    0 0 0 1.5px oklch(0.6 calc(0.13 * var(--brand-glow)) var(--brand-hue)),
     0 1px 4px rgb(0 0 0 / 0.2);
   transition: transform var(--duration-hover) var(--ease-out);
 }
@@ -85,8 +85,8 @@
 }
 .free-marquee {
   position: absolute;
-  border: 1px solid oklch(0.6 0.13 var(--brand-hue));
-  background: oklch(0.6 0.13 var(--brand-hue) / 0.1);
+  border: 1px solid oklch(0.6 calc(0.13 * var(--brand-glow)) var(--brand-hue));
+  background: oklch(0.6 calc(0.13 * var(--brand-glow)) var(--brand-hue) / 0.1);
 }
 @media (prefers-reduced-motion: reduce) {
   .free-handle::before,

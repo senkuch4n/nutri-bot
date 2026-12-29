@@ -321,7 +321,7 @@ function ServiceDetail({
             </div>
             <Button
               type="button"
-              className="shrink-0 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] hover:bg-[oklch(0.48_0.11_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_0.11_var(--brand-hue)/0.22)]"
+              className="shrink-0 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] hover:bg-[oklch(0.48_calc(0.11*var(--brand-chroma))_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_calc(0.11*var(--brand-chroma))_var(--brand-hue)/0.22)]"
               aria-label={`${T.edit} ${service.name}`}
               onClick={(e) => {
                 setOrigin(e.currentTarget);
@@ -449,7 +449,7 @@ function BotSteps({
         // Con scroll propio, tiene que poder recibir el foco para leerlo con el teclado.
         tabIndex={0}
         className={cn(
-          "min-h-56 rounded-[1.25rem] bg-[oklch(0.965_0.01_var(--brand-hue))] p-5 transition-opacity duration-200 motion-safe:scroll-smooth lg:flex-1 lg:overflow-y-auto",
+          "min-h-56 rounded-[1.25rem] bg-[oklch(0.965_calc(0.01*var(--brand-glow))_var(--brand-hue))] p-5 transition-opacity duration-200 motion-safe:scroll-smooth lg:flex-1 lg:overflow-y-auto",
           "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
           dimmed && "opacity-60",
         )}

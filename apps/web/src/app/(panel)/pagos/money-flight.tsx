@@ -65,7 +65,7 @@ export function useMoneyFlight() {
                 onAnimationComplete={() => setFlights((list) => list.filter((x) => x.id !== f.id))}
               >
                 <m.span
-                  className="block -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-[var(--brand)] px-3.5 py-1.5 text-callout font-medium tabular-nums text-white shadow-[0_10px_24px_-10px_oklch(0.35_0.1_var(--brand-hue)/0.7)]"
+                  className="block -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-[var(--brand)] px-3.5 py-1.5 text-callout font-medium tabular-nums text-white shadow-[0_10px_24px_-10px_oklch(0.35_calc(0.1*var(--brand-chroma))_var(--brand-hue)/0.7)]"
                   initial={{ scale: 0.7 }}
                   animate={{ scale: [0.7, 1.06, 1, 0.92] }}
                   transition={{ duration: FLIGHT_MS / 1000, delay: f.delay / 1000, times: [0, 0.3, 0.7, 1] }}

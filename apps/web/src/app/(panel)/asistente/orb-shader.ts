@@ -1,4 +1,4 @@
-import { createShader } from "./shader";
+import { createShader, type BrandTone } from "./shader";
 
 /** Dibujo de la esfera de Numa en WebGL: un fluido de colores de marca adentro de una gota de vidrio. Sin dependencias.
  *  Si el navegador no puede, `takeOrbRenderer` da null y queda la esfera de CSS. */
@@ -69,13 +69,13 @@ export interface OrbRenderer {
 }
 
 /** Hay una sola esfera a la vista: al pasar de un lugar a otro se lleva su lienzo. Compilar otro en pleno viaje lo traba. */
-let spare: { orb: OrbRenderer; hue: number; timer: ReturnType<typeof setTimeout> } | null = null;
+let spare: { orb: OrbRenderer; tone: BrandTone; timer: ReturnType<typeof setTimeout> } | null = null;
 const SPARE_MS = 2000;
 
-export function takeOrbRenderer(pixels: number, hue: number): OrbRenderer | null {
+export function takeOrbRenderer(pixels: number, tone: BrandTone): OrbRenderer | null {
   if (spare) {
-    const { orb, timer } = spare;
-    const fits = spare.hue === hue && orb.canvas.width >= pixels;
+    const { orb, tone: drawn, timer } = spare;
+    const fits = drawn.hue === tone.hue && drawn.glow === tone.glow && orb.canvas.width >= pixels;
     clearTimeout(timer);
     spare = null;
     if (fits) return orb;
@@ -83,10 +83,10 @@ export function takeOrbRenderer(pixels: number, hue: number): OrbRenderer | null
   }
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = pixels;
-  return createOrbRenderer(canvas, hue);
+  return createOrbRenderer(canvas, tone);
 }
 
-export function releaseOrbRenderer(orb: OrbRenderer, hue: number) {
+export function releaseOrbRenderer(orb: OrbRenderer, tone: BrandTone) {
   orb.canvas.remove();
   if (spare) {
     clearTimeout(spare.timer);
@@ -96,17 +96,17 @@ export function releaseOrbRenderer(orb: OrbRenderer, hue: number) {
     spare = null;
     orb.dispose();
   }, SPARE_MS);
-  spare = { orb, hue, timer };
+  spare = { orb, tone, timer };
 }
 
-function createOrbRenderer(canvas: HTMLCanvasElement, hue: number): OrbRenderer | null {
+function createOrbRenderer(canvas: HTMLCanvasElement, { hue, glow, spread }: BrandTone): OrbRenderer | null {
   const base = createShader(canvas, FRAGMENT);
   if (!base) return null;
   const { gl, at, color } = base;
-  color("uDeep", `oklch(0.53 0.11 ${hue + 30})`);
-  color("uBrand", `oklch(0.74 0.16 ${hue})`);
-  color("uLime", `oklch(0.93 0.16 ${hue - 40})`);
-  color("uLight", `oklch(0.985 0.025 ${hue - 20})`);
+  color("uDeep", `oklch(0.53 ${0.11 * glow} ${hue + 30 * spread})`);
+  color("uBrand", `oklch(0.74 ${0.16 * glow} ${hue})`);
+  color("uLime", `oklch(0.93 ${0.16 * glow} ${hue - 40})`);
+  color("uLight", `oklch(0.985 ${0.025 * glow} ${hue - 20})`);
   gl.uniform1f(at("uPixel"), (2 * ORB_BLEED) / canvas.width);
   gl.viewport(0, 0, canvas.width, canvas.height);
   const [turn, energy, look] = [at("uTurn"), at("uEnergy"), at("uLook")];

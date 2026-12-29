@@ -454,7 +454,7 @@ const Row = memo(function Row({ option, id, n, selected }: { option: Choice; id:
       data-row={n}
       className={cn(
         "mx-3 flex min-h-11 cursor-pointer items-center gap-4 rounded-2xl px-3 py-2 text-body active:opacity-70 max-md:mx-0 max-md:min-h-12 max-md:rounded-none max-md:px-5",
-        selected && "max-md:bg-[oklch(0.95_0.025_var(--brand-hue))]",
+        selected && "max-md:bg-[oklch(0.95_calc(0.025*var(--brand-glow))_var(--brand-hue))]",
       )}
     >
       <span className="min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]">

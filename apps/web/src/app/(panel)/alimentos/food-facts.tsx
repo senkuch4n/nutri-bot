@@ -17,9 +17,9 @@ const upTo2 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 
 /** Un solo tono, de oscuro a claro; el alcohol, que casi nunca está, en gris. */
 export const COLORS: Record<AtwaterPartKey, string> = {
-  protein: "oklch(0.42 0.1 var(--brand-hue))",
-  carbs: "oklch(0.68 0.11 var(--brand-hue))",
-  fat: "oklch(0.86 0.065 var(--brand-hue))",
+  protein: "oklch(0.42 calc(0.1 * var(--brand-chroma)) var(--brand-hue))",
+  carbs: "oklch(0.68 calc(0.11 * var(--brand-glow)) var(--brand-hue))",
+  fat: "oklch(0.86 calc(0.065 * var(--brand-glow)) var(--brand-hue))",
   alcohol: "oklch(0.74 0.005 286)",
 };
 
