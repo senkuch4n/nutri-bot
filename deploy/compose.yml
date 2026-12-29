@@ -71,6 +71,12 @@ services:
     image: nutribot-landing
     restart: unless-stopped
     logging: *logging
+    # Arranca al final: si no puede arrancar, `up -d` falla, pero la app ya quedó levantada. Sin esto, ese error la deja
+    # parada. Solo espera a que arranquen. `required: false`: en el VPS compartido con Factum caddy está apagado.
+    depends_on:
+      web: { condition: service_started }
+      bot: { condition: service_started }
+      caddy: { condition: service_started, required: false }
 
   # Migraciones: usa la imagen del bot (la de la web es standalone, sin la CLI de Prisma).
   migrate:

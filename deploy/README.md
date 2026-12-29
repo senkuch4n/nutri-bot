@@ -469,6 +469,9 @@ Pasó el 2026-12-24. **Sin ensayar:** un bucket real, healthchecks.io, el cron e
 `bash deploy/test-deploy-cleanup.sh` prueba la limpieza final de `deploy.sh` con un `docker` de mentira: que recorte la
 caché de build a 5 GB y que, si falla, el deploy igual termine bien.
 
+`bash deploy/test-deploy-landing.sh` comprueba que la página pública no pueda voltear la app: que en `compose.yml` arranque
+después de todo lo demás y que el chequeo de `deploy.sh` tenga tope de tiempo. Necesita Docker Compose y node.
+
 ## Acceso al panel por membresía (HU-025)
 
 Desde 025a-2 el panel no usa una lista de emails: entra quien tiene una membresía vigente (se lee en
@@ -751,6 +754,36 @@ cd /opt/nutribot/deploy && docker compose rm -sf landing
 
 Con el perfil, los deploys la siguen construyendo pero no la levantan ni la revisan. Su dominio responde 502. Para
 volver, sacar esas líneas y `docker compose up -d`.
+
+**Si la página no arranca**, el deploy queda en rojo en Actions y **la app sigue andando**: en `compose.yml`, `landing`
+arranca recién después de `web`, `bot` y `caddy`. El final de la salida dice qué pasó:
+
+| Lo último que se ve | Qué pasó |
+|---|---|
+| `Error response from daemon: …`, después de `==> Contenedores` | El contenedor no pudo arrancar. |
+| `El servicio landing no está corriendo.` y su log | Arranca y se cae. |
+| `La página pública no responde.` y su log | Está andando pero no contesta (el chequeo espera 5 segundos). |
+| Un error de build que nombra a `landing` | No se pudo construir. La app queda como estaba. |
+
+En el servidor, confirmar que el panel responde y mirar la página:
+
+```bash
+cd /opt/nutribot/deploy
+curl -fsS -o /dev/null -w '%{http_code}\n' https://numa.arzium.com.ar/login      # 200
+docker compose ps -a
+docker compose logs --tail 50 landing
+```
+
+El arreglo va por PR. Mientras tanto, para que los deploys de la app vuelvan a salir en verde, bajar la página como
+arriba. Eso no sirve si lo que falla es el build (con el perfil se sigue construyendo): ahí hay que arreglarlo o
+revertirlo en el repo. Un deploy que falla no hace la limpieza de imágenes y caché; la hace el siguiente que salga bien.
+
+El primer deploy que trae la página corre todavía el `deploy.sh` anterior, que no le pregunta si responde: después de
+ese, comprobarlo a mano.
+
+```bash
+cd /opt/nutribot/deploy && docker compose exec -T landing wget -T 5 -q -O /dev/null http://127.0.0.1/ && echo ok
+```
 
 ## VPS compartido con Factum
 

@@ -84,7 +84,7 @@ main() {
   for svc in $(docker compose config --services); do
     grep -qx "$svc" <<<"$running" || { echo "El servicio $svc no está corriendo." >&2; docker compose logs --tail 50 "$svc"; exit 1; }
     # La página pública se mira por dentro: su dominio puede no tener DNS ni certificado todavía.
-    [[ "$svc" != landing ]] || docker compose exec -T landing wget -q -O /dev/null http://127.0.0.1/ </dev/null ||
+    [[ "$svc" != landing ]] || docker compose exec -T landing wget -T 5 -q -O /dev/null http://127.0.0.1/ </dev/null ||
       { echo "La página pública no responde." >&2; docker compose logs --tail 50 landing; exit 1; }
   done
 
