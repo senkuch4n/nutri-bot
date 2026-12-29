@@ -6,7 +6,15 @@ import { registerManualPayment } from "@nutri-bot/db/domain";
 import { withReauth } from "@/lib/reauth";
 import { requireTenantContext } from "@/lib/tenant-context";
 
-export type PaymentFormState = { ok: boolean; error?: string; kind?: "DEPOSIT" | "FULL"; amount?: number; reauth?: true };
+export type PaymentFormState = {
+  ok: boolean;
+  error?: string;
+  kind?: "DEPOSIT" | "FULL";
+  amount?: number;
+  reauth?: true;
+  /** El turno se canceló antes de registrar el pago: reintentar no sirve. */
+  cancelled?: true;
+};
 
 const manualPaymentSchema = z.object({
   appointmentId: z.string().min(1),
@@ -30,10 +38,18 @@ export async function registerManualPaymentAction(
       amount: parsed.data.amount,
     });
   } catch (error) {
-    return withReauth(error, { ok: false, error: "No se pudo registrar el pago. Probá de nuevo." });
+    if ((error as { code?: string } | null)?.code !== "APPOINTMENT_CANCELLED") {
+      return withReauth(error, { ok: false, error: "No se pudo registrar el pago. Probá de nuevo." });
+    }
+    revalidatePayments();
+    return { ok: false, cancelled: true, error: "El turno está cancelado: no se registró el pago." };
   }
+  revalidatePayments();
+  return { ok: true, kind: parsed.data.kind, amount: parsed.data.amount };
+}
+
+function revalidatePayments(): void {
   revalidatePath("/pagos");
   revalidatePath("/");
   revalidatePath("/turnos"); // HU-021
-  return { ok: true, kind: parsed.data.kind, amount: parsed.data.amount };
 }

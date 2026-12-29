@@ -672,3 +672,79 @@ describe("rescheduleAppointment (HU-022)", () => {
     );
   });
 });
+
+describe("cancelAppointment de un turno que espera la seña", () => {
+  const scope = { tenantId: "legacy-tenant", agendaId: "legacy-agenda" };
+  const appt = {
+    ...scope, id: "a1", patientId: PATIENT.id, serviceId: SERVICE.id, startsAt: STARTS,
+    status: "AWAITING_PAYMENT", patient: { ...PATIENT, tenantId: scope.tenantId },
+    service: { ...SERVICE, tenantId: scope.tenantId },
+  };
+  const params = { id: appt.id, by: "PROFESSIONAL" as const, expectedStatus: "AWAITING_PAYMENT" as const };
+  const updatePayments = vi.fn();
+  let row: Omit<typeof appt, "status"> & { status: string };
+  let locks: string[];
+  /** Estado que aparece al tomar el lock (lo que cambió mientras se esperaba). */
+  let statusAfterLock: string | null;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    row = { ...appt };
+    locks = [];
+    statusAfterLock = null;
+    mockLegacyAgenda();
+    Object.assign(mocks.prisma, { payment: { updateMany: updatePayments } });
+    mocks.prisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(mocks.prisma));
+    mocks.prisma.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => {
+      locks.push(sql[0]!.includes('FROM "Payment"') ? "payments" : "appointment");
+      if (statusAfterLock) row = { ...row, status: statusAfterLock };
+      return [];
+    });
+    mocks.prisma.appointment.findUniqueOrThrow.mockImplementation(async () => row);
+    mocks.prisma.appointment.update.mockImplementation(async ({ data }: { data: object }) => ({ ...row, ...data }));
+  });
+
+  const expectNothingChanged = () => {
+    expect(mocks.prisma.appointment.update).not.toHaveBeenCalled();
+    expect(updatePayments).not.toHaveBeenCalled();
+    expect(mocks.prisma.conversationState.deleteMany).not.toHaveBeenCalled();
+    expect(mocks.enqueueMessage).not.toHaveBeenCalled();
+  };
+
+  it("lo cancela por la profesional, cierra el cobro pendiente y avisa una sola vez como a un confirmado", async () => {
+    await expect(cancelAppointment(T, params)).resolves.toMatchObject({
+      status: "CANCELLED", cancelledBy: "PROFESSIONAL", cancelReason: null,
+    });
+    expect(locks).toEqual(["payments", "appointment"]);
+    expect(mocks.prisma.appointment.update).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: appt.id, ...scope, status: "AWAITING_PAYMENT" }),
+      data: { status: "CANCELLED", cancelledBy: "PROFESSIONAL", cancelReason: null, needsGoogleSync: true },
+    });
+    expect(updatePayments.mock.calls).toEqual([[{
+      where: { appointmentId: appt.id, status: "PENDING", appointment: { tenantId: scope.tenantId } },
+      data: { status: "CANCELLED" },
+    }]]);
+    expect(mocks.enqueueMessage.mock.calls).toEqual([[{ tenantId: "legacy-tenant" }, {
+      toJid: PATIENT.whatsappJid, kind: "CANCELLATION", appointmentId: appt.id,
+      body: messages.cancelDone({ serviceName: SERVICE.name, startsAt: STARTS, tz: TZ }),
+    }]]);
+  });
+
+  it.each(["CONFIRMED", "CANCELLED"])("si cambió a %s mientras se esperaba el lock, no toca nada y lo informa", async (status) => {
+    statusAfterLock = status;
+    await expect(cancelAppointment(T, params)).rejects.toMatchObject({ code: "APPOINTMENT_NOT_CANCELLED" });
+    expectNothingChanged();
+  });
+
+  it.each(["CONFIRMED", "CANCELLED"])("si al llegar el pedido ya estaba %s, no toca nada y lo informa", async (status) => {
+    row = { ...row, status };
+    await expect(cancelAppointment(T, params)).rejects.toMatchObject({ code: "APPOINTMENT_NOT_CANCELLED" });
+    expectNothingChanged();
+  });
+
+  it("la paciente sigue sin poder cancelar un turno que espera la seña", async () => {
+    await expect(cancelAppointment(T, { id: appt.id, by: "PATIENT", notifyPatient: false })).resolves.toEqual(row);
+    expect(locks).toEqual([]);
+    expectNothingChanged();
+  });
+});

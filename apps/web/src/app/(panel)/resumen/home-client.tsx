@@ -11,6 +11,7 @@ import {
   capitalizeFirst,
   classifyWhatsappJid,
   countAgendaDay,
+  firstName,
   formatAppointmentWhen,
   formatPhone,
   formatPrice,
@@ -20,7 +21,8 @@ import {
 } from "@nutri-bot/core";
 import { useConfirm } from "@/components/confirm";
 import { Button, cn } from "@/components/ui";
-import { usePendingDeletions } from "@/lib/deferred-delete";
+import { useDeferredDelete, usePendingDeletions } from "@/lib/deferred-delete";
+import { cancelAppointmentAction } from "../actions";
 import type { SelectedAppointment } from "../appointment-detail-sheet";
 import { appointmentCancelKey, useScheduleAppointmentCancel } from "../appointment-cancel";
 import { AppointmentPaymentModal } from "../appointment-payment-modal";
@@ -31,6 +33,9 @@ import { toListInput, toSelectedAppointment } from "../turnos/appointment-dto";
 import type { TurnosAppointment } from "../turnos/data";
 
 const T = HOME_TEXT;
+
+const CANCEL_AWAITING_ERROR =
+  "No se canceló el turno. Puede que haya cambiado mientras tanto: revisalo y probá de nuevo.";
 
 // Paneles con el lenguaje de la ficha: el destacado tintado, el resto de contorno fino.
 const PANEL = "rounded-[1.75rem] border border-black/[0.05] bg-[#fcfbfd] p-6";
@@ -70,6 +75,7 @@ export function HomeClient({
   const now = useMemo(() => new Date(nowISO), [nowISO]);
   const pending = usePendingDeletions();
   const scheduleCancel = useScheduleAppointmentCancel({ onCommitted: () => router.refresh() });
+  const deferredDelete = useDeferredDelete();
 
   const todayRows = useMemo(() => rowsOf(today, now, tz, currency), [today, now, tz, currency]);
   const awaitingRows = useMemo(
@@ -97,7 +103,18 @@ export function HomeClient({
       confirmLabel: AGENDA_TEXT.cancel.confirm,
       cancelLabel: AGENDA_TEXT.cancel.back,
     });
-    if (ok) scheduleCancel(toSelectedAppointment(dto, row));
+    if (!ok) return;
+    // Como useScheduleAppointmentCancel, pero pide cancelar solo si sigue esperando la seña: Mercado Pago
+    // puede confirmarlo mientras corre el «Deshacer».
+    deferredDelete({
+      key: appointmentCancelKey(dto.id),
+      message: AGENDA_TEXT.cancel.scheduled(firstName(dto.patient.name)),
+      undoneMessage: AGENDA_TEXT.cancel.undone,
+      commit: () => cancelAppointmentAction(dto.id, undefined, "AWAITING_PAYMENT"),
+      guardUnload: true,
+      errorMessage: CANCEL_AWAITING_ERROR,
+      onCommitted: () => router.refresh(),
+    });
   }
 
   return (
@@ -288,6 +305,7 @@ export function HomeClient({
             patientLabel: paying.row.patientLabel,
             depositAmount: paying.dto.depositAmount ?? undefined,
             balanceAmount: String(paying.row.payment.balance),
+            defaultKind: "DEPOSIT",
           }}
           onDone={() => {
             setPaying(null);

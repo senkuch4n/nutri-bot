@@ -4,6 +4,7 @@ import { checkSlotAvailable, canRescheduleAppointment } from "./availability";
 import { bindAppointmentConversationState } from "./conversationState";
 import { lockTenantScheduling, resolveTenantSchedulingContext, type TenantRef } from "./tenantScope";
 import { enqueueMessage } from "./outbox";
+import { lockAppointmentForPayment } from "./payments";
 import { PREVIOUS_SCHEDULE_KEY_PREFIX } from "./reminders";
 
 export class SlotUnavailableError extends Error {
@@ -32,6 +33,15 @@ export class RescheduleError extends Error {
   constructor(readonly code: RescheduleErrorCode) {
     super(`No se pudo reprogramar el turno (${code}).`);
     this.name = "RescheduleError";
+  }
+}
+
+/** La profesional pidió cancelar y no se canceló nada: el turno cambió mientras tanto (se confirmó o ya estaba cancelado). */
+export class AppointmentNotCancelledError extends Error {
+  readonly code = "APPOINTMENT_NOT_CANCELLED";
+  constructor() {
+    super("El turno cambió y no se canceló.");
+    this.name = "AppointmentNotCancelledError";
   }
 }
 
@@ -261,28 +271,46 @@ export async function cancelAppointment(t: TenantRef, params: {
   reason?: string;
   /** false cuando el bot ya respondió la cancelación en vivo. */
   notifyPatient?: boolean;
+  /** Lo que veía quien cancela: si el turno ya no espera la seña (se confirmó), no se cancela. */
+  expectedStatus?: "AWAITING_PAYMENT";
 }) {
   const { appt, updated, pro, scope } = await prisma.$transaction(async (tx) => {
     const state = await bindAppointmentConversationState(tx, t.tenantId);
     const { scope, professional: pro } = state;
     const where = { id: params.id, ...scope };
-    const appt = await tx.appointment.findUniqueOrThrow({
-      where,
-      include: { patient: true, service: true },
-    });
+    const read = () => tx.appointment.findUniqueOrThrow({ where, include: { patient: true, service: true } });
+    let appt = await read();
     if (appt.patient.tenantId !== scope.tenantId || appt.service.tenantId !== scope.tenantId) {
       throw new Error("La paciente o el servicio no pertenece al consultorio del turno.");
     }
-    if (appt.status !== "CONFIRMED") return { appt, updated: null, pro, scope };
+    const expected = params.expectedStatus ?? appt.status;
+    // La seña puede estar aprobándose: con los pagos y el turno bloqueados se vuelve a leer el estado.
+    if (params.by === "PROFESSIONAL" && appt.status === "AWAITING_PAYMENT") {
+      await lockAppointmentForPayment(tx, t, params.id);
+      appt = await read();
+    }
+    // Un turno que espera la seña solo lo cancela la profesional.
+    const cancellable = appt.status === "CONFIRMED" || (appt.status === "AWAITING_PAYMENT" && params.by === "PROFESSIONAL");
+    if (!cancellable || appt.status !== expected) return { appt, updated: null, pro, scope };
 
     const updated = await tx.appointment.update({
-      where: { ...where, status: "CONFIRMED", patientId: appt.patientId, serviceId: appt.serviceId },
+      where: { ...where, status: appt.status, patientId: appt.patientId, serviceId: appt.serviceId },
       data: cancellationData(params.by, params.reason),
     });
+    if (appt.status === "AWAITING_PAYMENT") {
+      // Cierra el cobro abierto, como el vencimiento. Si igual se paga, el webhook lo registra como aprobado.
+      await tx.payment.updateMany({
+        where: { appointmentId: appt.id, status: "PENDING", appointment: { tenantId: scope.tenantId } },
+        data: { status: "CANCELLED" },
+      });
+    }
     await state.deleteCancelledAppointmentState(appt.patient.whatsappJid, appt.id);
     return { appt, updated, pro, scope };
   });
-  if (!updated) return appt;
+  if (!updated) {
+    if (params.by === "PROFESSIONAL") throw new AppointmentNotCancelledError();
+    return appt;
+  }
 
   if (params.by === "PROFESSIONAL" && params.notifyPatient !== false) {
     await enqueueMessage(t, {

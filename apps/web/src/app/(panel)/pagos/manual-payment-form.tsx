@@ -21,6 +21,8 @@ export interface AppointmentOption {
   depositAmount?: string;
   /** HU-021 (D9, opcional): saldo; si está, "Pago completo" arranca con este monto (editable). */
   balanceAmount?: string;
+  /** «Registrar seña» (Inicio): el formulario abre en "Seña"; sin seña calculable, el monto queda vacío. */
+  defaultKind?: "DEPOSIT";
 }
 
 /** "15000.00" → "15000" (el input numérico arranca con el precio del turno). */
@@ -32,6 +34,7 @@ function amountFromPrice(priceSnapshot: string | undefined): string {
 function defaultAmount(option: AppointmentOption | undefined, kind: Kind): string {
   if (kind === "FULL" && option?.balanceAmount) return amountFromPrice(option.balanceAmount);
   if (kind === "DEPOSIT" && option?.depositAmount) return amountFromPrice(option.depositAmount);
+  if (kind === "DEPOSIT" && option?.defaultKind === "DEPOSIT") return "";
   return amountFromPrice(option?.priceSnapshot);
 }
 
@@ -55,13 +58,16 @@ export function ManualPaymentForm({
       ? defaultAppointmentId
       : appointments[0]?.id;
   const [appointmentId, setAppointmentId] = useState(firstId ?? "");
-  const [kind, setKind] = useState<Kind>("FULL");
-  const [amount, setAmount] = useState(() =>
-    defaultAmount(
-      appointments.find((a) => a.id === firstId),
-      "FULL",
-    ),
-  );
+  const first = appointments.find((a) => a.id === firstId);
+  const [kind, setKind] = useState<Kind>(first?.defaultKind ?? "FULL");
+  const [amount, setAmount] = useState(() => defaultAmount(first, first?.defaultKind ?? "FULL"));
+
+  // El turno elegido se canceló y ya no está en la lista refrescada: se pasa a uno que sigue.
+  const next = appointments[0];
+  if (state.cancelled && next && !appointments.some((a) => a.id === appointmentId)) {
+    setAppointmentId(next.id);
+    setAmount(defaultAmount(next, kind));
+  }
 
   // Se lee en el efecto sin ser dependencia: los consumidores pasan callbacks inline.
   const latest = useRef({ onDone, appointments, appointmentId, currency });
@@ -79,7 +85,12 @@ export function ManualPaymentForm({
   }, [state]);
 
   if (appointments.length === 0) {
-    return <EmptyState title={PAYMENT_TEXT.noAppointments} />;
+    return (
+      <>
+        <EmptyState title={PAYMENT_TEXT.noAppointments} />
+        {state.cancelled ? <FormError message={state.error} /> : null}
+      </>
+    );
   }
 
   const selected = appointments.find((a) => a.id === appointmentId);
