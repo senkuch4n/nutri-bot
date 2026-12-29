@@ -1,0 +1,70 @@
+/* El cierre: la noche de Arzium debajo de la hoja de Numa. */
+.closing {
+  /* Los mismos roles de color del resto de la página, en versión noche. */
+  --color-foreground: #f2f1ee;
+  --color-statement: #a3a29c;
+  position: relative;
+  display: flex;
+  overflow: clip;
+  color: var(--color-foreground);
+  background: #0e0e0f;
+}
+.closing-wordmark {
+  position: relative;
+  margin-block: auto;
+}
+.closing-wordmark canvas {
+  position: absolute;
+  /* Más grande que el logo: los puntos vienen de afuera. */
+  inset: -240px calc(50% - 50vw);
+  width: 100vw;
+  height: calc(100% + 480px);
+  max-width: none;
+  pointer-events: none;
+}
+.js .closing-wordmark[data-dotted] img {
+  position: absolute;
+  opacity: 0;
+}
+html:not(.js) .closing-wordmark {
+  max-width: 480px;
+  margin-block: 72px;
+}
+html:not(.js) .closing-comment {
+  display: none;
+}
+
+/* La película tapa el cierre y al final se levanta como una hoja. En ventanas bajas, el pie va a continuación. */
+.film {
+  z-index: 1;
+}
+.js .film {
+  background: none;
+}
+.js:not(.still) .film > .stage,
+.still .scene:last-of-type,
+.still .scene:last-of-type .stage {
+  border-radius: 0 0 var(--sheet-radius, 0px) var(--sheet-radius, 0px);
+}
+/* Lo que asoma detrás de las esquinas de la hoja, y al estirar el final de la página, también es noche. */
+.js[data-night] body {
+  background: #0e0e0f;
+}
+@media (min-height: 600px) {
+  .closing {
+    min-height: 100svh;
+  }
+  .js .closing[data-near] {
+    position: sticky;
+    bottom: 0;
+  }
+}
+@media (max-width: 760px), (max-width: 1024px) and (orientation: portrait) {
+  .closing {
+    min-height: min(100svh, calc(700px * var(--u)));
+  }
+}
+/* Escondido debajo de la película no cuenta como contenido pintado. */
+.js .closing:not([data-awake]) {
+  opacity: 0;
+}

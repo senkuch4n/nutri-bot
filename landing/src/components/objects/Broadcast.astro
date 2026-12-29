@@ -1,0 +1,90 @@
+---
+import { broadcast, office } from "../../data/messages.ts";
+import Avatar from "../shared/Avatar.astro";
+import ChatBubble from "../shared/ChatBubble.astro";
+import Icon from "../shared/Icon.astro";
+import Pill from "../shared/Pill.astro";
+import Plate from "../shared/Plate.astro";
+
+const { text, titles, count, shown, inboxes } = broadcast;
+const seat = "relative ml-[-5px] size-[44px] rounded-full shadow-[0_0_0_2px_oklch(0.95_calc(0.02*var(--glow))_var(--hue))] tall:ml-[-7px] tall:size-[36px]";
+const check = "absolute inset-0 grid place-items-center rounded-full bg-brand text-[18px] text-white";
+const actions = "absolute top-0 left-0 flex gap-[10px] text-[16px] tall:text-[15px]";
+---
+
+<Plate part="broadcast" class="mt-[-215px] ml-[-540px] h-[430px] w-[1080px] rounded-[36px]! tall:mt-[-190px] tall:ml-[-192px] tall:h-[380px] tall:w-[384px] tall:rounded-[30px]!">
+  <div class="isolate h-full px-[44px] py-[38px] tall:p-[20px]">
+    <div class="bloom grain"></div>
+    <div class="relative h-[36px] text-[30px] font-medium tracking-[-0.021em] tall:h-[30px] tall:text-[24px]">
+      {titles.map((title) => <p data-part="broadcast-title" class="absolute top-0 left-0">{title}</p>)}
+    </div>
+    <div class="mt-[24px] grid grid-cols-[1.9fr_1fr] items-center gap-[48px] tall:mt-[14px] tall:grid-cols-1 tall:gap-[14px]">
+      <p
+        class="h-[170px] rounded-[26px] rounded-bl-[8px] bg-white px-[28px] py-[24px] text-[23px] leading-[1.5] tracking-[-0.015em] text-balance shadow-[0_26px_50px_-20px_oklch(0.4_calc(0.1*var(--chroma))_var(--hue)/0.55)] tall:h-[116px] tall:rounded-[24px] tall:rounded-bl-[8px] tall:px-[20px] tall:py-[16px] tall:text-[18px]"
+      >
+        {text}
+      </p>
+      <div class="tall:flex tall:items-center tall:justify-between">
+        <p class="mb-[20px] text-[15px] text-foreground/85 tall:m-0 tall:w-[104px] tall:text-[12.5px]">
+          <span class="block text-[34px] font-medium tracking-[-0.021em] text-foreground tabular-nums tall:text-[26px]">{count}</span>
+          pacientes por WhatsApp
+        </p>
+        <div class="flex">
+          {
+            shown.map((person) => (
+              <span class={seat}>
+                <Avatar person={person} class="size-full" />
+                <i class={check} data-part="recipient-check"><Icon name="check" class="[stroke-width:3]" /></i>
+              </span>
+            ))
+          }
+          <span class={seat} data-part="joiner">
+            <span class="grid size-full place-items-center rounded-full bg-white text-[13px] font-semibold">+{count - shown.length}</span>
+            <i class={check} data-part="recipient-check"><Icon name="check" class="[stroke-width:3]" /></i>
+          </span>
+        </div>
+      </div>
+    </div>
+    <div class="relative mt-[26px] h-[50px] tall:mt-[20px]">
+      <div class={actions} data-part="review-actions">
+        <Pill tone="ink" class="h-[50px] px-[26px] tall:px-[17px]">Enviar a {count} pacientes</Pill>
+        <Pill tone="glass" class="h-[50px] px-[26px] tall:px-[17px]">Volver a editar</Pill>
+      </div>
+      <div class={actions} data-part="undo-action">
+        <Pill tone="ink" class="relative h-[50px] gap-[12px]! pr-[26px] pl-[13px]">
+          <svg viewBox="0 0 28 28" class="size-[30px] -rotate-90 fill-none stroke-white [stroke-width:2.5]">
+            <circle cx="14" cy="14" r="12" opacity=".28"></circle>
+            <circle cx="14" cy="14" r="12" pathLength="1" stroke-dasharray="1" stroke-linecap="round" data-undo-ring></circle>
+          </svg>
+          <span data-part="undo-seconds" class="absolute left-[13px] w-[30px] text-center text-[13px]">8</span>
+          Deshacer
+        </Pill>
+      </div>
+    </div>
+  </div>
+</Plate>
+
+{
+  inboxes.map((history) => (
+    <div class="object mt-[-270px] ml-[-131px] h-[540px] w-[262px] rounded-[46px]" data-part="recipient" aria-hidden="true">
+      <i class="device-edge" />
+      <div class="absolute inset-0 rounded-[inherit] bg-bezel p-[7px] shadow-[0_0_0_2px_#c7c7cc]">
+        <div class="relative flex h-full flex-col gap-[8px] overflow-hidden rounded-[39px] bg-portal px-[12px] pt-[44px] pb-[12px] text-[14px]">
+          <i class="absolute top-[9px] left-1/2 ml-[-37px] h-[21px] w-[74px] rounded-full bg-bezel" />
+          <div class="mx-[-12px] mb-[4px] flex items-center gap-[8px] border-b border-border px-[16px] pb-[10px] font-semibold">
+            <Avatar person="lucia" class="size-[30px]" />
+            {office.name}
+          </div>
+          {history.map(({ from, text: message }, i) => (
+            <ChatBubble from={from} class={`max-w-[92%]! min-w-0! px-[12px]! pb-[10px]! ${i < history.length - 1 ? "tall:hidden" : ""}`}>{message}</ChatBubble>
+          ))}
+          <ChatBubble
+            part="received"
+            class="max-w-[92%]! px-[12px]! pb-[10px]! text-[15px] text-balance shadow-[0_0_0_1px_oklch(0.7_calc(0.1*var(--glow))_var(--hue)/0.5),0_12px_24px_-10px_oklch(0.4_calc(0.1*var(--chroma))_var(--hue)/0.4)]!"
+          >{text}</ChatBubble>
+        </div>
+      </div>
+    </div>
+  ))
+}
+

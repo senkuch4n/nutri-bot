@@ -4,4 +4,6 @@
 .env
 **/.env
 deploy/.env
+# La página pública tiene su propia imagen (landing/Dockerfile): no entra en las de la web y el bot.
+landing
 apps/bot/.whatsapp-auth*

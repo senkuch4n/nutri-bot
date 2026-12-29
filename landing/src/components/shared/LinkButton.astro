@@ -1,0 +1,23 @@
+---
+interface Props {
+  href: string;
+  variant: "primary" | "plain";
+  size?: "nav" | "hero" | "large";
+  class?: string;
+}
+
+const base = "inline-flex items-center rounded-full whitespace-nowrap";
+const variants = {
+  primary:
+    "justify-center bg-ink font-medium text-white transition-[transform,background-color] duration-200 ease-out hover:bg-ink-hover active:scale-[0.97] active:duration-100 motion-reduce:active:scale-100",
+  plain: "underline-offset-4 hover:underline",
+};
+const sizes = {
+  nav: { primary: "min-h-9 px-[18px] text-body", plain: "min-h-11 px-3.5 text-body tall:px-2.5" },
+  hero: { primary: "min-h-[50px] px-[26px] text-body-lg tall:min-h-[46px] tall:text-base", plain: "min-h-[50px] px-3.5 text-body-lg tall:min-h-[46px] tall:text-base" },
+  large: { primary: "min-h-[50px] px-[26px] text-body-lg", plain: "min-h-[50px] px-3.5 text-body-lg" },
+};
+const { href, variant, size = "hero", class: className } = Astro.props;
+---
+
+<a href={href} class:list={[base, variants[variant], sizes[size][variant], className]}><slot /></a>

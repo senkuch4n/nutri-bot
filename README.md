@@ -20,6 +20,7 @@ apps/
 packages/
   core/   Lógica de dominio pura (disponibilidad, formato, textos). Con tests.
   db/     Prisma (schema, cliente, migraciones, seed) + `db/domain` (operaciones compartidas)
+landing/  Página pública de Numa (Astro). Proyecto aparte, con su propio npm install: ver landing/README.md
 ```
 
 ## Requisitos

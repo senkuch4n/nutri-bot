@@ -200,6 +200,7 @@ services:
   web: { <<: *app, build: !reset null }
   bot: { <<: *app, build: !reset null }
   caddy: { profiles: [apagado] }
+  landing: { profiles: [apagado], build: !reset null }
   migrate:   # npx hace lo que `prisma migrate deploy`: aplica en orden las migraciones que esa base no tiene
     image: postgres:16-alpine
     environment: { EXTRA: "${EXTRA:-}", PGOPTIONS: "-c client_min_messages=error" }

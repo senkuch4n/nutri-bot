@@ -1,0 +1,38 @@
+---
+/**
+ * Una frase partida en palabras para poder encenderlas de a una. Los lectores de pantalla reciben la
+ * frase entera; las palabras sueltas son solo el dibujo, con sus espacios para copiar y pegar.
+ */
+import { accentLayout, plainText, segmentsOf, type Phrase } from "../../data/statement.ts";
+
+interface Props {
+  phrase: Phrase;
+  /** Se enciende solo al cargar, por tiempo y sin script: orden de su primera palabra. */
+  introFrom?: number;
+}
+
+const { phrase, introFrom } = Astro.props;
+const segments = segmentsOf(phrase);
+const { width, starts } = accentLayout(segments.filter(({ accent }) => accent).flatMap(({ text }) => text.split(" ")));
+let order = introFrom ?? 0;
+let accented = 0;
+
+const drawn = segments.map(({ text, accent, class: className }) => ({
+  className,
+  accent,
+  words: text.split(" ").map((word) => ({
+    word,
+    style: [introFrom !== undefined && `--order:${order++}`, accent && `--start:${starts[accented++]!.toFixed(2)}`].filter(Boolean).join(";") || undefined,
+  })),
+}));
+---
+
+<span class="sr-only select-none">{plainText(phrase)}</span><span aria-hidden="true">{drawn.map(({ className, accent, words }, s) => (
+  <Fragment>{s > 0 && " "}<span class:list={[accent && "accent", className]} style={accent && `--phrase:${width.toFixed(2)}`}>{words.map(({ word, style }, i) => (
+    <Fragment>{i > 0 && " "}<span
+      class:list={["word", accent && "word-accent", introFrom !== undefined && "word-intro"]}
+      data-word={introFrom === undefined ? true : undefined}
+      style={style}
+    >{word}</span></Fragment>
+  ))}</span></Fragment>
+))}</span>

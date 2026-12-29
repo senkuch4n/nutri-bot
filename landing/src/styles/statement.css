@@ -1,0 +1,162 @@
+/*
+ * La firma de los textos: cada palabra se enfoca y una banda de la luz de Numa (los tonos de la esfera
+ * del Asistente) la cruza antes de dejarla en su color. En reposo no queda filtro ni recorte.
+ */
+@property --focus {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --light {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+/* Por dónde va el degradé de los acentos: 0 en una punta de su recorrido, 1 en la otra. */
+@property --drift {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+:root {
+  /* De izquierda a derecha: el color final asoma detrás de la luz. */
+  --light-band: linear-gradient(
+    100deg,
+    transparent 32%,
+    oklch(0.52 calc(0.11 * var(--chroma)) calc(var(--hue) + 38 * var(--spread))) 42%,
+    oklch(0.63 calc(0.16 * var(--glow)) var(--hue)) 52%,
+    oklch(0.8 calc(0.18 * var(--glow)) calc(var(--hue) - 36 * var(--spread))) 62%,
+    oklch(0.9 calc(0.12 * var(--glow)) calc(var(--hue) - 36 * var(--spread))) 72%
+  );
+
+  /*
+   * Los acentos: del lima menta al agua, los tonos claros de la esfera y del logo. Son claros a propósito
+   * (cerca de 2:1 sobre el fondo): valen solo para texto enorme y nunca llevan el sentido por sí solos.
+   */
+  --accent-1: oklch(0.75 calc(0.17 * var(--glow)) calc(var(--hue) - 20 * var(--spread)));
+  --accent-2: oklch(0.725 calc(0.165 * var(--glow)) calc(var(--hue) - 10 * var(--spread)));
+  --accent-3: oklch(0.7 calc(0.155 * var(--glow)) var(--hue));
+  --accent-4: oklch(0.702 calc(0.132 * var(--glow)) calc(var(--hue) + 13 * var(--spread)));
+  --accent-5: oklch(0.71 calc(0.117 * var(--glow)) calc(var(--hue) + 28 * var(--spread)));
+  /* Un solo color, para cuando no hay degradé o no hay script. Pasa 3:1. */
+  --accent-solid: oklch(0.6 calc(0.14 * var(--glow)) var(--hue));
+  /* Cuánto más largo que la frase es el degradé, y cuánto tarda en recorrer esa diferencia. */
+  --accent-spare: 0.35;
+  --accent-pace: 14s;
+}
+
+@layer components {
+  .word {
+    /* Como caja, para moverse con transform: ni recalcula el texto ni cuenta como salto de diseño. */
+    display: inline-block;
+    /* El recorte pinta solo dentro de la caja: se agranda para no cortar g, y, j ni tildes, sin mover nada. */
+    padding: 0.16em 0.08em;
+    margin: -0.16em -0.08em;
+  }
+  .word-accent {
+    color: var(--accent-solid);
+  }
+  .word[data-moving],
+  [data-word][data-moving] {
+    opacity: min(1, var(--focus) * 1.15);
+    transform: translateY(calc((1 - var(--focus)) * 0.24em));
+    filter: blur(calc((1 - var(--focus)) * var(--word-blur)));
+  }
+  [data-dark] {
+    opacity: 0;
+  }
+}
+
+:root {
+  --word-blur: 0.15em;
+}
+/* Una pantalla P3 muestra los mismos tonos con más color. */
+@media (color-gamut: p3) {
+  :root {
+    --accent-1: oklch(0.75 calc(0.2 * var(--glow)) calc(var(--hue) - 20 * var(--spread)));
+    --accent-2: oklch(0.725 calc(0.198 * var(--glow)) calc(var(--hue) - 10 * var(--spread)));
+    --accent-3: oklch(0.7 calc(0.19 * var(--glow)) var(--hue));
+    --accent-4: oklch(0.702 calc(0.163 * var(--glow)) calc(var(--hue) + 13 * var(--spread)));
+    --accent-5: oklch(0.71 calc(0.145 * var(--glow)) calc(var(--hue) + 28 * var(--spread)));
+  }
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .word[data-moving],
+  .word-intro,
+  .word-accent {
+    --base: linear-gradient(currentColor, currentColor);
+    background-image: var(--light-band), var(--base);
+    background-size:
+      320% 100%,
+      100% 100%;
+    background-position:
+      calc(var(--light) * -100% + 100%) 0,
+      0 0;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+  .word[data-moving],
+  .js .word-accent {
+    -webkit-text-fill-color: transparent;
+  }
+  .js .word-accent {
+    /* Un degradé para la frase entera: cada palabra muestra el pedazo que le toca. */
+    --base: linear-gradient(100deg, var(--accent-1), var(--accent-2), var(--accent-3), var(--accent-4), var(--accent-5));
+    background-size:
+      320% 100%,
+      calc(var(--phrase) * (1 + var(--accent-spare)) * 1em + 0.3em) 100%;
+    background-position:
+      calc(var(--light) * -100% + 100%) 0,
+      calc((var(--start) + var(--drift) * var(--phrase) * var(--accent-spare)) * -1em) 0;
+  }
+  /* Acá adentro: sin recorte por texto, el relleno nunca puede quedar transparente. */
+  @keyframes word-light {
+    from {
+      --light: 0;
+      -webkit-text-fill-color: transparent;
+    }
+    99% {
+      -webkit-text-fill-color: transparent;
+    }
+    to {
+      --light: 1;
+    }
+  }
+}
+
+/* Va y vuelve sin costura, en pasos menores a un píxel: unos 12 por segundo en vez de 60. */
+@keyframes drift {
+  to {
+    --drift: 1;
+  }
+}
+/* La entrada del hero: por tiempo, sin esperar al script. */
+@keyframes word-focus {
+  from {
+    opacity: 0.01;
+    transform: translateY(0.24em);
+    filter: blur(var(--word-blur));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .word-intro {
+    --wait: calc(var(--order) * 32ms);
+    animation:
+      word-focus 380ms var(--ease-out) var(--wait) backwards,
+      word-light 620ms linear calc(var(--wait) + 40ms) backwards;
+  }
+  [data-awake] .accent {
+    animation: drift var(--accent-pace) steps(168) infinite alternate;
+  }
+}
+
+/* Quien pide más contraste recibe el tono que pasa 3:1. */
+@media (prefers-contrast: more) {
+  .js .word-accent {
+    --base: linear-gradient(currentColor, currentColor);
+  }
+}
