@@ -2,6 +2,7 @@ import makeWASocket, {
   DisconnectReason,
   normalizeMessageContent,
   useMultiFileAuthState,
+  type proto,
   type ConnectionState,
   type WAMessage,
   type WASocket,
@@ -15,6 +16,7 @@ import QRCode from "qrcode";
 import { prisma } from "@nutri-bot/db";
 import { env } from "./env";
 import { logger } from "./logger";
+import { createContactBook } from "./contact-jid";
 import { isIgnoredJid } from "./jid-filter";
 import { getConversationTenant } from "./tenant";
 
@@ -98,6 +100,25 @@ const MEDIA_KEYS = [
   "ptvMessage",
 ];
 
+/** Con este tipo y sin contenido llega un mensaje que Baileys no pudo descifrar. */
+const CIPHERTEXT: proto.WebMessageInfo.StubType.CIPHERTEXT = 2;
+
+/** Cuántos mensajes recuerda cada conexión para reconocer otra copia del mismo. */
+const SEEN_LIMIT = 1000;
+
+/** Anota un mensaje en `seen` y dice si es la primera vez. Baileys puede entregar varias copias del mismo: la que
+ *  no se pudo descifrar, la que recupera el teléfono del consultorio y el reenvío de la persona. Se reconocen por
+ *  identidad e id, porque cada una puede traer otra dirección. */
+function isFirstTime(seen: Set<string>, jid: string, id: string | null | undefined): boolean {
+  if (!id) return true;
+  const message = `${jid} ${id}`;
+  if (seen.has(message)) return false;
+  seen.add(message);
+  const [oldest] = seen; // un Set conserva el orden en que se agregó
+  if (seen.size > SEEN_LIMIT) seen.delete(oldest!);
+  return true;
+}
+
 export type ManagedWhatsApp = {
   sessionKey: string;
   signal: AbortSignal;
@@ -125,11 +146,22 @@ export async function startWhatsApp(
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   let invalidate: (() => void) | undefined;
   let active: WASocket | null = null;
+  // De esta conexión (un consultorio): sobrevive a las reconexiones del socket, no a un reinicio del bot.
+  const contacts = createContactBook();
+  // Dos memorias, porque son dos reglas: un mensaje que no se pudo descifrar enseña, pero no cuenta como atendido.
+  const taught = new Set<string>();
+  const handled = new Set<string>();
+  /** Va justo antes de atender, sin esperas en el medio: lo que no llegó a la conversación no cuenta. */
+  function isRepeated(jid: string, id: string | null | undefined): boolean {
+    if (isFirstTime(handled, jid, id)) return false;
+    logger.debug("Copia de un mensaje ya atendido: se ignora");
+    return true;
+  }
   const binding: WhatsAppConnection | undefined = statusTenant && {
     tenantId: statusTenant.tenantId,
-    sendText: (jid, text) => sendTextOn(() => active, jid, text),
-    sendDocument: (jid, buffer, fileName) => sendDocumentOn(active, jid, buffer, fileName),
-    sendTyping: (jid) => sendTypingOn(active, jid),
+    sendText: (jid, text) => sendTextOn(() => active, contacts.chatFor(jid), text),
+    sendDocument: (jid, buffer, fileName) => sendDocumentOn(active, contacts.chatFor(jid), buffer, fileName),
+    sendTyping: (jid) => sendTypingOn(active, contacts.chatFor(jid)),
   };
   function stop() {
     clearTimeout(reconnect);
@@ -222,14 +254,14 @@ export async function startWhatsApp(
 
     const socketBinding: WhatsAppConnection | undefined = managed && statusTenant ? {
       tenantId: statusTenant.tenantId,
-      sendText: (jid, text) => sendTextOn(() => closed || !opened ? null : socket, jid, text, assertDesired),
+      sendText: (jid, text) => sendTextOn(() => closed || !opened ? null : socket, contacts.chatFor(jid), text, assertDesired),
       sendDocument: async (jid, buffer, fileName) => {
         await assertDesired();
-        return sendDocumentOn(closed || !opened ? null : socket, jid, buffer, fileName);
+        return sendDocumentOn(closed || !opened ? null : socket, contacts.chatFor(jid), buffer, fileName);
       },
       sendTyping: async (jid) => {
         await assertDesired();
-        return sendTypingOn(closed || !opened ? null : socket, jid);
+        return sendTypingOn(closed || !opened ? null : socket, contacts.chatFor(jid));
       },
     } : binding;
 
@@ -320,19 +352,29 @@ export async function startWhatsApp(
       }
     }
 
-    socket.ev.on("messages.upsert", async ({ messages, type }) => {
+    socket.ev.on("messages.upsert", async ({ messages, type, requestId }) => {
       if (closed) return;
       // Diagnóstico (LOG_LEVEL=debug): cada evento que entrega WhatsApp, antes de cualquier filtro.
       logger.debug(
         { type, count: messages.length, from: messages.map((x) => x.key.remoteJid), fromMe: messages.map((x) => x.key.fromMe) },
         "Evento de mensajes recibido",
       );
+      // El filtro mira el chat original: un grupo, un estado o un mensaje propio también pueden traer senderPn.
+      const received = messages.filter((m) => !m.key.fromMe && !isIgnoredJid(m.key.remoteJid ?? ""));
+      // Se aprende antes de atender y una sola vez por mensaje, la primera: el que no se pudo descifrar ya trae
+      // el número en la clave; la copia que después recupera el teléfono del consultorio no, y puede venir con
+      // otra dirección. Esa copia trae requestId, pero Baileys lo pierde si junta eventos: solo es un refuerzo,
+      // para los mensajes de antes de un reinicio. Una llamada llega con la clave de la persona, pero no dice
+      // desde qué chat escribe.
+      for (const m of received) {
+        const written = m.messageStubType === CIPHERTEXT || (m.message && !m.message.call);
+        if (!requestId && written && isFirstTime(taught, contacts.identify(m.key).jid, m.key.id)) contacts.learn(m.key);
+      }
       if (type !== "notify") return;
-      for (const m of messages) {
+      for (const m of received) {
         if (closed) return;
-        if (m.key.fromMe) continue;
-        const jid = m.key.remoteJid ?? "";
-        if (isIgnoredJid(jid)) continue;
+        const { jid, source } = contacts.identify(m.key);
+        logger.debug({ source }, "Identidad de quien escribe");
         if (!m.message) {
           // Suele ser un mensaje que no se pudo descifrar (ver "Failed to decrypt" arriba).
           logger.warn({ jid, stubType: m.messageStubType ?? null }, "Mensaje entrante sin contenido: se ignora");
@@ -346,6 +388,7 @@ export async function startWhatsApp(
         if (!text) {
           const kinds = Object.keys(normalizeMessageContent(m.message) ?? {});
           if (onMedia && kinds.some((k) => MEDIA_KEYS.includes(k))) {
+            if (isRepeated(jid, m.key.id)) continue;
             try {
               await onMedia(jid, socketBinding);
             } catch (err) {
@@ -356,6 +399,7 @@ export async function startWhatsApp(
           logger.info({ jid, kinds }, "Mensaje entrante sin texto: se ignora");
           continue;
         }
+        if (isRepeated(jid, m.key.id)) continue;
         try {
           await onMessage(jid, text.trim(), socketBinding);
         } catch (err) {
