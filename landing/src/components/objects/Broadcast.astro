@@ -7,7 +7,7 @@ import Pill from "../shared/Pill.astro";
 import Plate from "../shared/Plate.astro";
 
 const { text, titles, count, shown, inboxes } = broadcast;
-const seat = "relative ml-[-5px] size-[44px] rounded-full shadow-[0_0_0_2px_oklch(0.95_0.02_var(--hue))] tall:ml-[-7px] tall:size-[36px]";
+const seat = "relative ml-[-5px] size-[44px] rounded-full shadow-[0_0_0_2px_oklch(0.95_calc(0.02*var(--glow))_var(--hue))] tall:ml-[-7px] tall:size-[36px]";
 const check = "absolute inset-0 grid place-items-center rounded-full bg-brand text-[18px] text-white";
 const actions = "absolute top-0 left-0 flex gap-[10px] text-[16px] tall:text-[15px]";
 ---
@@ -20,7 +20,7 @@ const actions = "absolute top-0 left-0 flex gap-[10px] text-[16px] tall:text-[15
     </div>
     <div class="mt-[24px] grid grid-cols-[1.9fr_1fr] items-center gap-[48px] tall:mt-[14px] tall:grid-cols-1 tall:gap-[14px]">
       <p
-        class="h-[170px] rounded-[26px] rounded-bl-[8px] bg-white px-[28px] py-[24px] text-[23px] leading-[1.5] tracking-[-0.015em] text-balance shadow-[0_26px_50px_-20px_oklch(0.4_0.1_var(--hue)/0.55)] tall:h-[116px] tall:rounded-[24px] tall:rounded-bl-[8px] tall:px-[20px] tall:py-[16px] tall:text-[18px]"
+        class="h-[170px] rounded-[26px] rounded-bl-[8px] bg-white px-[28px] py-[24px] text-[23px] leading-[1.5] tracking-[-0.015em] text-balance shadow-[0_26px_50px_-20px_oklch(0.4_calc(0.1*var(--chroma))_var(--hue)/0.55)] tall:h-[116px] tall:rounded-[24px] tall:rounded-bl-[8px] tall:px-[20px] tall:py-[16px] tall:text-[18px]"
       >
         {text}
       </p>
@@ -80,7 +80,7 @@ const actions = "absolute top-0 left-0 flex gap-[10px] text-[16px] tall:text-[15
           ))}
           <ChatBubble
             part="received"
-            class="max-w-[92%]! px-[12px]! pb-[10px]! text-[15px] text-balance shadow-[0_0_0_1px_oklch(0.7_0.1_var(--hue)/0.5),0_12px_24px_-10px_oklch(0.4_0.1_var(--hue)/0.4)]!"
+            class="max-w-[92%]! px-[12px]! pb-[10px]! text-[15px] text-balance shadow-[0_0_0_1px_oklch(0.7_calc(0.1*var(--glow))_var(--hue)/0.5),0_12px_24px_-10px_oklch(0.4_calc(0.1*var(--chroma))_var(--hue)/0.4)]!"
           >{text}</ChatBubble>
         </div>
       </div>

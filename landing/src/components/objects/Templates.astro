@@ -1,45 +1,49 @@
 ---
+/** Plantillas: la lista de menús y, al lado, el elegido para leer. */
 import { templates } from "../../data/panel.ts";
+import { plan } from "../../data/patient.ts";
 import Icon from "../shared/Icon.astro";
-import PanelShell from "../shared/PanelShell.astro";
-import Pill from "../shared/Pill.astro";
 import Plate from "../shared/Plate.astro";
-
-const columns = "grid grid-cols-[1fr_1.5fr] items-center px-[24px]";
 ---
 
 <Plate part="templates" class="mt-[-450px] ml-[-450px] h-[900px] w-[900px] tall:mt-[-430px] tall:ml-[-215px] tall:h-[860px] tall:w-[430px]">
-  <PanelShell class="px-[30px] py-[26px] tall:px-[16px] tall:py-[18px]">
-    <div class="mb-[18px] flex h-[44px] items-center justify-between text-[14px] tall:mb-[14px]">
-      <p class="text-[28px] font-medium tracking-[-0.021em]">Plantillas</p>
-      <Pill tone="ink" class="h-[40px] px-[16px] tall:w-[40px] tall:justify-center tall:px-0">
-        <Icon name="plus" class="text-[16px]" /><span class="tall:hidden">Nueva plantilla</span>
-      </Pill>
-    </div>
-    <p class="mt-[-8px] mb-[20px] text-[15px] text-muted-foreground tall:mt-[-4px] tall:text-[14px]">{templates.description}</p>
-    <div class="mb-[22px] inline-grid auto-cols-fr grid-flow-col rounded-full bg-secondary p-[2px] text-center text-[13px]">
+  <div class="absolute inset-0 grid grid-cols-[400px_1fr] tall:grid-cols-1">
+    <div class="border-r border-border px-[14px] pt-[26px] tall:border-0">
+      <div class="flex items-center gap-[18px] px-[14px] text-[21px] font-semibold tracking-[-0.021em]">
+        <span>{templates.tabs[0]}</span>
+        <span class="text-muted-foreground/75">{templates.tabs[1]}</span>
+        <span class="ml-auto grid size-[40px] place-items-center rounded-full bg-foreground text-white"><Icon name="plus" class="text-[18px]" /></span>
+      </div>
+      <p class="mx-[14px] mt-[14px] flex h-[44px] items-center gap-[12px] border-b border-border text-[15px] text-muted-foreground"><Icon name="search" class="text-[17px]" />Nombre o alimento</p>
       {
-        templates.tabs.map((tab, i) => (
-          <span class:list={["rounded-full px-[20px] py-[9px]", i === 0 ? "bg-white font-semibold shadow-[0_3px_8px_rgb(0_0_0/0.12)]" : "font-medium"]}>{tab}</span>
+        templates.groups.map(({ title, unit, rows }) => (
+          <>
+            <p class="mt-[24px] mb-[6px] flex justify-between px-[14px] text-[13px] text-muted-foreground"><span>{title}</span><span>{unit}</span></p>
+            <ul>
+              {rows.map(({ name, energy, selected }) => (
+                <li class="relative isolate flex h-[52px] items-center justify-between overflow-hidden rounded-[24px] px-[14px] text-[16.5px] tracking-[-0.011em]">
+                  {selected && <div class="bloom" />}
+                  <span class:list={[selected && "font-medium"]}>{name}</span>
+                  <span class:list={["text-[14px] tabular-nums", selected ? "font-medium" : "text-muted-foreground"]}>{energy}</span>
+                </li>
+              ))}
+            </ul>
+          </>
         ))
       }
     </div>
-    <div class="overflow-hidden rounded-[16px] text-[15px] shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.04)]">
-      <div class={`${columns} h-[44px] bg-panel text-[13px] font-medium text-muted-foreground tall:hidden`}><span>Plantilla</span><span>Notas</span></div>
+    <div class="px-[36px] pt-[84px] tall:hidden">
+      <p class="text-[34px] font-semibold tracking-[-0.035em]">{plan.name}</p>
+      <p class="text-[26px] font-medium tracking-[-0.03em] tabular-nums">{plan.energy} <span class="text-[15px] font-normal tracking-normal text-muted-foreground">kcal por día</span></p>
+      <p class="mt-[6px] text-[15px] leading-[1.45] text-muted-foreground">{plan.lead}</p>
       {
-        templates.rows.map(({ name, notes, selected }) => (
-          <div
-            class:list={[
-              columns,
-              "h-[80px] border-t border-border tall:h-[72px] tall:grid-cols-1 tall:content-center tall:gap-[2px] tall:px-[18px]",
-              selected && "bg-[oklch(0.97_0.015_var(--hue))]",
-            ]}
-          >
-            <span class="font-medium">{name}</span>
-            <span class="text-muted-foreground tall:text-[13px]">{notes}</span>
+        plan.meals.map(({ name, energy, foods }) => (
+          <div class="mt-[18px] grid grid-cols-[118px_1fr] border-t border-border pt-[16px] text-[15px]">
+            <p class="font-semibold">{name}<span class="block text-[13px] font-normal text-muted-foreground">{energy}</span></p>
+            <ul>{foods.map((food) => <li class="mb-[8px] flex justify-between gap-[12px]"><span>{food.name}</span><span class="text-muted-foreground tabular-nums">{food.grams}</span></li>)}</ul>
           </div>
         ))
       }
     </div>
-  </PanelShell>
+  </div>
 </Plate>

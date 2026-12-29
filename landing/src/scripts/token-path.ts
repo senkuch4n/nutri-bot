@@ -12,6 +12,8 @@ const LABEL_BY_SCENE: readonly number[] = [
   LABELS.time,
   LABELS.plan,
   LABELS.plan,
+  LABELS.plan,
+  LABELS.time,
   LABELS.time,
   LABELS.time,
   LABELS.time,

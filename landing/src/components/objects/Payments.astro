@@ -60,9 +60,9 @@ const row = "flex h-[62px] items-center gap-[13px]";
                   "current" in month ? "font-semibold text-brand" : "text-muted-foreground",
                 ]}
               >
-                <i class="flex max-h-[90px] w-full items-end overflow-hidden rounded-[12px] bg-[oklch(0.91_0.03_var(--hue))]" style={`height:${month.expected}%`}>
+                <i class="flex max-h-[90px] w-full items-end overflow-hidden rounded-[12px] bg-[oklch(0.91_calc(0.03*var(--glow))_var(--hue))]" style={`height:${month.expected}%`}>
                   <i
-                    class:list={["w-full rounded-[12px]", "current" in month ? "bg-brand" : "bg-[oklch(0.76_0.07_var(--hue))]"]}
+                    class:list={["w-full rounded-[12px]", "current" in month ? "bg-brand" : "bg-[oklch(0.76_calc(0.07*var(--glow))_var(--hue))]"]}
                     style={`height:${month.collected}%`}
                   />
                 </i>

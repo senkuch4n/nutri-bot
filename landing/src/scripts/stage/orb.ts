@@ -1,4 +1,7 @@
 /** La esfera del Asistente: el mismo dibujo del producto, en WebGL. */
+import { themeById, type Theme, type ThemeId } from "../../data/themes.ts";
+import { currentTheme } from "../theme.ts";
+
 const VERTEX = "attribute vec2 a;varying vec2 v;void main(){v=a;gl_Position=vec4(a,0.,1.);}";
 
 const FRAGMENT = `
@@ -45,13 +48,27 @@ void main(){
 }
 `;
 
-// Los tonos de la marca (matiz 158), con los valores de la esfera del producto.
-const COLORS = {
-  uDeep: [0, 0.4994, 0.4689],
-  uBrand: [0.1867, 0.7855, 0.5136],
-  uLime: [0.8728, 0.9652, 0.4437],
-  uLight: [0.9498, 0.9981, 0.9342],
-} as const;
+type Rgb = [number, number, number];
+
+/** Color de CSS (oklch incluido) a rojo, verde y azul de 0 a 1. */
+function toRgb(css: string): Rgb {
+  const probe = document.createElement("canvas");
+  probe.width = probe.height = 1;
+  const context = probe.getContext("2d");
+  if (!context) return [0, 0, 0];
+  context.fillStyle = css;
+  context.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
+  return [r / 255, g / 255, b / 255];
+}
+
+/** Los tonos de la esfera del producto, con el tema. */
+const tones = ({ hue, glow, spread }: Theme): Record<string, string> => ({
+  uDeep: `oklch(0.53 ${0.11 * glow} ${hue + 30 * spread})`,
+  uBrand: `oklch(0.74 ${0.16 * glow} ${hue})`,
+  uLime: `oklch(0.93 ${0.16 * glow} ${hue - 40})`,
+  uLight: `oklch(0.985 ${0.025 * glow} ${hue - 20})`,
+});
 
 export type DrawOrb = (turn: number, energy: number) => void;
 
@@ -89,13 +106,17 @@ export function createOrb(canvas: HTMLCanvasElement): DrawOrb | null {
   gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
 
   const uniform = (name: string) => gl.getUniformLocation(program, name);
-  for (const [name, [r, g, b]] of Object.entries(COLORS)) gl.uniform3f(uniform(name), r, g, b);
   gl.uniform1f(uniform("uPixel"), 2.6 / canvas.width);
   gl.viewport(0, 0, canvas.width, canvas.height);
 
   const turnAt = uniform("uTurn");
   const energyAt = uniform("uEnergy");
+  let tinted: ThemeId | null = null;
   return (turn, energy) => {
+    if (tinted !== currentTheme()) {
+      tinted = currentTheme();
+      for (const [name, css] of Object.entries(tones(themeById(tinted)))) gl.uniform3f(uniform(name), ...toRgb(css));
+    }
     gl.uniform1f(turnAt, turn);
     gl.uniform1f(energyAt, energy);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

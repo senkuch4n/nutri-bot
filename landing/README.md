@@ -47,6 +47,12 @@ llevan un degradé verde que cruza la frase entera y se mueve apenas: sus colore
 El cierre (`SiteFooter.astro`, `src/scripts/closing`, `src/styles/closing.css`) firma con Arzium: los puntos salen
 de los píxeles de `src/assets/arzium-wordmark.webp`. Sus textos están en `src/data/closing.ts`.
 
+Los colores son los temas del panel (`src/data/themes.ts`). El verde de Numa es el de siempre; en la escena
+"Elegí tu color" el scroll recorre los demás, y el que se toca queda puesto en toda la página. Para que un
+tono acompañe al tema se escribe con `--hue`, `--chroma` y `--glow`, no con un color fijo.
+
+La letra manuscrita del editor de diseños es Caveat, con licencia OFL (`src/assets/fonts`).
+
 Con movimiento reducido, cada escena es un cuadro quieto. Sin JavaScript, queda el hero posado y el
 resto como texto.
 

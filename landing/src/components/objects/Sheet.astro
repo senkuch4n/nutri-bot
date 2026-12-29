@@ -1,0 +1,37 @@
+---
+/** El PDF del plan de Sofía con el diseño de Numa: una hoja suelta. */
+import { office } from "../../data/messages.ts";
+import { plan, record } from "../../data/patient.ts";
+
+const heading = "mt-[20px] border-b border-foreground/45 pb-[4px] text-[15px] font-semibold";
+---
+
+<div class="object mt-[-396px] ml-[-280px] h-[792px] w-[560px]" data-part="sheet" aria-hidden="true">
+  <div class="absolute inset-0 overflow-hidden rounded-[8px] bg-white px-[42px] py-[38px] text-[12.5px] leading-[1.45] shadow-[0_0_0_1px_rgb(0_0_0/0.05),0_50px_90px_-24px_rgb(29_29_31/0.42)]">
+    <div class="flex justify-between">
+      <div data-part="sheet-header" class="ml-[-8px] h-[58px] w-[322px]"></div>
+      <p class="pt-[4px] text-right"><b class="block font-semibold">{office.owner}</b>2 de febrero de 2027</p>
+    </div>
+    <p class="mt-[8px] text-[14.5px]">{plan.name}</p>
+    <p class={heading}>Datos</p>
+    <div class="mt-[8px] grid grid-cols-2">
+      {
+        [record.pdf, [["Energía", `${plan.energy} kcal por día`], ...plan.macros] as const].map((column) => (
+          <div>{column.map(([label, value]) => <p><b class="font-semibold">{label}:</b> {value}</p>)}</div>
+        ))
+      }
+    </div>
+    <p class={heading}>Plan de comidas</p>
+    {
+      plan.meals.map(({ name, energy, foods }) => (
+        <div class="mt-[12px] grid grid-cols-[104px_1fr]">
+          <p><b class="font-semibold">{name}</b><span class="block text-muted-foreground">{energy}</span></p>
+          <p>{foods.map(({ name: food, grams }) => `${food} (${grams})`).join(", ")}</p>
+        </div>
+      ))
+    }
+    <p class={heading}>Recomendaciones</p>
+    <p class="mt-[8px]">{plan.lead}</p>
+    <p class="absolute inset-x-[42px] bottom-[28px] flex justify-between text-[11px] text-muted-foreground"><span>{office.name}</span><span>1 de 1</span></p>
+  </div>
+</div>

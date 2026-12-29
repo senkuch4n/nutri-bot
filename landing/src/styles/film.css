@@ -66,6 +66,21 @@
   opacity: 0;
 }
 
+html:not(.js) .js-only {
+  display: none;
+}
+
+/* El color de la página se funde al cambiar de tema. */
+.js:not(.still) {
+  transition:
+    --hue 420ms var(--ease-out),
+    --tone 420ms var(--ease-out),
+    --chroma 420ms var(--ease-out),
+    --glow 420ms var(--ease-out),
+    --spread 420ms var(--ease-out),
+    --mark-tint 420ms var(--ease-out);
+}
+
 /* Movimiento reducido: un cuadro quieto por escena. */
 .still {
   scroll-behavior: auto;

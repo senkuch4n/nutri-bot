@@ -24,10 +24,10 @@ const tool = "grid size-[40px] place-items-center rounded-full text-[20px]";
         <Icon name="plus" class="text-[16px]" /><span class="tall:hidden">Nuevo</span>
       </Pill>
     </div>
-    <div class="my-[22px] grid grid-cols-4 gap-[12px] tall:my-[14px] tall:grid-cols-2 tall:gap-[10px]">
+    <div class="my-[22px] grid grid-cols-5 gap-[10px] tall:my-[14px] tall:grid-cols-2 tall:gap-[10px]">
       {
         directory.stats.map(({ label, value, highlighted }) => (
-          <div class="relative isolate overflow-hidden rounded-[24px] bg-grouped px-[24px] py-[19px] tall:rounded-[20px] tall:px-[18px] tall:py-[13px]">
+          <div class="relative isolate overflow-hidden rounded-[26px] bg-grouped px-[20px] py-[17px] tall:last:hidden tall:rounded-[20px] tall:px-[18px] tall:py-[13px]">
             {highlighted && <div class="bloom grain" />}
             <p class:list={["text-[13px]", highlighted ? "text-foreground/85" : "text-muted-foreground"]}>{label}</p>
             <p class="mt-[3px] text-[28px] font-medium tracking-[-0.021em]">{value}</p>
@@ -40,14 +40,14 @@ const tool = "grid size-[40px] place-items-center rounded-full text-[20px]";
         directory.patients.map(({ person, next, phone, active }) => (
           <li
             data-part={next === null && "directory-row"}
-            class="flex h-[80px] items-center gap-[16px] rounded-[16px] border border-border/80 bg-white px-[24px] shadow-[0_1px_2px_rgb(0_0_0/0.04)] tall:h-[72px] tall:gap-[12px] tall:px-[14px]"
+            class="flex h-[80px] items-center gap-[16px] rounded-[26px] border border-border/80 bg-white px-[24px] shadow-[0_1px_2px_rgb(0_0_0/0.04)] tall:h-[72px] tall:gap-[12px] tall:px-[14px]"
           >
             <Avatar person={person} class="size-[46px]" />
             <div class="flex-1">
               <p class="text-[17px] font-semibold tracking-[-0.013em]">{people[person].name}</p>
               <p class="text-[12.5px] text-muted-foreground">
                 {next ?? <Fragment>Jueves 4 de febrero, <span data-time>{newTime}</span></Fragment>}
-                <span class="blur-[3.5px] tall:hidden"> · {phone}</span>
+                <span class="tall:hidden"> · <span class="blur-[3.5px]">{phone.slice(0, -4)}</span>{phone.slice(-4)}</span>
               </p>
             </div>
             <span class:list={["rounded-[6px] px-[9px] py-[3px] text-[12px] font-medium", active ? "bg-success-muted text-success" : "bg-secondary text-muted-foreground"]}>

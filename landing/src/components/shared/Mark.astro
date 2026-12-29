@@ -12,12 +12,12 @@ interface Props {
 const { size, eager = false, class: className } = Astro.props;
 ---
 
-<Image
+<span class:list={["numa-mark flex-none", className]} style={`--mark:url("${mark.src}")`}><Image
   src={mark}
   alt=""
   width={size}
   height={size}
   densities={size > 64 ? undefined : [1, 2]}
   loading={eager ? "eager" : "lazy"}
-  class:list={["block flex-none", className]}
-/>
+  class="block"
+/></span>

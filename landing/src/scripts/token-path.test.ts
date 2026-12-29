@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LAST_SCENE } from "./timeline.ts";
 import { compactLabel, compactName, LABELS, tokenLabels } from "./token-path.ts";
 
 const at = (scene: number, travel: number, extra = {}) =>
@@ -21,7 +22,7 @@ describe("qué dice la píldora", () => {
   });
 
   it("nunca muestra dos textos enteros a la vez", () => {
-    for (let scene = 0; scene < 9; scene++)
+    for (let scene = 0; scene < LAST_SCENE; scene++)
       for (let travel = 0; travel < 1; travel += 0.05)
         expect(at(scene, travel).filter((o) => o > 0.5).length).toBeLessThanOrEqual(1);
   });

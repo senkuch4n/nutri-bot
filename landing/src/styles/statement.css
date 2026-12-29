@@ -24,23 +24,23 @@
   --light-band: linear-gradient(
     100deg,
     transparent 32%,
-    oklch(0.52 0.11 196) 42%,
-    oklch(0.63 0.16 158) 52%,
-    oklch(0.8 0.18 122) 62%,
-    oklch(0.9 0.12 122) 72%
+    oklch(0.52 calc(0.11 * var(--chroma)) calc(var(--hue) + 38 * var(--spread))) 42%,
+    oklch(0.63 calc(0.16 * var(--glow)) var(--hue)) 52%,
+    oklch(0.8 calc(0.18 * var(--glow)) calc(var(--hue) - 36 * var(--spread))) 62%,
+    oklch(0.9 calc(0.12 * var(--glow)) calc(var(--hue) - 36 * var(--spread))) 72%
   );
 
   /*
    * Los acentos: del lima menta al agua, los tonos claros de la esfera y del logo. Son claros a propósito
    * (cerca de 2:1 sobre el fondo): valen solo para texto enorme y nunca llevan el sentido por sí solos.
    */
-  --accent-1: oklch(0.75 0.17 138);
-  --accent-2: oklch(0.725 0.165 148);
-  --accent-3: oklch(0.7 0.155 158);
-  --accent-4: oklch(0.702 0.132 171);
-  --accent-5: oklch(0.71 0.117 186);
+  --accent-1: oklch(0.75 calc(0.17 * var(--glow)) calc(var(--hue) - 20 * var(--spread)));
+  --accent-2: oklch(0.725 calc(0.165 * var(--glow)) calc(var(--hue) - 10 * var(--spread)));
+  --accent-3: oklch(0.7 calc(0.155 * var(--glow)) var(--hue));
+  --accent-4: oklch(0.702 calc(0.132 * var(--glow)) calc(var(--hue) + 13 * var(--spread)));
+  --accent-5: oklch(0.71 calc(0.117 * var(--glow)) calc(var(--hue) + 28 * var(--spread)));
   /* Un solo color, para cuando no hay degradé o no hay script. Pasa 3:1. */
-  --accent-solid: oklch(0.6 0.14 158);
+  --accent-solid: oklch(0.6 calc(0.14 * var(--glow)) var(--hue));
   /* Cuánto más largo que la frase es el degradé, y cuánto tarda en recorrer esa diferencia. */
   --accent-spare: 0.35;
   --accent-pace: 14s;
@@ -74,11 +74,11 @@
 /* Una pantalla P3 muestra los mismos tonos con más color. */
 @media (color-gamut: p3) {
   :root {
-    --accent-1: oklch(0.75 0.2 138);
-    --accent-2: oklch(0.725 0.198 148);
-    --accent-3: oklch(0.7 0.19 158);
-    --accent-4: oklch(0.702 0.163 171);
-    --accent-5: oklch(0.71 0.145 186);
+    --accent-1: oklch(0.75 calc(0.2 * var(--glow)) calc(var(--hue) - 20 * var(--spread)));
+    --accent-2: oklch(0.725 calc(0.198 * var(--glow)) calc(var(--hue) - 10 * var(--spread)));
+    --accent-3: oklch(0.7 calc(0.19 * var(--glow)) var(--hue));
+    --accent-4: oklch(0.702 calc(0.163 * var(--glow)) calc(var(--hue) + 13 * var(--spread)));
+    --accent-5: oklch(0.71 calc(0.145 * var(--glow)) calc(var(--hue) + 28 * var(--spread)));
   }
 }
 
@@ -154,7 +154,7 @@
   }
 }
 
-/* Quien pide más contraste recibe el verde que pasa 3:1. */
+/* Quien pide más contraste recibe el tono que pasa 3:1. */
 @media (prefers-contrast: more) {
   .js .word-accent {
     --base: linear-gradient(currentColor, currentColor);

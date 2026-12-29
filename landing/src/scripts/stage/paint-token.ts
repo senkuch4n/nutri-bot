@@ -67,6 +67,12 @@ function placeAt(frame: Frame, scene: number): Placement {
       return mobile ? free([-24, -122, 150, 14, 0, -6, 0.44], 540, unit) : free([-330, 40, 120, 30, 0, -17, 0.68], 560, unit);
     case SCENE.templates:
       return mobile ? free([-46, -64, 190, 6, 8, -3, 0.48], 560, unit) : free([-330, 322, 250, 4, -6, -4, 0.7], 560, unit);
+    case SCENE.designs: {
+      // Se apoya en la hoja del PDF, donde va el nombre.
+      const { sheet } = measures;
+      const scale = sheet.height / 100;
+      return dock(still("sheet"), sheet, { scale, width: sheet.width / scale, lift: 14, unit });
+    }
     case SCENE.assistant: {
       const { answer } = measures;
       const row = { x: answer.x, y: answer.y + appointment.assistantRows[1] * measures.answerRow, width: answer.width + 20, height: answer.height - 8 };
@@ -75,6 +81,12 @@ function placeAt(frame: Frame, scene: number): Placement {
     case SCENE.broadcast: {
       const scale = measures.joiner.height / 100;
       return dock(still("broadcast"), measures.joiner, { scale, width: 100, lift: 6, unit });
+    }
+    case SCENE.themes: {
+      // Vuelve al turno que abrió la película.
+      const slot = { ...measures.slot, y: measures.slot.y + calendarRow(frame) * 32 };
+      const scale = (slot.height / 100) * 1.12;
+      return dock(still("calendar"), slot, { scale, width: (slot.width / scale) * 1.02, lift: 10, unit });
     }
     default:
       return mobile ? free([-4, 262, 240, 6, 6, -3, 0.44], 560, unit) : free([-10, 332, 270, 6, 4, -2, 0.86], 570, unit);
