@@ -10,6 +10,7 @@
 # Pasos: actualiza el código a ese commit (tiene que estar en origin/main), respalda la base,
 # construye las imágenes, aplica migraciones y recién entonces reemplaza los contenedores.
 # Si falla el build o la migración, los contenedores viejos siguen corriendo.
+# Al final borra las imágenes sueltas y recorta la caché de build.
 #
 # Todo va dentro de main(): bash termina de leer la función antes de ejecutarla, así el
 # `git checkout` que reescribe este mismo archivo no lo cambia a mitad de camino.
@@ -79,7 +80,12 @@ main() {
     grep -qx "$svc" <<<"$running" || { echo "El servicio $svc no está corriendo." >&2; docker compose logs --tail 50 "$svc"; exit 1; }
   done
 
-  docker image prune -f >/dev/null
+  # Limpieza: el deploy ya salió bien, así que si algo de esto falla solo se avisa. La caché de build crece con cada
+  # deploy: se recorta a 5 GB y quedan las capas recientes, para que el próximo build siga siendo rápido.
+  docker image prune -f >/dev/null ||
+    echo "Aviso: no se pudieron borrar las imágenes sueltas de Docker." >&2
+  docker builder prune -f --max-used-space 5GB >/dev/null ||
+    echo "Aviso: no se pudo recortar la caché de build de Docker." >&2
   echo "==> Deploy OK: ${sha:0:7}"
 }
 
