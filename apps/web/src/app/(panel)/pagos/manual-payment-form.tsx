@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { PAYMENT_TEXT, formatPrice } from "@nutri-bot/core";
 import { SegmentedControl } from "@/components/segmented-control";
 import { Button, EmptyState, Field, FormError, Input, Select } from "@/components/ui";
@@ -21,6 +21,8 @@ export interface AppointmentOption {
   depositAmount?: string;
   /** HU-021 (D9, opcional): saldo; si está, "Pago completo" arranca con este monto (editable). */
   balanceAmount?: string;
+  /** «Registrar seña» (Inicio): el formulario abre en "Seña"; sin seña calculable, el monto queda vacío. */
+  defaultKind?: "DEPOSIT";
 }
 
 /** "15000.00" → "15000" (el input numérico arranca con el precio del turno). */
@@ -32,6 +34,7 @@ function amountFromPrice(priceSnapshot: string | undefined): string {
 function defaultAmount(option: AppointmentOption | undefined, kind: Kind): string {
   if (kind === "FULL" && option?.balanceAmount) return amountFromPrice(option.balanceAmount);
   if (kind === "DEPOSIT" && option?.depositAmount) return amountFromPrice(option.depositAmount);
+  if (kind === "DEPOSIT" && option?.defaultKind === "DEPOSIT") return "";
   return amountFromPrice(option?.priceSnapshot);
 }
 
@@ -55,23 +58,28 @@ export function ManualPaymentForm({
       ? defaultAppointmentId
       : appointments[0]?.id;
   const [appointmentId, setAppointmentId] = useState(firstId ?? "");
-  const [kind, setKind] = useState<Kind>("FULL");
-  const [amount, setAmount] = useState(() =>
-    defaultAmount(
-      appointments.find((a) => a.id === firstId),
-      "FULL",
-    ),
-  );
+  const first = appointments.find((a) => a.id === firstId);
+  const [kind, setKind] = useState<Kind>(first?.defaultKind ?? "FULL");
+  const [amount, setAmount] = useState(() => defaultAmount(first, first?.defaultKind ?? "FULL"));
+
+  // El turno elegido ya no está en la lista refrescada: se pasa a uno que sigue, con su propio monto.
+  const next = appointments[0];
+  if (next && !appointments.some((a) => a.id === appointmentId)) {
+    setAppointmentId(next.id);
+    setAmount(defaultAmount(next, kind));
+  }
 
   // Se lee en el efecto sin ser dependencia: los consumidores pasan callbacks inline.
-  const latest = useRef({ onDone, appointments, appointmentId, currency });
-  latest.current = { onDone, appointments, appointmentId, currency };
+  const latest = useRef({ onDone, appointments, currency });
+  latest.current = { onDone, appointments, currency };
+  /** El turno que se mandó (el select puede cambiar de turno antes de que llegue la respuesta). */
+  const submittedId = useRef("");
 
   useEffect(() => {
     // Solo la identidad de `state`: cada action devuelve un objeto nuevo.
     if (!state.ok) return;
-    const { onDone: done, appointments: list, appointmentId: id, currency: cur } = latest.current;
-    const patientLabel = list.find((a) => a.id === id)?.patientLabel;
+    const { onDone: done, appointments: list, currency: cur } = latest.current;
+    const patientLabel = list.find((a) => a.id === submittedId.current)?.patientLabel;
     const paidKind = state.kind ?? "FULL";
     const paid = state.amount ?? 0;
     notify.saved(patientLabel && cur ? PAYMENT_TEXT.registered(formatPrice(paid, cur), patientLabel) : "Pago registrado");
@@ -79,13 +87,27 @@ export function ManualPaymentForm({
   }, [state]);
 
   if (appointments.length === 0) {
-    return <EmptyState title={PAYMENT_TEXT.noAppointments} />;
+    return (
+      <>
+        <EmptyState title={PAYMENT_TEXT.noAppointments} />
+        {state.cancelled ? <FormError message={state.error} /> : null}
+      </>
+    );
   }
 
   const selected = appointments.find((a) => a.id === appointmentId);
 
   return (
-    <form action={action} className="grid gap-4">
+    <form
+      // Sin `action={…}`: React 19 reinicia el formulario después de cada envío y el select saltaba a otro turno.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        submittedId.current = appointmentId;
+        startTransition(() => action(data));
+      }}
+      className="grid gap-4"
+    >
       <Field label="Turno">
         <Select
           name="appointmentId"

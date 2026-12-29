@@ -7,7 +7,6 @@ export * from "./nutrition";
 export * from "./anthropometry";
 export * from "./deposits";
 export * from "./payment-status";
-export * from "./payment-methods";
 export * from "./mercadopago-oauth";
 export * from "./google-calendar-oauth";
 export * from "./patient-formula-data";

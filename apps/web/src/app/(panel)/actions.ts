@@ -220,11 +220,23 @@ export async function listAppointmentPatientsAction(): Promise<AppointmentPatien
   }));
 }
 
-export async function cancelAppointmentAction(id: string, reason?: string): Promise<ActionResult> {
+export async function cancelAppointmentAction(
+  id: string,
+  reason?: string,
+  /** Desde «esperan la seña»: si ya se confirmó, no se cancela. */
+  expectedStatus?: "AWAITING_PAYMENT",
+): Promise<ActionResult & { alreadyCancelled?: true }> {
   try {
-    await cancelAppointment(await requireTenantContext("write"), { id, by: "PROFESSIONAL", reason });
-  } catch {
-    return { ok: false, error: "No se pudo cancelar el turno." };
+    await cancelAppointment(await requireTenantContext("write"), { id, by: "PROFESSIONAL", reason, expectedStatus });
+  } catch (err) {
+    const { code, status } = (err ?? {}) as { code?: string; status?: string };
+    if (code !== "APPOINTMENT_NOT_CANCELLED") return { ok: false, error: "No se pudo cancelar el turno." };
+    revalidatePath("/");
+    revalidatePath("/turnos");
+    if (status === "CANCELLED") {
+      return { ok: false, alreadyCancelled: true, error: "El turno ya estaba cancelado. No se mandó otro aviso." };
+    }
+    return { ok: false, error: "El turno cambió mientras tanto y no se canceló." };
   }
   revalidatePath("/");
   revalidatePath("/turnos"); // HU-021
