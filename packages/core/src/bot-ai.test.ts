@@ -183,6 +183,18 @@ describe("BOT_AI_SYSTEM_PROMPT", () => {
     expect(BOT_AI_SYSTEM_PROMPT).toContain("*menú* y elegí 2");
     expect(BOT_AI_SYSTEM_PROMPT).toContain("respondé *0*");
   });
+
+  it("ante una pregunta de pago que no está cargada, no inventa y deriva con la opción 0", () => {
+    expect(BOT_AI_SYSTEM_PROMPT).toContain(
+      "Cómo pagar (medios de pago, cuotas, recargos, descuentos, alias o CBU): solo vale lo que figure en \"informacionAdicional\". Lo que no esté ahí no lo inventes ni lo supongas, y tampoco digas que algo no se acepta: respondé \"No tengo cargados los medios de pago del consultorio. Si querés que se lo pase a la nutricionista, respondé *0*.\"",
+    );
+  });
+
+  it("la seña se sigue explicando con el link de Mercado Pago", () => {
+    expect(BOT_AI_SYSTEM_PROMPT).toContain(
+      "La seña es aparte: el monto sale de la herramienta servicios y se paga solo con el link de Mercado Pago que manda el bot al reservar.",
+    );
+  });
 });
 
 describe("buildQuestionMessage", () => {
