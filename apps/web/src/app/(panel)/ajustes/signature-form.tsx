@@ -84,7 +84,7 @@ export function SignatureForm({
 
   if (hiddenInSupport) {
     return (
-      <div className="flex min-h-20 items-center gap-2 rounded-md border border-dashed px-3 py-2 text-callout text-muted-foreground">
+      <div className="flex min-h-20 items-center gap-2 rounded-[1rem] border border-dashed border-input bg-card px-3 py-2 text-callout text-muted-foreground">
         <EyeOff className="size-4 shrink-0" aria-hidden />
         <p>{SUPPORT_TEXT.signatureHidden}</p>
       </div>
@@ -106,11 +106,11 @@ export function SignatureForm({
             alt="Tu firma actual"
             width={240}
             height={80}
-            className="h-20 w-60 rounded-md border bg-white object-contain p-2"
+            className="h-20 w-60 rounded-[1rem] border bg-white object-contain p-2"
             onError={() => setFailedVersion(version)}
           />
         ) : (
-          <div className="flex h-20 w-60 flex-col items-center justify-center gap-1 rounded-md border border-dashed px-2 text-center text-footnote text-muted-foreground">
+          <div className="flex h-20 w-60 flex-col items-center justify-center gap-1 rounded-[1rem] border border-dashed border-input bg-card px-2 text-center text-footnote text-muted-foreground">
             <Signature className="h-5 w-5" aria-hidden />
             {hasSignature ? T.previewError : T.emptyBox}
           </div>
@@ -141,10 +141,10 @@ export function SignatureForm({
             setChosen(file !== null);
             setLocalError(null);
           }}
-          previewClassName="h-20 w-60 rounded-md border bg-white object-contain p-2"
+          previewClassName="h-20 w-60 rounded-[1rem] border bg-white object-contain p-2"
         />
         {chosen ? (
-          <Button type="submit" loading={uploading} disabled={removing}>
+          <Button type="submit" className="rounded-full px-5" loading={uploading} disabled={removing}>
             {uploading ? T.uploading : T.uploadButton}
           </Button>
         ) : null}
@@ -156,7 +156,7 @@ export function SignatureForm({
       <Separator />
       <div className="space-y-2">
         <p className="text-xs font-medium text-muted-foreground">{T.previewLabel}</p>
-        <div className="flex justify-end rounded-md border bg-white p-4 text-neutral-900">
+        <div className="flex justify-end rounded-[1rem] border bg-white p-4 text-neutral-900">
           <div className="flex w-60 flex-col items-center text-center">
             {showImage ? (
               // eslint-disable-next-line @next/next/no-img-element

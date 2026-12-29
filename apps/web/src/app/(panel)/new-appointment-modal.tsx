@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
+import { ChevronDown, LoaderCircle } from "lucide-react";
 import {
   AGENDA_TEXT,
   BOOKING_REASON_MAX,
@@ -10,6 +10,7 @@ import {
   formatInTimeZone,
   formatPhone,
   parsePhoneInput,
+  patientInitials,
 } from "@nutri-bot/core";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/primitives/dialog";
 import {
@@ -19,9 +20,10 @@ import {
   MorphDialogTitle,
 } from "@/components/primitives/morph-dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/primitives/sheet";
-import { ToggleGroup, ToggleGroupItem } from "@/components/primitives/toggle-group";
+import { BrandSurface } from "@/components/brand-surface";
 import { MiniCalendar } from "@/components/mini-calendar";
-import { Button, FormError, Select, Textarea, filledInputClass, filledSurfaceClass } from "@/components/ui";
+import { SlotPills } from "@/components/slot-pills";
+import { Button, FormError, Select, Textarea, filledInputClass } from "@/components/ui";
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { createAppointmentAction, listAppointmentPatientsAction, type AppointmentPatientOption } from "./actions";
@@ -137,7 +139,7 @@ export function NewAppointmentModal({
           onEscapeKeyDown={keepOpenWhileSearching}
         >
           <MorphDialogHeader className="min-h-10 justify-center pl-14 pr-0">
-            <MorphDialogTitle className="text-title-2 font-normal text-muted-foreground">{T.title}</MorphDialogTitle>
+            <MorphDialogTitle className="text-title-2 font-semibold">{T.title}</MorphDialogTitle>
           </MorphDialogHeader>
           <div className="mt-4">{form}</div>
         </MorphDialogContent>
@@ -165,14 +167,16 @@ export function NewAppointmentModal({
 const SECTION_LABEL = "block px-1 text-subheadline font-normal text-muted-foreground";
 /** Tarjeta blanca de cada paso sobre el fondo gris del diálogo (como el formulario de servicio). */
 const CARD = "rounded-[1.25rem] bg-background p-4";
+/** La de la paciente lleva la nube de la marca: es lo primero que se elige y lo que después hay que reconocer. */
+const PATIENT_CARD = "rounded-[1.25rem] p-4";
 
-function Step({ title, id, children }: { title: string; id: string; children: ReactNode }) {
+function Step({ title, id, brand = false, children }: { title: string; id: string; brand?: boolean; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="space-y-2">
       <h3 id={id} className={SECTION_LABEL}>
         {title}
       </h3>
-      <div className={CARD}>{children}</div>
+      {brand ? <BrandSurface as="div" className={PATIENT_CARD}>{children}</BrandSurface> : <div className={CARD}>{children}</div>}
     </section>
   );
 }
@@ -320,6 +324,9 @@ function NewAppointmentForm({
             phoneDigits: digits,
             searchName: "",
             statusLine: "",
+            stage: "dropped",
+            initials: patientInitials(existing.name),
+            ageYears: null,
           },
         ]);
       }
@@ -335,7 +342,7 @@ function NewAppointmentForm({
       {/* Dos columnas en pantallas anchas: quién, servicio y motivo | día y horario. */}
       <div className="grid gap-6 md:grid-cols-2 md:items-start">
         <div className="space-y-6">
-          <Step title={T.who} id="nuevo-turno-quien">
+          <Step title={T.who} id="nuevo-turno-quien" brand>
             <PatientPicker
               options={options}
               loadError={loadError}
@@ -354,19 +361,22 @@ function NewAppointmentForm({
             <label htmlFor="nuevo-turno-servicio-select" className="sr-only">
               {T.service}
             </label>
-            <Select
-              id="nuevo-turno-servicio-select"
-              className={`${filledInputClass} pr-10`}
-              value={serviceId}
-              onChange={(e) => setServiceId(e.target.value)}
-            >
-              <option value="">{T.servicePlaceholder}</option>
-              {services.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.durationMin} min)
-                </option>
-              ))}
-            </Select>
+            <div className="relative">
+              <Select
+                id="nuevo-turno-servicio-select"
+                className={`${filledInputClass} appearance-none bg-none pr-12`}
+                value={serviceId}
+                onChange={(e) => setServiceId(e.target.value)}
+              >
+                <option value="">{T.servicePlaceholder}</option>
+                {services.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.durationMin} min)
+                  </option>
+                ))}
+              </Select>
+              <ChevronDown className="pointer-events-none absolute right-5 top-1/2 size-4 -translate-y-1/2" aria-hidden />
+            </div>
           </Step>
 
           <div className="space-y-2">
@@ -422,28 +432,16 @@ function NewAppointmentForm({
               ) : slots.length === 0 ? (
                 <p className="px-1 text-callout text-muted-foreground">{T.noSlots}</p>
               ) : (
-                <ToggleGroup
-                  type="single"
-                  variant="outline"
+                <SlotPills
+                  slots={slots}
                   value={slot}
-                  onValueChange={(v) => {
-                    if (!v) return;
+                  onChange={(v) => {
                     setSlot(v);
                     setSlotNotice(null);
                   }}
-                  aria-labelledby="nuevo-turno-horario"
-                  className="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-2"
-                >
-                  {slots.map((s) => (
-                    <ToggleGroupItem
-                      key={s}
-                      value={s}
-                      className={`${filledSurfaceClass} h-12 border-transparent text-headline tabular-nums data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground`}
-                    >
-                      {formatInTimeZone(new Date(s), tz, "H:mm")}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
+                  tz={tz}
+                  labelledBy="nuevo-turno-horario"
+                />
               )}
             </div>
           </Step>
@@ -452,7 +450,8 @@ function NewAppointmentForm({
 
       <FormError message={error} />
 
-      <div className="flex flex-col-reverse gap-3 pt-1 sm:flex-row sm:items-center sm:justify-end">
+      {/* Fijo al pie (el cuerpo del diálogo tiene 24 px de aire): con muchos horarios, crear sigue a la vista. */}
+      <div className="flex flex-col-reverse gap-3 pt-1 sm:sticky sm:-bottom-6 sm:z-10 sm:-mx-6 sm:-mb-6 sm:flex-row sm:items-center sm:justify-end sm:bg-[#f9f8fa] sm:px-6 sm:py-4">
         <p className="text-footnote text-muted-foreground sm:mr-auto">{T.whatsappNotice}</p>
         <Button type="button" variant="secondary" className="h-12 w-full rounded-full px-5 sm:w-auto" onClick={onCancel}>
           {T.cancel}

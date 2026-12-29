@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => {
     findService: vi.fn(),
     findMany: vi.fn(),
     groupBy: vi.fn(),
+    consultationGroupBy: vi.fn(),
     update: vi.fn(),
     upsert: vi.fn(),
     createAppointment: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock("@nutri-bot/db", () => ({
   prisma: {
     patient: { findUnique: mocks.findUnique, findMany: mocks.findMany, update: mocks.update, upsert: mocks.upsert },
     appointment: { groupBy: mocks.groupBy },
+    consultation: { groupBy: mocks.consultationGroupBy },
     service: { findUnique: mocks.findService },
   },
 }));
@@ -91,6 +93,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireTenantContext.mockResolvedValue(CTX);
   mocks.groupBy.mockResolvedValue([]);
+  mocks.consultationGroupBy.mockResolvedValue([]);
   mocks.findService.mockResolvedValue({ id: "svc-1" });
   mocks.createAppointment.mockResolvedValue({ id: "appt-1" });
   mocks.findOrCreatePatient.mockResolvedValue({ id: "pat-new" });
@@ -277,7 +280,7 @@ describe("listAppointmentPatientsAction", () => {
     const rows = await listAppointmentPatientsAction();
     expect(rows.map((r) => r.id)).toEqual(["n2", "n1", "u1"]);
     expect(Object.keys(rows[0]!).sort()).toEqual(
-      ["contactKind", "id", "name", "phoneDigits", "phoneLabel", "recentAt", "searchName", "statusLine"].sort(),
+      ["ageYears", "contactKind", "id", "initials", "name", "phoneDigits", "phoneLabel", "recentAt", "searchName", "stage", "statusLine"].sort(),
     );
     expect(rows[0]).toMatchObject({ name: "Ana Díaz", contactKind: "hidden", phoneLabel: null, statusLine: "Sin turno" });
     expect(rows[1]).toMatchObject({ phoneLabel: "+54 9 351 000-0002", phoneDigits: "5493510000002" });
@@ -306,6 +309,23 @@ describe("listAppointmentPatientsAction", () => {
     expect(args.by).toEqual(["patientId"]);
     expect(args.where.status).toEqual({ not: "CANCELLED" });
     expect(args.where.startsAt.lt).toBeInstanceOf(Date);
+  });
+
+  it("edad, etapa y última consulta, para distinguir a dos con el mismo nombre", async () => {
+    const createdAt = new Date("2026-01-01T00:00:00Z");
+    const yearsAgo = new Date(Date.UTC(new Date().getUTCFullYear() - 34, 0, 1));
+    mocks.findMany.mockResolvedValue([
+      { id: "r1", name: "Rocío Paz", phone: "5493510000001", whatsappJid: "5493510000001@s.whatsapp.net", createdAt, birthDate: yearsAgo, appointments: [] },
+      { id: "r2", name: "Rocío Paz", phone: "5493510000002", whatsappJid: "5493510000002@s.whatsapp.net", createdAt, birthDate: null, appointments: [] },
+    ]);
+    mocks.consultationGroupBy.mockResolvedValue([{ patientId: "r1", _max: { consultedAt: new Date() } }]);
+    const [r1, r2] = await listAppointmentPatientsAction();
+    expect(r1).toMatchObject({ ageYears: 34, stage: "in_progress", initials: "RP", statusLine: "Sin turno · Última consulta hoy" });
+    expect(r2).toMatchObject({ ageYears: null, stage: "dropped", statusLine: "Sin turno" });
+    expect(mocks.consultationGroupBy.mock.calls[0]![0].where).toEqual({
+      tenantId: "legacy-tenant",
+      patient: { tenantId: "legacy-tenant", archivedAt: null },
+    });
   });
 
   it("HU-019: pide solo activas y, si igual llega una archivada, core la descarta", async () => {

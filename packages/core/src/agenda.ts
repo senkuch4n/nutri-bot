@@ -101,7 +101,7 @@ export const HOME_TEXT = {
   todayYouHave: "Hoy tenés",
   todayCount: (n: number) => (n === 0 ? "Sin turnos" : turnos(n)),
   newAppointment: "Nuevo turno",
-  todayLabel: "Hoy:",
+  weekLabel: "Esta semana:",
   nextLabel: "Tu próximo turno:",
   todayListTitle: "Turnos de hoy",
   todayTabs: "Turnos de hoy por estado",
@@ -303,21 +303,6 @@ export const AGENDA_TEXT = {
   },
 } as const;
 
-const INK = "#0a0a0a";
-const WHITE = "#ffffff";
-
-/** Luminancia relativa WCAG de un hex (#rgb o #rrggbb); null si no es un hex válido. */
-function relativeLuminance(hex: string): number | null {
-  const raw = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim())?.[1];
-  if (!raw) return null;
-  const digits = raw.length === 3 ? raw.replace(/./g, (c) => c + c) : raw;
-  const channel = (i: number) => {
-    const c = parseInt(digits.slice(i, i + 2), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
-}
-
 /** Fecha corta del turno en la zona de la profesional: "5 oct 26". */
 export function appointmentShortDate(startsAt: Date, tz: string): string {
   return formatInTimeZone(startsAt, tz, "d MMM yy", { locale: esLocale }).replace(".", "");
@@ -392,15 +377,4 @@ export function calendarFilterCount(filters: CalendarFilters): number {
 /** Agrega el valor si no estaba o lo saca si estaba; devuelve una lista nueva. */
 export function toggleCalendarFilter(list: readonly string[], value: string): string[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
-}
-
-/** Texto legible sobre el color de un servicio en el calendario: blanco o casi negro, el que tenga
- *  más contraste WCAG. Un color inválido cae en blanco (el fondo de respaldo es oscuro). */
-export function readableTextOn(hex: string): typeof WHITE | typeof INK {
-  const l = relativeLuminance(hex);
-  if (l === null) return WHITE;
-  const inkL = relativeLuminance(INK) as number;
-  const onWhite = 1.05 / (l + 0.05);
-  const onInk = (l + 0.05) / (inkL + 0.05);
-  return onWhite >= onInk ? WHITE : INK;
 }

@@ -1,0 +1,283 @@
+/* Alimentos: la lista y la ficha. La pantalla (dos columnas, teléfono, entrada de las filas) es la de Plantillas: templates.css. */
+
+/* Una opción escrita: la elegida en negro, las demás en gris. */
+.food-pick {
+  position: relative;
+  flex: none;
+  border-radius: 0.375rem;
+  white-space: nowrap;
+  color: hsl(var(--muted-foreground));
+  transition: color 200ms var(--ease-out);
+}
+.food-pick::after {
+  content: "";
+  position: absolute;
+  inset: -0.625rem -0.375rem;
+}
+.food-pick[aria-pressed="true"] {
+  color: hsl(var(--foreground));
+}
+@media (hover: hover) {
+  .food-pick:hover {
+    color: hsl(var(--foreground));
+  }
+}
+.food-pick:focus-visible,
+.food-order select:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.food-shelves {
+  display: flex;
+  gap: 1rem;
+  margin-inline: -0.25rem;
+  padding: 0.875rem 0.25rem 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+}
+.food-shelves::-webkit-scrollbar {
+  display: none;
+}
+@media (min-width: 1200px) {
+  .food-shelves {
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+}
+.food-order {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: hsl(var(--muted-foreground));
+}
+.food-order select {
+  min-height: 1.75rem;
+  border-radius: 0.375rem;
+  background: none;
+  font-weight: 500;
+  color: hsl(var(--foreground));
+}
+/* Safari agranda la página al enfocar un campo de menos de 16 px. */
+@media (pointer: coarse) {
+  .food-order select {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+}
+
+.food-group {
+  display: flex;
+  justify-content: space-between;
+  padding: 1rem 0.75rem 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: hsl(var(--muted-foreground));
+}
+.food-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.6875rem 0.75rem;
+  border-radius: 1rem;
+  cursor: default;
+  user-select: none;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  color: hsl(var(--muted-foreground));
+}
+.food-row > span:first-child {
+  overflow-wrap: anywhere;
+}
+.food-row b {
+  font-weight: 500;
+  color: hsl(var(--foreground));
+}
+.food-row[data-off] b {
+  color: inherit;
+}
+.food-row small {
+  display: block;
+  font-size: 0.8125rem;
+  line-height: 1.0625rem;
+}
+.food-row > span:last-child {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  transition: color 200ms var(--ease-out);
+}
+.food-row:active {
+  background: hsl(var(--foreground) / 0.06);
+}
+@media (min-width: 768px) {
+  .food-group,
+  .food-row {
+    padding-inline: 1rem;
+  }
+  .food-row {
+    padding-block: 0.5625rem;
+  }
+  .food-row[aria-selected="true"] {
+    background: none;
+    color: hsl(var(--foreground) / 0.8);
+  }
+  .food-row[aria-selected="true"] > span:last-child {
+    font-weight: 500;
+    color: hsl(var(--foreground));
+  }
+  .food-list:focus-visible .food-row[aria-selected="true"] {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: -2px;
+  }
+}
+@media (min-width: 768px) and (hover: hover) {
+  .food-row:not([aria-selected="true"]):hover {
+    background: hsl(var(--foreground) / 0.04);
+  }
+}
+
+/* La tarjeta: cuánta energía y de dónde viene. En una columna angosta, una cosa debajo de la otra. */
+.food-energy {
+  container-type: inline-size;
+}
+.food-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 1.5rem;
+  min-height: 17rem;
+  padding: 1.375rem 1.5rem 1.25rem;
+}
+.food-total {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.food-total > p {
+  margin-top: auto;
+}
+.food-total strong {
+  display: block;
+  margin-left: -0.04em;
+  font-size: 5.5rem;
+  line-height: 0.98;
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+.food-total .food-kcal-long {
+  font-size: 4.25rem;
+}
+.food-total p > span {
+  color: hsl(var(--foreground) / 0.8);
+}
+.food-made {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.food-made > p {
+  font-size: 1.0625rem;
+  line-height: 1.4375rem;
+  font-weight: 500;
+  letter-spacing: -0.013em;
+  text-wrap: balance;
+}
+.food-made dl {
+  margin-top: auto;
+  padding-top: 0.875rem;
+}
+.food-made dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.25rem 6rem;
+  align-items: baseline;
+  padding-block: 0.4375rem;
+  border-top: 1px solid hsl(var(--foreground) / 0.1);
+  color: hsl(var(--foreground) / 0.7);
+  font-variant-numeric: tabular-nums;
+}
+.food-made dt {
+  font-size: 1.0625rem;
+}
+.food-made dd {
+  text-align: right;
+}
+.food-made dd + dd {
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+.food-made dd small {
+  font-size: 0.9375rem;
+  letter-spacing: 0;
+}
+.food-made [data-main] {
+  color: hsl(var(--foreground));
+}
+.food-made [data-main] dt {
+  font-weight: 600;
+}
+@container (max-width: 33rem) {
+  .food-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    min-height: 0;
+    padding: 1rem 1.125rem;
+  }
+  .food-total {
+    gap: 1rem;
+  }
+  .food-total strong {
+    font-size: 4rem;
+  }
+  .food-total .food-kcal-long {
+    font-size: 3.5rem;
+  }
+  .food-made dl {
+    margin-top: 0;
+  }
+}
+
+.food-lines > * {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding-block: 0.6875rem;
+  border-top: 1px solid hsl(var(--border));
+  text-align: left;
+}
+.food-lines :is(dd, span:last-child) {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.food-lines > button > span:first-child {
+  transition: color 200ms var(--ease-out);
+}
+.food-lines > button > span:last-child {
+  color: hsl(var(--muted-foreground));
+}
+.food-lines > button:active {
+  opacity: 0.6;
+}
+.food-lines > button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+}
+@media (hover: hover) {
+  .food-lines > button:hover > span:first-child {
+    color: var(--brand);
+  }
+}

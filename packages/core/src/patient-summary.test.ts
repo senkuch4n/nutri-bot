@@ -12,7 +12,7 @@ import {
   joinSpanish,
   missingForCaloriesText,
   recordedItemsText,
-  weightTrend,
+  weightStory,
 } from "./patient-summary";
 import { getMissingFormulaData } from "./patient-formula-data";
 
@@ -125,50 +125,62 @@ describe("joinSpanish y recordedItemsText", () => {
   });
 });
 
-describe("weightTrend", () => {
+describe("weightStory", () => {
+  const now = new Date("2026-12-28T15:00:00Z");
   const p = (weightKg: number | null, iso: string) => ({ weightKg, recordedAt: new Date(iso) });
+  const c = (id: string, iso: string, notes: string | null) => ({ id, notes, consultedAt: new Date(iso) });
 
-  it("bajó", () => {
-    const trend = weightTrend([p(61, "2026-09-24T15:00:00Z"), p(67.8, "2026-05-11T15:00:00Z")], TZ);
-    expect(trend).toEqual({
-      latestKg: 61,
-      latestDateLabel: "24/09",
-      deltaKg: -6.8,
-      text: "Bajó 6,8 kg desde el 11/05",
-      series: [67.8, 61],
-    });
-  });
-  it("subió", () => {
-    const trend = weightTrend([p(60, "2026-05-11T15:00:00Z"), p(61.2, "2026-09-24T15:00:00Z")], TZ);
-    expect(trend?.deltaKg).toBe(1.2);
-    expect(trend?.text).toBe("Subió 1,2 kg desde el 11/05");
-  });
-  it("igual (también si la diferencia redondea a 0)", () => {
-    expect(weightTrend([p(61, "2026-05-11T15:00:00Z"), p(61.04, "2026-09-24T15:00:00Z")], TZ)?.text).toBe(
-      "Igual que el 11/05",
-    );
-    expect(weightTrend([p(61, "2026-05-11T15:00:00Z"), p(61, "2026-09-24T15:00:00Z")], TZ)?.deltaKg).toBe(0);
-  });
-  it("un solo punto → sin texto ni delta", () => {
-    const trend = weightTrend([p(61, "2026-09-24T15:00:00Z")], TZ);
-    expect(trend).toMatchObject({ latestKg: 61, deltaKg: null, text: null, series: [61] });
-  });
-  it("ignora puntos sin peso", () => {
-    const trend = weightTrend(
-      [p(70, "2026-04-01T15:00:00Z"), p(null, "2026-05-01T15:00:00Z"), p(68, "2026-06-01T15:00:00Z"), p(null, "2026-07-01T15:00:00Z")],
+  it("cuenta cada peso contra el primero, en orden aunque lleguen mezclados", () => {
+    const stops = weightStory(
+      [p(64.1, "2026-12-23T15:00:00Z"), p(null, "2026-12-10T15:00:00Z"), p(61, "2026-11-12T15:00:00Z"), p(60.2, "2026-12-03T15:00:00Z")],
+      [],
+      now,
       TZ,
     );
-    expect(trend).toMatchObject({ latestKg: 68, latestDateLabel: "01/06", deltaKg: -2, text: "Bajó 2 kg desde el 01/04" });
+    expect(stops.map((s) => [s.dateLabel, s.kg, s.changeText])).toEqual([
+      ["12/11", 61, "Primer peso"],
+      ["03/12", 60.2, "Bajó 0,8 kg desde el 12/11"],
+      ["23/12", 64.1, "Subió 3,1 kg desde el 12/11"],
+    ]);
   });
-  it("10 puntos → serie de los últimos 8 en orden cronológico", () => {
-    // Del 1/1 al 1/10 de 2026, 60 a 69 kg.
-    const points = Array.from({ length: 10 }, (_, i) => p(60 + i, `2026-${String(i + 1).padStart(2, "0")}-01T15:00:00Z`));
-    const trend = weightTrend([...points].reverse(), TZ);
-    expect(trend?.series).toEqual([62, 63, 64, 65, 66, 67, 68, 69]);
+
+  it("igual que el primero, dicho en palabras", () => {
+    const stops = weightStory([p(61, "2026-11-12T15:00:00Z"), p(61.04, "2026-12-03T15:00:00Z")], [], now, TZ);
+    expect(stops[1]?.changeText).toBe("Igual que el 12/11");
   });
-  it("sin pesos → null", () => {
-    expect(weightTrend([], TZ)).toBeNull();
-    expect(weightTrend([p(null, "2026-09-24T15:00:00Z")], TZ)).toBeNull();
+
+  it("a cada peso le toca la última nota escrita antes del peso siguiente", () => {
+    const stops = weightStory(
+      [p(78, "2026-10-01T12:00:00Z"), p(77, "2026-10-22T12:00:00Z"), p(76, "2026-11-12T16:00:00Z")],
+      [
+        c("c3", "2026-11-12T12:00:00Z", "Tercera"),
+        c("c2", "2026-10-25T12:00:00Z", "   "),
+        c("c1", "2026-10-03T12:00:00Z", " Primera "),
+      ],
+      now,
+      TZ,
+    );
+    expect(stops.map((s) => s.note)).toEqual([
+      { consultationId: "c1", dateLabel: "03/10", text: "Primera" },
+      { consultationId: "c1", dateLabel: "03/10", text: "Primera" },
+      { consultationId: "c3", dateLabel: "12/11", text: "Tercera" },
+    ]);
+  });
+
+  it("dos pesos del mismo día son uno: queda el último", () => {
+    const stops = weightStory([p(70, "2026-12-01T12:00:00Z"), p(69, "2026-12-01T20:00:00Z")], [], now, TZ);
+    expect(stops.map((s) => s.kg)).toEqual([69]);
+  });
+
+  it("muestra los últimos 8, contados desde el primero, con el año si es otro", () => {
+    const points = Array.from({ length: 10 }, (_, i) => p(80 - i, `2025-${String(i + 1).padStart(2, "0")}-10T12:00:00Z`));
+    const stops = weightStory(points, [], now, TZ);
+    expect(stops).toHaveLength(8);
+    expect(stops.at(-1)).toMatchObject({ dateLabel: "10/10/25", changeText: "Bajó 9 kg desde el 10/01/25" });
+  });
+
+  it("sin pesos no hay nada", () => {
+    expect(weightStory([p(null, "2026-12-01T12:00:00Z")], [], now, TZ)).toEqual([]);
   });
 });
 

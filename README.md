@@ -20,6 +20,7 @@ apps/
 packages/
   core/   Lógica de dominio pura (disponibilidad, formato, textos). Con tests.
   db/     Prisma (schema, cliente, migraciones, seed) + `db/domain` (operaciones compartidas)
+landing/  Página pública de Numa (Astro). Proyecto aparte, con su propio npm install: ver landing/README.md
 ```
 
 ## Requisitos
@@ -232,6 +233,9 @@ mostrar sin usar los datos de pacientes de verdad. Usalo solo en una instalació
 la agenda, los servicios y los alimentos de ejemplo del consultorio original ya provisionados.
 Si alguno de los identificadores de WhatsApp de ejemplo ya está ocupado, el seed aborta sin
 modificar pacientes existentes ni duplicar turnos, evoluciones o planes.
+
+`npm run seed:plantillas --workspace packages/db` agrega 11 plantillas de plan ficticias (con
+`-- --borrar` las saca). Solo corre contra la base local y necesita los alimentos de SARA 2.
 
 ### Asistente con IA (DeepSeek)
 

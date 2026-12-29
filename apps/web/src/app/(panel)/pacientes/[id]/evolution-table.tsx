@@ -183,7 +183,7 @@ export function EvolutionTable({
   }, [patientId, readOnly]);
 
   return (
-    <Card title="Mediciones" padding="none">
+    <Card title="Mediciones" padding="none" className="rounded-none bg-transparent shadow-none [&>div:first-child]:border-0 [&>div:first-child]:px-1">
       <DataTable
         columns={columns}
         rows={entries}

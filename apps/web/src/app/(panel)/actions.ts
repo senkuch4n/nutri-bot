@@ -9,10 +9,11 @@ import {
   PHONE_INPUT_TEXT,
   buildPatientDirectory,
   classifyWhatsappJid,
+  computeAgeYears,
   isValidDayKey,
   parsePhoneInput,
   patientDisplayName,
-  reminderStatusText,
+  reminderSummaryText,
   validateBookingReasonInput,
   type PatientDirectoryInput,
   type PatientDirectoryRow,
@@ -143,11 +144,13 @@ export async function createAppointmentAction(
 
 /** Pacientes para el buscador de "Nuevo turno" (lectura; Q7). Solo contactos persona, con nombre
  *  primero (orden de buildPatientDirectory) y después los sin nombre. statusLine = próximo turno o
- *  "Sin turno" (sin consultas ni ConversationState: no hacen falta acá). */
+ *  última consulta (sin ConversationState: no hace falta acá). */
 export type AppointmentPatientOption = Pick<
   PatientDirectoryRow,
-  "id" | "name" | "contactKind" | "phoneLabel" | "phoneDigits" | "searchName" | "statusLine"
+  "id" | "name" | "contactKind" | "phoneLabel" | "phoneDigits" | "searchName" | "statusLine" | "stage" | "initials"
 > & {
+  /** Con el teléfono, distingue a dos con el mismo nombre. null sin fecha de nacimiento. */
+  ageYears: number | null;
   /** Última actividad (ISO): el último turno ya pasado (no cancelado) o el alta, el más nuevo. Ordena
    *  "Recientes". Opcional: las opciones armadas a mano (paciente ya elegida) no la necesitan. */
   recentAt?: string;
@@ -156,7 +159,7 @@ export type AppointmentPatientOption = Pick<
 export async function listAppointmentPatientsAction(): Promise<AppointmentPatientOption[]> {
   const { tenantId } = await requireTenantContext("read");
   const now = new Date();
-  const [pro, patients, lastVisits] = await Promise.all([
+  const [pro, patients, lastVisits, lastConsultations] = await Promise.all([
     getTenantProfessional(tenantId),
     prisma.patient.findMany({
       // HU-019 (T8): solo activas; core además descarta archivadas.
@@ -168,6 +171,7 @@ export async function listAppointmentPatientsAction(): Promise<AppointmentPatien
         whatsappJid: true,
         createdAt: true,
         archivedAt: true,
+        birthDate: true,
         appointments: {
           where: { tenantId, status: { in: ["CONFIRMED", "AWAITING_PAYMENT"] }, startsAt: { gte: now } },
           orderBy: { startsAt: "asc" },
@@ -181,7 +185,14 @@ export async function listAppointmentPatientsAction(): Promise<AppointmentPatien
       where: { tenantId, patient: { tenantId }, startsAt: { lt: now }, status: { not: "CANCELLED" } },
       _max: { startsAt: true },
     }),
+    prisma.consultation.groupBy({
+      by: ["patientId"],
+      where: { tenantId, patient: { tenantId, archivedAt: null } },
+      _max: { consultedAt: true },
+    }),
   ]);
+  const lastConsultationById = new Map(lastConsultations.map((c) => [c.patientId, c._max.consultedAt]));
+  const ageById = new Map(patients.map((p) => [p.id, p.birthDate ? computeAgeYears(p.birthDate, now, pro.timezone) : null]));
   const lastVisitById = new Map(lastVisits.map((v) => [v.patientId, v._max.startsAt]));
   const recentAtById = new Map(
     patients.map((p) => {
@@ -202,7 +213,7 @@ export async function listAppointmentPatientsAction(): Promise<AppointmentPatien
         next && (next.status === "CONFIRMED" || next.status === "AWAITING_PAYMENT")
           ? { startsAt: next.startsAt, status: next.status }
           : null,
-      lastConsultationAt: null,
+      lastConsultationAt: lastConsultationById.get(p.id) ?? null,
       lastContactAt: null,
       archivedAt: p.archivedAt,
     };
@@ -216,6 +227,9 @@ export async function listAppointmentPatientsAction(): Promise<AppointmentPatien
     phoneDigits: row.phoneDigits,
     searchName: row.searchName,
     statusLine: row.statusLine,
+    stage: row.stage,
+    initials: row.initials,
+    ageYears: ageById.get(row.id) ?? null,
     recentAt: recentAtById.get(row.id)!,
   }));
 }
@@ -257,7 +271,7 @@ export async function getAppointmentRemindersAction(
 ): Promise<{ ok: true; text: string } | { ok: false }> {
   try {
     const ctx = await requireTenantContext("read");
-    return { ok: true, text: reminderStatusText(await getAppointmentReminderStatus(ctx, id)) };
+    return { ok: true, text: reminderSummaryText(await getAppointmentReminderStatus(ctx, id)) };
   } catch {
     return { ok: false };
   }

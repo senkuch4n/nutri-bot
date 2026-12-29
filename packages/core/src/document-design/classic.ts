@@ -1,13 +1,10 @@
-// HU-032a (D5, SDD 5.4): diseño del sistema "Clásico". Vive en código (no en la base), es de solo
-// lectura y se puede duplicar. Aproxima la página 1 del PDF legacy (plan-pdf.tsx): márgenes 44 pt,
+// HU-032a (D5, SDD 5.4): "Clásico", el diseño del sistema hasta que lo reemplazó el de Numa (numa.ts). Queda como diseño
+// de referencia de los tests: usa los bloques sueltos (título, paciente, fecha) que tienen los diseños ya guardados. Aproxima la página 1 del PDF legacy (plan-pdf.tsx): márgenes 44 pt,
 // Inter 10 pt, título 18 pt, regla de acento de 2 pt, barra de 3 × 12 pt en las comidas y pie con
 // "n / total". Diferencia aceptada (Q1): título y paciente van debajo de la cabecera. Sin "NutriBot" (N2).
 import type { DocumentDesignV1 } from "./contract";
 
-/** Nunca es un id de la base (no es cuid). */
-export const CLASSIC_DESIGN_ID = "system-classic-plan";
-
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object") {
     for (const v of Object.values(value)) deepFreeze(v);
     Object.freeze(value);

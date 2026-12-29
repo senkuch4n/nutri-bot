@@ -8,16 +8,19 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
-  CLASSIC_PLAN_DESIGN,
+  NUMA_PLAN_DESIGN,
   DESIGN_TEXT,
   blankPlanDesign,
-  collectDesignAssetIds,
+  blankFreeDesign,
+  collectContentAssetIds,
   copyDesignName,
   designImageSizeError,
-  parseDocumentDesign,
-  parseDocumentDesignForSave,
+  isFreeDesign,
+  parseDesignContent,
+  parseDesignContentForSave,
   validateDesignImage,
   validateDesignName,
+  type DesignContent,
   type DocumentDesignV1,
 } from "@nutri-bot/core/document-design";
 import {
@@ -35,20 +38,28 @@ import {
   saveDocumentDesign,
   setDefaultDocumentDesign,
 } from "@nutri-bot/db/domain/documentDesigns";
-import { InvalidDesignImageError, normalizeDesignImage } from "@nutri-bot/db/media/design-image";
+import { getRecipePreview, getTemplate, recipesForTenant } from "@nutri-bot/db/domain";
+import { InvalidDesignImageError, normalizeDesignImage, recipePhotoToDesignImage } from "@nutri-bot/db/media/design-image";
 import { loadDesignBranding } from "@/lib/document-design/design-branding";
 import { DesignRenderError } from "@/lib/document-design/design-render-error";
+import { menuPlanInput } from "@/lib/document-design/menu-input";
 import { renderDesignedPlanPdf } from "@/lib/document-design/render-plan-design";
-import { SAMPLE_PLAN_INPUT } from "@/lib/document-design/sample-plan";
+import { SAMPLE_PLAN_INPUT, type SamplePlanInput } from "@/lib/document-design/sample-plan";
+import { renderFreeDesignPdf } from "@/lib/free-design/free-pdf";
+import type { SheetPhoto, SheetRecipe } from "@/lib/free-design/recipe-sheet";
 import { PdfRenderBusyError, runPdfRender } from "@/lib/pdf-render-queue";
 import { requireTenantContext, type TenantContext } from "@/lib/tenant-context";
 
 export type DesignActionCode = "invalid" | "not_found" | "conflict" | "limit" | "busy" | "error";
 export type DesignActionResult<T = object> = ({ ok: true } & T) | { ok: false; code: DesignActionCode; error: string };
+/** `photo`: su foto, ya copiada a las imágenes del consultorio. `photoLeftOut`: tenía, y por qué no vino. */
+export type DesignRecipe = SheetRecipe & { photo: SheetPhoto | null; photoLeftOut: "quota" | "error" | null };
 type Fail = { ok: false; code: DesignActionCode; error: string };
 
 const GALLERY = "/plantillas/disenos";
 const TEXT_NOT_FOUND = "No encontramos ese diseño.";
+const TEXT_MENU_NOT_FOUND = "No encontramos ese menú.";
+const TEXT_RECIPE_NOT_FOUND = "Esa receta ya no está publicada.";
 const TEXT_NO_ACCESS = "Acceso no autorizado";
 const TEXT_GENERIC = "No pudimos completar la acción. Probá de nuevo.";
 
@@ -83,7 +94,7 @@ function toFailure(err: unknown, fallback = TEXT_GENERIC): Fail {
 }
 
 const idSchema = z.string().min(1).max(64);
-const createSchema = z.object({ name: z.unknown(), start: z.enum(["blank", "classic"]) });
+const createSchema = z.object({ name: z.unknown(), start: z.enum(["free", "blank", "classic"]) });
 const renameSchema = z.object({ id: idSchema, name: z.unknown() });
 const saveSchema = z.object({
   id: idSchema,
@@ -94,7 +105,7 @@ const saveSchema = z.object({
 const saveAsCopySchema = z.object({ sourceId: idSchema, name: z.unknown(), content: z.unknown() });
 const previewSchema = z.union([
   z.object({ system: z.literal("classic") }),
-  z.object({ content: z.unknown() }),
+  z.object({ content: z.unknown(), menuId: idSchema.optional() }),
 ]);
 
 async function allDesignNames(ctx: TenantContext): Promise<string[]> {
@@ -109,7 +120,7 @@ async function allDesignNames(ctx: TenantContext): Promise<string[]> {
 
 export async function createDocumentDesignAction(input: {
   name: string;
-  start: "blank" | "classic";
+  start: "free" | "blank" | "classic";
 }): Promise<DesignActionResult<{ id: string }>> {
   const ctx = await context("write");
   if (!ctx) return fail("error", TEXT_NO_ACCESS);
@@ -124,7 +135,7 @@ export async function createDocumentDesignAction(input: {
       kind: "PLAN",
       origin: classic ? "SYSTEM_COPY" : "BLANK",
       sourceDesignId: null,
-      content: classic ? (structuredClone(CLASSIC_PLAN_DESIGN) as DocumentDesignV1) : blankPlanDesign(),
+      content: classic ? (structuredClone(NUMA_PLAN_DESIGN) as DocumentDesignV1) : parsed.data.start === "free" ? blankFreeDesign() : blankPlanDesign(),
     });
     revalidatePath(GALLERY);
     return { ok: true, id };
@@ -137,13 +148,13 @@ export async function duplicateClassicAction(): Promise<DesignActionResult<{ id:
   const ctx = await context("write");
   if (!ctx) return fail("error", TEXT_NO_ACCESS);
   try {
-    const name = copyDesignName(DESIGN_TEXT.classicName, await allDesignNames(ctx));
+    const name = copyDesignName(DESIGN_TEXT.systemName, await allDesignNames(ctx));
     const { id } = await createDocumentDesign(ctx, {
       name,
       kind: "PLAN",
       origin: "SYSTEM_COPY",
       sourceDesignId: null,
-      content: structuredClone(CLASSIC_PLAN_DESIGN) as DocumentDesignV1,
+      content: structuredClone(NUMA_PLAN_DESIGN) as DocumentDesignV1,
     });
     revalidatePath(GALLERY);
     return { ok: true, id };
@@ -241,7 +252,7 @@ export async function saveDocumentDesignAction(input: {
   if (!parsed.success) return fail("invalid", DESIGN_TEXT.invalidContent);
   const name = validateDesignName(parsed.data.name);
   if (!name.ok) return fail("invalid", DESIGN_TEXT.nameInvalid);
-  const content = parseDocumentDesignForSave(parsed.data.content);
+  const content = parseDesignContentForSave(parsed.data.content);
   if (!content.ok) return fail("invalid", DESIGN_TEXT.invalidContent);
   try {
     const res = await saveDocumentDesign(ctx, {
@@ -268,7 +279,7 @@ export async function saveDocumentDesignAsCopyAction(input: {
   if (!parsed.success) return fail("invalid", DESIGN_TEXT.invalidContent);
   const name = validateDesignName(parsed.data.name);
   if (!name.ok) return fail("invalid", DESIGN_TEXT.nameInvalid);
-  const content = parseDocumentDesignForSave(parsed.data.content);
+  const content = parseDesignContentForSave(parsed.data.content);
   if (!content.ok) return fail("invalid", DESIGN_TEXT.invalidContent);
   try {
     const source = await getDocumentDesign(ctx, parsed.data.sourceId);
@@ -287,28 +298,87 @@ export async function saveDocumentDesignAsCopyAction(input: {
   }
 }
 
-/** PDF real con la paciente ficticia (SAMPLE_PLAN_INPUT). Nunca lee pacientes ni planes. */
+/** Un menú del consultorio como contenido de la hoja, o null si no existe o es de otro. */
+async function menuInput(ctx: TenantContext, menuId: string): Promise<SamplePlanInput | null> {
+  const template = await getTemplate(menuId, ctx.tenantId);
+  return template ? menuPlanInput(template) : null;
+}
+
+/** Comidas de un menú propio, para ver la hoja con ellas. Solo se miran: el diseño no las guarda. */
+export async function loadDesignMenuAction(menuId: string): Promise<DesignActionResult<{ input: SamplePlanInput }>> {
+  const ctx = await context("read");
+  if (!ctx) return fail("error", TEXT_NO_ACCESS);
+  const parsed = idSchema.safeParse(menuId);
+  if (!parsed.success) return fail("not_found", TEXT_MENU_NOT_FOUND);
+  try {
+    const input = await menuInput(ctx, parsed.data);
+    return input ? { ok: true, input } : fail("not_found", TEXT_MENU_NOT_FOUND);
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+/**
+ * Una receta publicada para ponerla en un lienzo. Es una copia: el diseño no queda atado a la receta. Su foto pasa a ser una
+ * imagen más del consultorio (la misma receta dos veces usa la misma); si no se puede, la receta viene igual, sin foto.
+ */
+export async function loadDesignRecipeAction(recipeId: string): Promise<DesignActionResult<{ recipe: DesignRecipe }>> {
+  const ctx = await context("write");
+  if (!ctx) return fail("error", TEXT_NO_ACCESS);
+  const parsed = idSchema.safeParse(recipeId);
+  if (!parsed.success) return fail("not_found", TEXT_RECIPE_NOT_FOUND);
+  try {
+    const found = await getRecipePreview(parsed.data, ctx.tenantId);
+    if (!found || found.status !== "PUBLISHED") return fail("not_found", TEXT_RECIPE_NOT_FOUND);
+    const { name, yieldPortions, portionHousehold, ingredients, preparation, tips, sourceName } = found;
+    const recipe = { name, yieldPortions, portionHousehold, ingredients, preparation, tips, sourceName, photoCredit: found.photo?.credit ?? null };
+    return { ok: true, recipe: { ...recipe, ...(await copyRecipePhoto(ctx, found.photo?.id ?? null)) } };
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+async function copyRecipePhoto(ctx: TenantContext, photoId: string | null): Promise<Pick<DesignRecipe, "photo" | "photoLeftOut">> {
+  if (!photoId) return { photo: null, photoLeftOut: null };
+  try {
+    const bytes = await recipesForTenant(ctx.tenantId).getPhotoBytes(photoId, "full");
+    if (!bytes) return { photo: null, photoLeftOut: "error" };
+    const { id, width, height } = await createDocumentAsset(ctx, await recipePhotoToDesignImage(bytes.data));
+    return { photo: { id, width, height }, photoLeftOut: null };
+  } catch (err) {
+    const quota = err instanceof DocumentDesignError && err.code === "asset_quota";
+    if (!quota) console.error(`[design] recipe_photo_failed error=${err instanceof Error ? err.name : "unknown"}`);
+    return { photo: null, photoLeftOut: quota ? "quota" : "error" };
+  }
+}
+
+/** PDF real: un lienzo libre tal cual, o un diseño de plan con la paciente ficticia y el plan de ejemplo o un menú propio (`menuId`). Nunca lee pacientes ni planes. */
 export async function previewDocumentDesignAction(
-  input: { content: unknown } | { system: "classic" },
+  input: { content: unknown; menuId?: string } | { system: "classic" },
 ): Promise<DesignActionResult<{ pdfBase64: string }>> {
   const ctx = await context("read");
   if (!ctx) return fail("error", TEXT_NO_ACCESS);
   const parsedInput = previewSchema.safeParse(input);
   if (!parsedInput.success) return fail("invalid", DESIGN_TEXT.invalidContent);
-  let design: DocumentDesignV1;
+  let design: DesignContent;
   if ("system" in parsedInput.data) {
-    design = CLASSIC_PLAN_DESIGN;
+    design = NUMA_PLAN_DESIGN;
   } else {
-    const parsed = parseDocumentDesign(parsedInput.data.content);
+    const parsed = parseDesignContent(parsedInput.data.content);
     if (!parsed.ok) return fail("invalid", DESIGN_TEXT.invalidContent);
     design = parsed.content;
   }
+  const menuId = "system" in parsedInput.data ? undefined : parsedInput.data.menuId;
   try {
-    const ids = collectDesignAssetIds(design);
+    const plan = menuId === undefined ? SAMPLE_PLAN_INPUT : await menuInput(ctx, menuId);
+    if (!plan) return fail("not_found", TEXT_MENU_NOT_FOUND);
+    const ids = collectContentAssetIds(design);
     const [assets, branding] = await Promise.all([getDocumentAssetsForRender(ctx, ids), loadDesignBranding(ctx)]);
     if (ids.some((id) => !assets.has(id))) return fail("invalid", DESIGN_TEXT.invalidContent);
     const pdf = await runPdfRender(() =>
-      renderDesignedPlanPdf(design, { ...SAMPLE_PLAN_INPUT, issuedAt: new Date() }, branding, assets),
+      isFreeDesign(design)
+        ? renderFreeDesignPdf(design, "Diseño", assets)
+        : renderDesignedPlanPdf(design, { ...plan, issuedAt: new Date() }, branding, assets),
     );
     return { ok: true, pdfBase64: Buffer.from(pdf).toString("base64") };
   } catch (err) {

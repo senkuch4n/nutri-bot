@@ -15,7 +15,7 @@ vi.mock("../index", () => ({ prisma: db }));
 
 import {
   addMeal, addMealItem, deleteMeal, deleteMealItem, deletePlan, enqueuePlanPdfMessage, getPlan,
-  getPlanConsultationId, getPlanPdfDesignInfo, getPlanTarget, listPatientPlans, savePlanPdf, updateMeal, updateMealItem, updatePlan,
+  getPlanConsultationId, getPlanPdf, getPlanPdfDesignInfo, getPlanTarget, listPatientPlans, savePlanPdf, updateMeal, updateMealItem, updatePlan,
 } from "./nutritionPlans";
 import { MealOwnershipError, copyDay, nextItemOrder, setMealMode } from "./weeklyMenu";
 
@@ -100,6 +100,17 @@ describe("menú semanal de un plan", () => {
     db.nutritionPlan.findUnique.mockResolvedValue(null);
     await expect(copyDay("plan", "plan-b", { from: "MON", to: ["TUE"] }, "tenant-a")).rejects.toBeInstanceOf(MealOwnershipError);
     expect(db.nutritionPlan.findUnique.mock.calls[0]![0].where).toEqual({ id: "plan-b", tenantId: "tenant-a" });
+  });
+});
+
+describe("getPlanPdf", () => {
+  it("filtra por plan, paciente y consultorio; sin plan o sin PDF → null", async () => {
+    db.nutritionPlan.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ pdfData: null, pdfFileName: null })
+      .mockResolvedValueOnce({ pdfData: Buffer.from("%PDF"), pdfFileName: "plan-verano.pdf" });
+    await expect(getPlanPdf(A, "plan", "p1")).resolves.toBeNull();
+    await expect(getPlanPdf(A, "plan", "p1")).resolves.toBeNull();
+    await expect(getPlanPdf(A, "plan", "p1")).resolves.toEqual({ data: Buffer.from("%PDF"), fileName: "plan-verano.pdf" });
+    expect(db.nutritionPlan.findUnique.mock.calls[0]![0].where).toEqual({ id: "plan", patientId: "p1", ...OWNED, patient: { tenantId: "tenant-a" } });
   });
 });
 

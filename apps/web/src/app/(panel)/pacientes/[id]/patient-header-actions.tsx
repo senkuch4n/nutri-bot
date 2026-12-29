@@ -1,26 +1,23 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { ArchiveRestore, Archive, ExternalLink, History, MessageCircle, Pencil, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, History, Pencil, Plus, Stethoscope } from "lucide-react";
 import { PATIENT_ARCHIVE_TEXT, PATIENT_SUMMARY_TEXT } from "@nutri-bot/core";
-import { Button } from "@/components/ui";
+import { MoreActionsMenu } from "@/components/more-actions-menu";
+import { Button, ButtonLink } from "@/components/ui";
 import { cn } from "@/lib/utils";
-import type { AppointmentPatientOption } from "../../actions";
-import { NewAppointmentModal, type ServiceOption } from "../../new-appointment-modal";
+import { NewConsultationButton } from "./consultation-date-sheet";
 import { useEditPatient } from "./edit-patient-sheet";
 import { useArchivePatient, useUnarchivePatient } from "./patient-archive-controls";
 import { usePatientTabs } from "./patient-tabs";
+import { useScheduleAppointment } from "./schedule-appointment";
 
 const T = PATIENT_SUMMARY_TEXT;
 
-/** Botones redondeados del encabezado. Las acciones secundarias van como texto, sin fondo (referencia
- *  2026-10-31); el gris aparece al pasar el mouse. */
-const pill = "rounded-full";
-const quiet = "rounded-full font-normal hover:bg-black/[0.05]";
+const strong = "rounded-full max-sm:flex-1 bg-foreground text-background hover:bg-foreground/85 pressed:bg-foreground/75";
+const quiet = "rounded-full px-3.5 font-normal hover:bg-black/[0.05] max-sm:flex-1 max-sm:bg-black/[0.04]";
 
-/** Acciones del encabezado de la ficha: «Agendar turno», «Editar datos», «Archivar» / «Desarchivar»,
- *  «Ver historial» y WhatsApp. Todas reutilizan lo que ya existía en la ficha. */
+/** Acciones del encabezado de la ficha: una sola fuerte (la consulta), WhatsApp y «Agendar turno» al lado, y en «Más
+ *  opciones» editar, ver el historial y archivar. */
 export function PatientHeaderActions({
   patientId,
   name,
@@ -28,7 +25,8 @@ export function PatientHeaderActions({
   archived,
   pendingBlockedText,
   chatUrl,
-  appointment,
+  todayKey,
+  todayConsultationId,
 }: {
   patientId: string;
   name: string | null;
@@ -36,71 +34,56 @@ export function PatientHeaderActions({
   archived: boolean;
   pendingBlockedText: string | null;
   chatUrl: string | null;
-  /** Para «Agendar turno»; null si no se puede agendar (archivada o contacto que no es persona). */
-  appointment: { services: ServiceOption[]; tz: string; todayKey: string; patient: AppointmentPatientOption } | null;
+  todayKey: string;
+  /** Consulta de hoy (pickConsultationForDay entre las de hoy), o null. */
+  todayConsultationId: string | null;
 }) {
-  const router = useRouter();
   const editPatient = useEditPatient();
+  const schedule = useScheduleAppointment();
   const { go } = usePatientTabs();
   const archive = useArchivePatient({ patientId, name, contactLabel, pendingBlockedText });
   const { unarchive } = useUnarchivePatient(patientId);
-  const [scheduling, setScheduling] = useState(false);
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {appointment ? (
-        <Button
-          className={cn(pill, "bg-foreground text-background hover:bg-foreground/85 pressed:bg-foreground/75")}
-          onClick={() => setScheduling(true)}
-        >
-          <Plus aria-hidden />
+    <div className="flex flex-wrap items-center gap-2 max-sm:w-full sm:gap-1">
+      {chatUrl ? (
+        <ButtonLink href={chatUrl} target="_blank" rel="noopener noreferrer" variant="ghost" className={quiet}>
+          {T.whatsapp}
+          <span className="sr-only"> {T.opensInNewTab}</span>
+        </ButtonLink>
+      ) : null}
+      {schedule ? (
+        <Button variant="ghost" className={quiet} onClick={schedule}>
           {T.scheduleAppointment}
         </Button>
       ) : null}
-      <Button variant="ghost" className={quiet} onClick={editPatient}>
-        <Pencil aria-hidden />
-        {T.editData}
-      </Button>
-      {archived ? (
-        <Button variant="ghost" className={quiet} onClick={unarchive}>
-          <ArchiveRestore aria-hidden />
-          {PATIENT_ARCHIVE_TEXT.menuUnarchive}
-        </Button>
+      {todayConsultationId ? (
+        <ButtonLink href={`/pacientes/${patientId}/consultas/${todayConsultationId}`} className={cn(strong, "sm:ml-1")}>
+          <Stethoscope aria-hidden />
+          {T.openTodayConsultation}
+        </ButtonLink>
       ) : (
-        <Button variant="ghost" className={quiet} onClick={() => void archive()}>
-          <Archive aria-hidden />
-          {T.archive}
-        </Button>
-      )}
-      <Button variant="ghost" className={quiet} onClick={() => go({ tab: "historial" })}>
-        <History aria-hidden />
-        {T.viewHistory}
-      </Button>
-      {chatUrl ? (
-        <a
-          href={chatUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex h-9 items-center gap-2 rounded-full px-4 text-callout text-foreground press-none transition-colors duration-hover hover:bg-black/[0.05] pressed:bg-fill-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:size-4"
-        >
-          <MessageCircle aria-hidden />
-          {T.whatsapp}
-          <ExternalLink className="text-muted-foreground" aria-hidden />
-          <span className="sr-only"> {T.opensInNewTab}</span>
-        </a>
-      ) : null}
-
-      {appointment ? (
-        <NewAppointmentModal
-          open={scheduling}
-          onClose={() => setScheduling(false)}
-          onCreated={() => router.refresh()}
-          services={appointment.services}
-          tz={appointment.tz}
-          todayKey={appointment.todayKey}
-          initialPatient={appointment.patient}
+        <NewConsultationButton
+          patientId={patientId}
+          todayKey={todayKey}
+          trigger={
+            <Button type="button" className={cn(strong, "sm:ml-1")}>
+              <Plus aria-hidden />
+              {T.newConsultation}
+            </Button>
+          }
         />
-      ) : null}
+      )}
+      <MoreActionsMenu
+        className="rounded-full"
+        actions={[
+          { key: "editar", label: T.editData, icon: <Pencil />, onSelect: editPatient },
+          { key: "historial", label: T.viewHistory, icon: <History />, onSelect: () => go({ tab: "historial" }) },
+          archived
+            ? { key: "desarchivar", label: PATIENT_ARCHIVE_TEXT.menuUnarchive, icon: <ArchiveRestore />, onSelect: unarchive }
+            : { key: "archivar", label: T.archive, icon: <Archive />, onSelect: archive },
+        ]}
+      />
     </div>
   );
 }

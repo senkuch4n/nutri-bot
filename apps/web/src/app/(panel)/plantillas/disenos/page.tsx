@@ -1,47 +1,34 @@
-// HU-032a-2 (SDD 8.1, D13): Plantillas › "Diseños de PDF". La galería (activos o `?vista=archivados`) con
-// "Clásico" primero. Las miniaturas se arman acá (RSC) con el lienzo HTML: sin render de PDF (N11).
-import { CLASSIC_PLAN_DESIGN } from "@nutri-bot/core/document-design";
+// Plantillas › Diseños de PDF. Las hojas se dibujan acá (RSC) con el lienzo HTML del editor: sin render de PDF.
+import type { ReactNode } from "react";
+import { NUMA_PLAN_DESIGN, SYSTEM_DESIGN_ID, isFreeDesign, type DesignContent } from "@nutri-bot/core/document-design";
 import { listDocumentAssets, listDocumentDesigns } from "@nutri-bot/db/domain/documentDesigns";
-import { DesignThumbnail } from "@/components/document-designer/design-thumbnail";
-import { PageHeader } from "@/components/ui";
+import { CanvasStaticPage, canvasContext } from "@/components/document-designer/canvas-blocks";
+import { FreeStaticPage } from "@/components/free-designer/free-page";
 import { loadCanvasBranding } from "@/lib/document-design/canvas-branding";
+import { SAMPLE_PLAN_INPUT } from "@/lib/document-design/sample-plan";
 import { requirePageContext } from "@/lib/tenant-context";
-import { PlantillasTabs } from "../plantillas-tabs";
-import { DesignGallery, type GalleryDesign } from "./gallery";
+import { toDesignViews } from "./design-view";
+import { DesignsView } from "./designs-view";
 
 export const dynamic = "force-dynamic";
 
-export default async function DisenosPage({ searchParams }: { searchParams: Promise<{ vista?: string | string[] }> }) {
+export default async function DisenosPage() {
   const ctx = await requirePageContext();
-  const { vista } = await searchParams;
-  const view = vista === "archivados" ? "archived" : "active";
-  const [designs, branding, assets] = await Promise.all([
-    listDocumentDesigns(ctx, { kind: "PLAN", status: view === "archived" ? "ARCHIVED" : "ACTIVE" }),
+  const [active, archived, branding, assets] = await Promise.all([
+    listDocumentDesigns(ctx, { kind: "PLAN", status: "ACTIVE" }),
+    listDocumentDesigns(ctx, { kind: "PLAN", status: "ARCHIVED" }),
     loadCanvasBranding(ctx),
     listDocumentAssets(ctx),
   ]);
   const assetMap = new Map(assets.map((a) => [a.id, { id: a.id, width: a.width, height: a.height }]));
   const issuedAt = new Date();
-  const dateLabel = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeZone: branding.timeZone });
-
-  const thumbnails: Record<string, React.ReactNode> = {
-    classic: <DesignThumbnail design={CLASSIC_PLAN_DESIGN} branding={branding} assets={assetMap} issuedAt={issuedAt} />,
-  };
-  for (const d of designs) {
-    thumbnails[d.id] = <DesignThumbnail design={d.content} branding={branding} assets={assetMap} issuedAt={issuedAt} />;
-  }
-  const rows: GalleryDesign[] = designs.map((d) => ({
-    id: d.id,
-    name: d.name,
-    isDefault: d.isDefault,
-    updatedAtLabel: dateLabel.format(d.updatedAt),
-  }));
-
-  return (
-    <div>
-      <PageHeader title="Plantillas" description="Diseñá cómo se ve el PDF del plan alimentario que reciben tus pacientes." />
-      <PlantillasTabs active="disenos" />
-      <DesignGallery view={view} designs={rows} thumbnails={thumbnails} />
-    </div>
+  const draw = (design: DesignContent) => isFreeDesign(design) ? (
+    <FreeStaticPage page={design.pages[0]!} />
+  ) : (
+    <CanvasStaticPage ctx={canvasContext({ design, input: SAMPLE_PLAN_INPUT, issuedAt, branding, assets: assetMap, scale: 1 })} />
   );
+  const sheets: Record<string, ReactNode> = { [SYSTEM_DESIGN_ID]: draw(NUMA_PLAN_DESIGN) };
+  for (const { id, content } of [...active, ...archived]) if (content) sheets[id] = draw(content);
+
+  return <DesignsView designs={toDesignViews({ active, archived, timeZone: branding.timeZone })} sheets={sheets} />;
 }

@@ -149,18 +149,18 @@ export async function deletePlanMealItemAction(formData: FormData): Promise<void
 }
 
 // HU-032a (SDD 7.7): la generación (con el diseño predeterminado o legacy) vive en lib/plan-pdf-generation.ts.
-// `opts.useLegacy` = "Generar con Clásico" después de una falla del diseño (repite la misma acción, Q7).
-function legacyOpt(opts?: { useLegacy?: boolean }): { useLegacy: boolean } {
-  return { useLegacy: opts?.useLegacy === true };
+// `opts.useSystem` = "Generar con el de Numa" después de una falla del diseño (repite la misma acción, Q7).
+function systemOpt(opts?: { useSystem?: boolean }): { useSystem: boolean } {
+  return { useSystem: opts?.useSystem === true };
 }
 
 export async function generatePlanPdfAction(
   planId: string,
-  opts?: { useLegacy?: boolean },
+  opts?: { useSystem?: boolean },
 ): Promise<PlanPdfGenerationResult> {
   try {
     const ctx = await requireTenantContext("write");
-    const { patient: _patient, ...res } = await generatePlanPdf(ctx, planId, legacyOpt(opts));
+    const { patient: _patient, ...res } = await generatePlanPdf(ctx, planId, systemOpt(opts));
     if (res.ok) await revalidatePlanPaths(ctx, planId);
     return res;
   } catch (err) {
@@ -170,11 +170,11 @@ export async function generatePlanPdfAction(
 
 export async function sendPlanWhatsAppAction(
   planId: string,
-  opts?: { useLegacy?: boolean },
+  opts?: { useSystem?: boolean },
 ): Promise<PlanPdfGenerationResult> {
   try {
     const ctx = await requireTenantContext("write");
-    const { patient, ...res } = await generatePlanPdf(ctx, planId, legacyOpt(opts));
+    const { patient, ...res } = await generatePlanPdf(ctx, planId, systemOpt(opts));
     // Solo se encola si el PDF se generó: si falla el diseño, no sale nada por WhatsApp.
     if (!res.ok || !patient) return res.ok ? { ok: false, code: "error", error: "Error enviando el plan" } : res;
     await enqueuePlanPdfMessage(ctx, {

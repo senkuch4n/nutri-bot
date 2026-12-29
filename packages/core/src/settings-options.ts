@@ -71,19 +71,30 @@ export const SETTINGS_TEXT = {
     google: "Google Calendar",
     mercadopago: "Mercado Pago",
     pdf: "Informes en PDF",
+    appearance: "Apariencia",
   },
+  groups: { office: "Tu consultorio", connections: "Conexiones", account: "Tu cuenta" },
   pageDescription: "Tus datos, el bot de WhatsApp, Google Calendar, Mercado Pago y tus informes en PDF.",
   back: "Ajustes",
   save: "Guardar",
   saving: "Guardando…",
   saved: "Guardado",
   unsaved: "Cambios sin guardar",
+  closeUnsavedTitle: "¿Cerrar sin guardar?",
+  closeUnsavedDescription: "Los cambios que no guardaste se pierden.",
+  closeUnsavedConfirm: "Cerrar sin guardar",
+  closeUnsavedCancel: "Seguir editando",
   technicalDetail: "Ver detalle técnico",
   askInstaller: "Avisale a quien te instaló el sistema.",
   saveError: "No se pudo guardar. Probá de nuevo.",
 
+  // Apariencia
+  appearanceHelp: "Elegí un color y todo el panel lo acompaña.",
+  appearanceLegend: "Color del panel",
+  appearanceScope: "Se guarda en este navegador. Tus pacientes y los PDF no cambian.",
+  appearanceReset: "Volver al verde Numa",
+
   // General
-  yourData: "Tus datos",
   timezone: "Zona horaria",
   timezoneHelp: "Los horarios de los turnos y los avisos del bot usan esta zona.",
   currency: "Moneda",
@@ -104,8 +115,11 @@ export const SETTINGS_TEXT = {
   insurancesTooLong: "Las obras sociales no pueden pasar de 500 letras.",
 
   // Bot de WhatsApp
-  botDisconnected: "WhatsApp desconectado: el bot no está respondiendo",
-  botDisconnectedHelp: "Vinculá tu WhatsApp otra vez para que el bot vuelva a contestar.",
+  botDisconnected: "WhatsApp desconectado",
+  botDisconnectedHelp: "El bot no está respondiendo. Vinculalo otra vez para que vuelva a contestar.",
+  botConnected: "WhatsApp conectado",
+  botConnectedHelp: "El bot responde desde tu número.",
+  viewConnection: "Ver la conexión",
   connectWhatsapp: "Conectar WhatsApp",
   connection: "Conexión",
   connected: "Conectado",
@@ -122,6 +136,7 @@ export const SETTINGS_TEXT = {
   aiKeyDetail: (envName: string) => `Falta cargar la variable ${envName} en el servidor.`,
 
   // Google Calendar
+  googleTitle: "Tu Google Calendar",
   googleConnected: "Conectado",
   googleNotConnected: "Sin conectar",
   googleConnect: "Conectar Google Calendar",
@@ -139,8 +154,6 @@ export const SETTINGS_TEXT = {
   googleHelp: "Los turnos confirmados aparecen solos en tu calendario de Google.",
 
   // Informes en PDF
-  identityTitle: "Firma y matrícula",
-  pdfStyleTitle: "Color y pie de página",
   pdfColor: "Color de los informes",
   pdfColorHelp: "Se usa en el PDF del plan y en el informe antropométrico.",
   pdfFooter: "Pie de página",

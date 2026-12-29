@@ -3,7 +3,12 @@
 export * from "./contract";
 export * from "./text";
 export * from "./migrate";
-export * from "./classic";
+export { CLASSIC_PLAN_DESIGN } from "./classic";
+export * from "./numa";
 export * from "./catalog";
 export * from "./helpers";
 export * from "./image";
+export * from "./design-content";
+export * from "./free/contract";
+export * from "./free/drawing";
+export * from "./free/text-layout";

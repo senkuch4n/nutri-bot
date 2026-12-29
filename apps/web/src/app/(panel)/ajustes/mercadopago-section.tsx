@@ -11,6 +11,7 @@ import { fades } from "@/lib/motion";
 import { notify } from "@/lib/notify";
 import { replaceUrlInRouter } from "@/lib/patient-tab-route";
 import { connectMercadoPagoAction, disconnectMercadoPagoAction } from "./actions";
+import { SETTINGS_PILL, SETTINGS_PILL_SOFT } from "./settings-topic";
 
 // HU-023: piezas cliente de Ajustes → Mercado Pago. Solo reciben lo de MercadoPagoConnectionView
 // (sin tokens).
@@ -18,7 +19,13 @@ import { connectMercadoPagoAction, disconnectMercadoPagoAction } from "./actions
 function SubmitButton({ label, variant, disabled }: { label: string; variant: "primary" | "secondary"; disabled?: boolean }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant={variant} loading={pending} disabled={disabled}>
+    <Button
+      type="submit"
+      variant={variant}
+      loading={pending}
+      disabled={disabled}
+      className={variant === "secondary" ? SETTINGS_PILL_SOFT : SETTINGS_PILL}
+    >
       {label}
     </Button>
   );
@@ -66,7 +73,7 @@ export function MercadoPagoDisconnectButton({ pendingDepositCount }: { pendingDe
   }
 
   return (
-    <Button type="button" variant="plain" loading={pending} onClick={handleClick}>
+    <Button type="button" variant="plain" className="rounded-full" loading={pending} onClick={handleClick}>
       {T.disconnect}
     </Button>
   );

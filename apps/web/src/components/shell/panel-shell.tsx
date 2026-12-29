@@ -7,8 +7,10 @@ import { TooltipProvider } from "@/components/primitives/tooltip";
 import { AppSidebar } from "@/components/shell/app-sidebar";
 import { MobileTopbar } from "@/components/shell/mobile-topbar";
 import { SIDEBAR_COOKIE } from "@/components/shell/nav-config";
+import { PanelThemeProvider } from "@/components/shell/panel-theme";
 import { SignOutButton } from "@/components/shell/sign-out-button";
-import { getBotShellStatus, getPendingInquiryCount, getProfessionalDisplayName } from "@/lib/shell";
+import { PANEL_THEME_COOKIE, parsePanelTheme } from "@/lib/panel-theme";
+import { getBotShellStatus, getPendingInquiryCount } from "@/lib/shell";
 
 /** HU-029b (§B.6.7 punto 4): cuerpo del layout del panel (sidebar, topbar, toasts, confirm), extraído para
  *  usarlo también en `(suscripcion)/layout.tsx` sin duplicarlo. El tenant lo resuelve quien llama (siempre
@@ -30,28 +32,30 @@ export async function PanelShell({
 
   // El estado del bot se calcula en cada render del layout: en navegación cliente puede quedar
   // desactualizado hasta recargar (aceptado, ver SDD O3).
-  const [professionalName, botStatus, pendingInquiries, cookieStore] = await Promise.all([
-    getProfessionalDisplayName(tenantId),
+  const [botStatus, pendingInquiries, cookieStore] = await Promise.all([
     getBotShellStatus(tenantId),
     getPendingInquiryCount(tenantId),
     cookies(),
   ]);
   const badges = { pendingInquiries };
   const collapsed = cookieStore.get(SIDEBAR_COOKIE)?.value === "collapsed";
+  const theme = parsePanelTheme(cookieStore.get(PANEL_THEME_COOKIE)?.value);
   const email = session?.user?.email;
+  // La tarjeta es de quien inició sesión: puede ser alguien del equipo o soporte, no la profesional.
+  const accountName = session?.user?.name?.trim() || email || null;
   const account = <SignOutButton />;
 
   const shell = (
     <AppSidebar
       initialCollapsed={collapsed}
-      professionalName={professionalName}
+      accountName={accountName}
       email={email}
       botStatus={botStatus}
       account={account}
       badges={badges}
     >
       <MobileTopbar
-        professionalName={professionalName}
+        accountName={accountName}
         email={email}
         botStatus={botStatus}
         account={account}
@@ -69,25 +73,27 @@ export async function PanelShell({
   );
 
   return (
-    <TooltipProvider delayDuration={300}>
-      <ConfirmProvider>
-        <a
-          href="#contenido"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-background focus:px-3 focus:py-2 focus:text-callout focus:shadow-float"
-        >
-          Saltar al contenido
-        </a>
-        {supportBanner ? (
-          <div className="flex h-dvh flex-col">
-            {supportBanner}
-            <div className="panel-support-frame min-h-0 flex-1 overflow-y-auto">{shell}</div>
-          </div>
-        ) : (
-          shell
-        )}
-        <Toaster position="bottom-right" />
-        <PendingUnloadGuard />
-      </ConfirmProvider>
-    </TooltipProvider>
+    <PanelThemeProvider initial={theme}>
+      <TooltipProvider delayDuration={300}>
+        <ConfirmProvider>
+          <a
+            href="#contenido"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-background focus:px-3 focus:py-2 focus:text-callout focus:shadow-float"
+          >
+            Saltar al contenido
+          </a>
+          {supportBanner ? (
+            <div className="flex h-dvh flex-col">
+              {supportBanner}
+              <div className="panel-support-frame min-h-0 flex-1 overflow-y-auto">{shell}</div>
+            </div>
+          ) : (
+            shell
+          )}
+          <Toaster position="bottom-right" />
+          <PendingUnloadGuard />
+        </ConfirmProvider>
+      </TooltipProvider>
+    </PanelThemeProvider>
   );
 }

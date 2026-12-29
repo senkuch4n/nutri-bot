@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
 
 const mocks = vi.hoisted(() => ({
-  access: vi.fn(), listTemplates: vi.fn().mockResolvedValue([]),
+  access: vi.fn(), listTemplates: vi.fn().mockResolvedValue([]), listTemplatesWithMeals: vi.fn().mockResolvedValue([]),
   TemplateContainsHistoricalFoodError: class TemplateContainsHistoricalFoodError extends Error {},
   TemplateApplicationUnavailableError: class TemplateApplicationUnavailableError extends Error {},
   listPatientPlans: vi.fn().mockResolvedValue([]), listDiaryEntries: vi.fn().mockResolvedValue([]),
@@ -66,15 +66,15 @@ const TENANT_CTX = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/professional", () => ({ getTenantProfessional: vi.fn().mockResolvedValue({ timezone: "UTC" }) }));
 vi.mock("@/lib/deepseek", () => ({ DEEPSEEK_MODEL: "test", DEEPSEEK_PROVIDER: "deepseek", deepseekClient: () => ({ chat: { completions: { create: mocks.completion } } }) }));
-vi.mock("@/lib/plan-pdf", () => ({ renderPlanPdf: vi.fn() }));
 
 vi.mock("@/lib/services", () => ({ listServices: vi.fn().mockResolvedValue([]) }));
 
 import { PatientRecord } from "../app/(panel)/pacientes/[id]/patient-record";
-import PlanPage from "../app/(panel)/pacientes/[id]/planes/[planId]/page";
+import PlanPage from "../app/(panel)/pacientes/(directorio)/@modal/[id]/planes/[planId]/page";
 import { PlanDetail } from "../app/(panel)/pacientes/[id]/planes/[planId]/plan-detail";
-import TemplatePage from "../app/(panel)/plantillas/[id]/page";
-import TemplatesPage from "../app/(panel)/plantillas/page";
+import TemplatePage from "../app/(panel)/plantillas/(menus)/[id]/page";
+import MenusLayout from "../app/(panel)/plantillas/(menus)/layout";
+import TemplatesPage from "../app/(panel)/plantillas/(menus)/page";
 import FoodsPage from "../app/(panel)/alimentos/page";
 import { generateAiPlanAction } from "../app/(panel)/pacientes/[id]/planes/[planId]/ai-actions";
 import { addPlanMealItemAction } from "../app/(panel)/pacientes/[id]/planes/[planId]/actions";
@@ -127,7 +127,7 @@ describe("patient record template picker", () => {
   });
 
   async function planPanel() {
-    const record = await PatientRecord({ id: "patient", variant: "page" });
+    const record = await PatientRecord({ id: "patient" });
     const tabProps = propsWith(record, "panels")[0];
     const plans = (tabProps?.panels as { planes?: ReactNode } | undefined)?.planes;
     return isValidElement(plans) ? plans.props : undefined;
@@ -147,7 +147,7 @@ describe("patient record template picker", () => {
 
   it("sin contexto la ficha no se arma ni lista plantillas", async () => {
     mocks.access.mockResolvedValue(null);
-    await expect(PatientRecord({ id: "patient", variant: "page" })).rejects.toThrow("no_context");
+    await expect(PatientRecord({ id: "patient" })).rejects.toThrow("no_context");
     expect(mocks.listTemplates).not.toHaveBeenCalled();
     expect(mocks.listPatientPlans).not.toHaveBeenCalled();
   });
@@ -155,14 +155,17 @@ describe("patient record template picker", () => {
 
 describe("private template pages", () => {
   it("lists only the authorized tenant's templates", async () => {
-    await TemplatesPage();
-    expect(mocks.listTemplates).toHaveBeenCalledWith({ tenantId: "tenant" });
+    await MenusLayout({ children: null });
+    expect(mocks.listTemplatesWithMeals.mock.calls).toEqual([["tenant"]]);
+    expect(mocks.listTemplates).not.toHaveBeenCalled();
   });
 
   it("does not query templates without a tenant context (requirePageContext → /inicio)", async () => {
     mocks.access.mockResolvedValue(null);
+    await expect(MenusLayout({ children: null })).rejects.toThrow("no_context");
     await expect(TemplatesPage()).rejects.toThrow("no_context");
     await expect(TemplatePage({ params: Promise.resolve({ id: "other" }) })).rejects.toThrow("no_context");
+    expect(mocks.listTemplatesWithMeals).not.toHaveBeenCalled();
     expect(mocks.listTemplates).not.toHaveBeenCalled();
     expect(mocks.getTemplate).not.toHaveBeenCalled();
   });
@@ -179,17 +182,17 @@ describe("private template pages", () => {
 
 describe("SARA2-only new food selections", () => {
   it("passes only active SARA2 to the plan picker while retaining historical meals", async () => {
-    mocks.getPlan.mockResolvedValue({ id: "plan", patientId: "patient", title: "Plan", sections: [], meals: [{
+    mocks.getPlan.mockResolvedValue({ id: "plan", patientId: "patient", title: "Plan", updatedAt: new Date(0), sections: [], meals: [{
       id: "meal", name: "Historical", items: [{ id: "item", foodId: "own", food: { ...own, fiberPer100: null, alcoholPer100: null, nutrients: null, sodiumMgPer100: null }, quantityGrams: 100, customLabel: null, notes: null }],
     }] });
-    // La página delega en PlanDetail (compartido con el modal de la ficha).
-    const pageEl = await PlanPage({ params: Promise.resolve({ id: "patient", planId: "plan" }) });
+    // La página delega en PlanDetail (dentro del modal de la ficha).
+    const [, pageEl] = (await PlanPage({ params: Promise.resolve({ id: "patient", planId: "plan" }) })).props.children;
     expect(isValidElement(pageEl) && pageEl.type).toBe(PlanDetail);
-    expect(isValidElement(pageEl) && pageEl.props).toMatchObject({ id: "patient", planId: "plan", variant: "page" });
-    const page = await PlanDetail({ id: "patient", planId: "plan", dia: undefined, variant: "page" });
+    expect(isValidElement(pageEl) && pageEl.props).toMatchObject({ id: "patient", planId: "plan" });
+    const page = await PlanDetail({ id: "patient", planId: "plan", dia: undefined });
     expect(mocks.listFoods).toHaveBeenCalledWith(ANY_TENANT, { activeOnly: true, source: "SARA2" });
-    const editor = propsWith(page, "ownerField")[0]!;
-    expect(editor.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100 }]);
+    const editor = propsWith(page, "foods")[0]!;
+    expect(editor.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100, macrosPer100: { protein: 1, carbs: 20, fat: 1 } }]);
     expect(editor.meals).toMatchObject([{ items: [{ foodId: "own", foodName: "Historical food", macros: { kcal: 100 } }] }]);
     // HU-018d: las medidas de los SARA 2 llegan al editor.
     expect(mocks.listMeasuresForPicker).toHaveBeenCalled();
@@ -203,8 +206,8 @@ describe("SARA2-only new food selections", () => {
     const page = await TemplatePage({ params: Promise.resolve({ id: "template" }) });
     expect(mocks.getTemplate).toHaveBeenCalledWith("template", "tenant");
     expect(mocks.listFoods).toHaveBeenCalledWith(ANY_TENANT, { activeOnly: true, source: "SARA2" });
-    expect(propsWith(page, "ownerField")[0]?.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100 }]);
-    expect(propsWith(page, "ownerField")[0]?.meals).toMatchObject([{ items: [{ foodId: "own", foodName: "Historical food" }] }]);
+    expect(propsWith(page, "foods")[0]?.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100, macrosPer100: { protein: 1, carbs: 20, fat: 1 } }]);
+    expect(propsWith(page, "foods")[0]?.meals).toMatchObject([{ items: [{ foodId: "own", foodName: "Historical food" }] }]);
   });
 
   it("limits the main food catalog to SARA2, including inactive records", async () => {

@@ -75,7 +75,7 @@ describe("(panel)/layout después de extraer PanelShell", () => {
 
   it("usa requirePageContext y el mismo PanelShell con su tenant", async () => {
     mocks.page.mockResolvedValue({ tenantId: "legacy-tenant", access: { kind: "member", tenantId: "legacy-tenant", role: "OWNER" } });
-    const out = renderToStaticMarkup(await PanelLayout({ children: <p>panel</p> }));
+    const out = renderToStaticMarkup(await PanelLayout({ ajustes: null, children: <p>panel</p> }));
     expect(out).toBe('<div data-shell="legacy-tenant"><p>panel</p></div>');
   });
 });
@@ -87,7 +87,7 @@ describe("(panel)/layout · franja de modo soporte (025d)", () => {
     const ctx = { tenantId: "legacy-tenant", access: { kind: "support", mode: "READ_WRITE" } };
     mocks.page.mockResolvedValue(ctx);
     mocks.banner.mockResolvedValue({ name: "Lic. Daiana Ponce", until: "01/12 09:05", mode: "READ_WRITE" });
-    const out = renderToStaticMarkup(await PanelLayout({ children: <p>panel</p> }));
+    const out = renderToStaticMarkup(await PanelLayout({ ajustes: null, children: <p>panel</p> }));
     expect(mocks.banner).toHaveBeenCalledWith(ctx);
     expect(out).toContain("Estás viendo el consultorio Lic. Daiana Ponce como soporte de Arzium. Cada acción queda registrada.");
     expect(out).toContain("Con permiso para editar · vence el 01/12 09:05");
@@ -97,7 +97,7 @@ describe("(panel)/layout · franja de modo soporte (025d)", () => {
   it("miembro → sin franja", async () => {
     mocks.page.mockResolvedValue({ tenantId: "legacy-tenant", access: { kind: "member" } });
     mocks.banner.mockResolvedValue(null);
-    const out = renderToStaticMarkup(await PanelLayout({ children: <p>panel</p> }));
+    const out = renderToStaticMarkup(await PanelLayout({ ajustes: null, children: <p>panel</p> }));
     expect(out).not.toContain("soporte");
   });
 });

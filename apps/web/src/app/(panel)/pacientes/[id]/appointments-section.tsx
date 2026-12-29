@@ -61,19 +61,17 @@ function ConsultationLink({ href }: { href: string }) {
 export function AppointmentsSection({ summary, appointments }: { summary: string; appointments: AppointmentRow[] }) {
   return (
     <section aria-labelledby="turnos-titulo">
-      <h2 id="turnos-titulo" className="text-title-3">
+      <h2 id="turnos-titulo" className="sr-only">
         Turnos
       </h2>
-      <p className="mb-4 mt-1 text-body text-muted-foreground">{summary}</p>
+      <p className="mb-3 px-1 text-title-3">{summary}</p>
 
       {appointments.length === 0 ? (
-        <div className="rounded-xl bg-card shadow-card more-contrast:border more-contrast:border-input">
-          <EmptyState icon={CalendarX} title="Sin turnos registrados" />
-        </div>
+        <EmptyState icon={CalendarX} title="Sin turnos registrados" />
       ) : (
         <>
           {/* Celular y tablet chica: lista agrupada. */}
-          <ul className="overflow-hidden rounded-xl bg-card shadow-card more-contrast:border more-contrast:border-input md:hidden">
+          <ul className="overflow-hidden md:hidden">
             {appointments.map((a) => (
               <li
                 key={a.id}
@@ -102,7 +100,7 @@ export function AppointmentsSection({ summary, appointments }: { summary: string
           </ul>
 
           {/* Desde 768 px: la tabla. */}
-          <div className="hidden overflow-hidden rounded-xl bg-card shadow-card more-contrast:border more-contrast:border-input md:block">
+          <div className="hidden overflow-hidden md:block">
             <Table containerClassName="max-h-[28rem]">
               <caption className="sr-only">Historial de turnos</caption>
               <TableHeader>

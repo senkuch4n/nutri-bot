@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } f
 import { ImageUp } from "lucide-react";
 import { SETTINGS_TEXT as T } from "@nutri-bot/core";
 import { Button } from "@/components/ui";
+import { SETTINGS_PILL_SOFT } from "./settings-topic";
 
 export type ImagePickerHandle = { clear: () => void };
 
@@ -67,6 +68,7 @@ export const ImagePicker = forwardRef<
         <Button
           type="button"
           variant="secondary"
+          className={SETTINGS_PILL_SOFT}
           disabled={disabled}
           aria-describedby={[nameId, describedBy].filter(Boolean).join(" ")}
           onClick={() => inputRef.current?.click()}
@@ -86,7 +88,7 @@ export const ImagePicker = forwardRef<
       {preview ? (
         <figure className="space-y-1">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={preview} alt={T.newPreview} width={240} height={96} className={previewClassName ?? "h-20 w-auto max-w-60 rounded-md border bg-white object-contain p-2"} />
+          <img src={preview} alt={T.newPreview} width={240} height={96} className={previewClassName ?? "h-20 w-auto max-w-60 rounded-[1rem] border bg-white object-contain p-2"} />
           <figcaption className="text-footnote text-muted-foreground">{T.newPreview}</figcaption>
         </figure>
       ) : null}

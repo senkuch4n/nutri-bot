@@ -19,7 +19,7 @@ export interface StudyComparisonStudy {
 
 /**
  * Compara los últimos estudios (mediciones) medida por medida: barras agrupadas por medida, una
- * barra por estudio, de más viejo (gris claro) a más nuevo (azul). Las medidas sin ningún valor
+ * barra por estudio, de más viejo (gris claro) a más nuevo (verde de la marca). Las medidas sin ningún valor
  * en los estudios elegidos no se muestran.
  */
 export function StudyComparisonChart({
@@ -52,7 +52,7 @@ export function StudyComparisonChart({
   }));
 
   const config: ChartConfig = Object.fromEntries(
-    studies.map((s, i) => [s.id, { label: s.label, color: studyColor(i, studies.length) }]),
+    studies.map((s, i) => [s.id, { label: s.label, color: i === studies.length - 1 ? "var(--brand)" : studyColor(i, studies.length) }]),
   );
   const labelOf = (key: unknown) => studies.find((s) => s.id === key)?.label ?? String(key ?? "");
 

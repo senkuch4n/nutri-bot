@@ -1,6 +1,5 @@
 "use client";
 
-import { Card } from "@/components/ui";
 import { usePendingDeletions } from "@/lib/deferred-delete";
 import { EvolutionCharts } from "./evolution-charts";
 import { EvolutionForm } from "./evolution-form";
@@ -25,9 +24,13 @@ export function EvolutionSection({
   const visible = entries.filter((e) => !pending.has(`measurement:${e.id}`) && !pending.has(`isak:${e.id}`));
   return (
     <div className="space-y-8">
-      <Card title="Nueva medición" description="Fecha, peso y nota. El resto de las medidas es opcional.">
+      <section aria-labelledby="nueva-medicion-titulo">
+        <h2 id="nueva-medicion-titulo" className="text-title-3">
+          Nueva medición
+        </h2>
+        <p className="mb-4 mt-0.5 text-callout text-muted-foreground">Fecha, peso y nota. El resto de las medidas es opcional.</p>
         <EvolutionForm patientId={patientId} todayKey={todayKey} />
-      </Card>
+      </section>
       <EvolutionCharts entries={visible} />
       <EvolutionTable patientId={patientId} entries={visible} />
     </div>

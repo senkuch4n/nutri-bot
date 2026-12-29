@@ -11,7 +11,8 @@ import {
   type MeasureInput,
 } from "@nutri-bot/core";
 import { createFoodMeasureAction, updateFoodMeasureAction } from "@/app/(panel)/food-measure-actions";
-import { Modal } from "@/components/modal";
+import { BrandSurface } from "@/components/brand-surface";
+import { MorphModal } from "@/components/morph-modal";
 import { NumberInput } from "@/components/number-input";
 import { Alert, Button, Field, Input } from "@/components/ui";
 import { notify } from "@/lib/notify";
@@ -32,13 +33,14 @@ function readGrams(text: string): number | null {
 
 /**
  * HU-018d (SDD 7.3): cuadro "Agregar medida" / "Editar medida". Lo usan la ficha del alimento y el
- * editor del plan. Chips de sugerencias, gramos de una medida, vista previa en vivo con el plural
- * automático y un campo de plural opcional. Valida en el cliente con las mismas reglas que el
+ * editor del plan y de Plantillas; nace del botón que lo abre. Sugerencias, gramos de una medida, vista
+ * previa en vivo con el plural automático y un campo de plural opcional. Valida en el cliente con las mismas reglas que el
  * server (validateMeasure de core).
  */
 export function MeasureFormDialog({
   open,
   onClose,
+  origin,
   food,
   initial,
   onSaved,
@@ -46,6 +48,8 @@ export function MeasureFormDialog({
 }: {
   open: boolean;
   onClose: () => void;
+  /** El botón que lo abre. */
+  origin: HTMLElement | null;
   food: MeasureDialogFood;
   /** Una medida existente (editar) o solo un nombre para prellenar (nueva). */
   initial?: FoodMeasureView | MeasurePrefill;
@@ -55,10 +59,16 @@ export function MeasureFormDialog({
 }) {
   const editing = initial && "id" in initial ? initial : null;
   return (
-    <Modal open={open} onClose={onClose} title={editing ? MEASURE_TEXT.dialogEdit : MEASURE_TEXT.dialogNew}>
+    <MorphModal
+      open={open}
+      onClose={onClose}
+      origin={origin}
+      title={editing ? MEASURE_TEXT.dialogEdit : MEASURE_TEXT.dialogNew}
+      className="w-[min(100%,32rem)] [--tall:31rem]"
+    >
       {/* El contenido se monta al abrir (Radix): cada apertura arranca con los datos de `initial`. */}
       <MeasureFormBody food={food} initial={initial} onClose={onClose} onSaved={onSaved} savedMessage={savedMessage} />
-    </Modal>
+    </MorphModal>
   );
 }
 
@@ -117,19 +127,42 @@ export function MeasureFormBody({
   }
 
   return (
-    <form onSubmit={save} noValidate className="space-y-5">
-      <div className="space-y-2">
-        <Field label={MEASURE_TEXT.nameLabel} error={errors.name}>
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={MEASURE_TEXT.namePlaceholder}
-            maxLength={MEASURE_NAME_MAX}
-            autoComplete="off"
-            aria-invalid={errors.name ? true : undefined}
-          />
-        </Field>
-        <div role="group" aria-label={MEASURE_TEXT.suggestionsLabel} className="flex flex-wrap gap-2">
+    <form onSubmit={save} noValidate className="flex min-h-0 flex-1 flex-col pt-4">
+      {/* Siempre está: lo que se va escribiendo no mueve los campos, y se ve al bajar. */}
+      <BrandSurface className="shrink-0 rounded-2xl p-4 more-contrast:border more-contrast:border-input [&>.brand-cloud]:opacity-50">
+        <div aria-live="polite" className="tabular-nums">
+          <p className="font-medium [overflow-wrap:anywhere]">{preview ? preview.one : food.name}</p>
+          <p className="text-subheadline text-foreground/80 [overflow-wrap:anywhere]">{preview ? preview.two : "Elegí una medida y cuánto pesa."}</p>
+        </div>
+      </BrandSurface>
+      <div className="-mx-1 mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-1 py-1 max-md:-mx-4 max-md:px-4">
+        <div className="grid gap-4 max-md:[&_input]:h-11 md:grid-cols-[minmax(0,1fr)_11rem]">
+          <Field label={MEASURE_TEXT.nameLabel} error={errors.name}>
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={MEASURE_TEXT.namePlaceholder}
+              maxLength={MEASURE_NAME_MAX}
+              autoComplete="off"
+              aria-invalid={errors.name ? true : undefined}
+            />
+          </Field>
+          <Field label={MEASURE_TEXT.gramsLabel} hint={MEASURE_TEXT.gramsHint} error={errors.grams}>
+            <NumberInput
+              ref={gramsRef}
+              unit="g"
+              step="0.1"
+              min="0.1"
+              max="2000"
+              inputMode="decimal"
+              value={gramsText}
+              onChange={(e) => setGramsText(e.target.value)}
+              aria-invalid={errors.grams ? true : undefined}
+            />
+          </Field>
+        </div>
+
+        <div role="group" aria-label={MEASURE_TEXT.suggestionsLabel} className="flex flex-wrap gap-1.5 max-md:-mx-4 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none]">
           {MEASURE_SUGGESTIONS.map((s) => (
             <button
               key={s.name}
@@ -140,65 +173,45 @@ export function MeasureFormBody({
               }}
               aria-pressed={name.trim() === s.name}
               className={cn(
-                "inline-flex h-11 items-center rounded-full px-3.5 text-subheadline font-medium transition-colors duration-hover ease-out-soft",
+                "press inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3 text-subheadline transition-colors duration-hover ease-out-soft max-md:h-11 max-md:px-3.5",
                 "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 name.trim() === s.name
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-secondary text-foreground hover:bg-overlay-hover",
+                  ? "bg-foreground text-background"
+                  : "bg-muted text-foreground hover:bg-fill-hover",
               )}
             >
               {s.label}
             </button>
           ))}
         </div>
+
+        {pluralOpen ? (
+          <Field label={MEASURE_TEXT.pluralLabel} hint={MEASURE_TEXT.pluralHint} error={errors.plural}>
+            <Input
+              value={plural}
+              onChange={(e) => setPlural(e.target.value)}
+              maxLength={MEASURE_NAME_MAX}
+              autoComplete="off"
+              aria-invalid={errors.plural ? true : undefined}
+              className="max-md:h-11"
+            />
+          </Field>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            className="-ml-2.5 rounded-full px-2.5 text-muted-foreground hover:text-foreground max-md:h-11"
+            onClick={() => setPluralOpen(true)}
+          >
+            {MEASURE_TEXT.pluralLink}
+          </Button>
+        )}
+
+        {serverError ? <Alert tone="danger">{serverError}</Alert> : null}
       </div>
 
-      <Field label={MEASURE_TEXT.gramsLabel} hint={MEASURE_TEXT.gramsHint} error={errors.grams}>
-        <NumberInput
-          ref={gramsRef}
-          unit="g"
-          step="0.1"
-          min="0.1"
-          max="2000"
-          inputMode="decimal"
-          value={gramsText}
-          onChange={(e) => setGramsText(e.target.value)}
-          aria-invalid={errors.grams ? true : undefined}
-        />
-      </Field>
-
-      {pluralOpen ? (
-        <Field label={MEASURE_TEXT.pluralLabel} hint={MEASURE_TEXT.pluralHint} error={errors.plural}>
-          <Input
-            value={plural}
-            onChange={(e) => setPlural(e.target.value)}
-            maxLength={MEASURE_NAME_MAX}
-            autoComplete="off"
-            aria-invalid={errors.plural ? true : undefined}
-          />
-        </Field>
-      ) : (
-        <Button type="button" variant="link" size="sm" className="px-0" onClick={() => setPluralOpen(true)}>
-          {MEASURE_TEXT.pluralLink}
-        </Button>
-      )}
-
-      <div aria-live="polite" className={cn("text-callout tabular-nums", preview && "rounded-lg bg-secondary px-4 py-3")}>
-        {preview ? (
-          <>
-            <p>{preview.one}</p>
-            <p className="text-muted-foreground">{preview.two}</p>
-          </>
-        ) : null}
-      </div>
-
-      {serverError ? <Alert tone="danger">{serverError}</Alert> : null}
-
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={pending}>
-          {MEASURE_TEXT.cancel}
-        </Button>
-        <Button type="submit" size="lg" loading={pending}>
+      <div className="flex shrink-0 justify-end pt-3">
+        <Button type="submit" loading={pending} className="rounded-full px-4 max-md:h-11">
           {MEASURE_TEXT.save}
         </Button>
       </div>

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { PLAN_IMPORT_TEXT, PORTION_MAX, PORTION_MIN, formatPortions, stepPortions } from "@nutri-bot/core";
 import { linkHintRecipeAction } from "@/app/(panel)/plantillas/import-actions";
 import { Modal } from "@/components/modal";
+import { useNoticeWhenGone, useTrackSave } from "@/lib/track-save";
 import { StepperControl } from "@/components/stepper-control";
 import { Button, FormError } from "@/components/ui";
 
@@ -49,12 +50,17 @@ function LinkRecipeBody({
   const [portions, setPortions] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const track = useTrackSave();
+  const noticeWhenGone = useNoticeWhenGone();
 
   function confirm() {
     startTransition(async () => {
-      const r = await linkHintRecipeAction({ templateId, hintId, portions });
+      const r = await track(linkHintRecipeAction({ templateId, hintId, portions }));
       if (r.ok) onClose();
-      else setError(r.error);
+      else {
+        setError(r.error);
+        noticeWhenGone(`No se vinculó la receta. ${r.error}`);
+      }
     });
   }
 

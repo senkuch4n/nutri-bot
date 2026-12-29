@@ -1,7 +1,7 @@
 // HU-032a: normalización real con sharp sobre imágenes generadas en memoria (sin red ni base).
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { InvalidDesignImageError, normalizeDesignImage } from "./design-image";
+import { InvalidDesignImageError, normalizeDesignImage, recipePhotoToDesignImage } from "./design-image";
 
 const solid = (width: number, height: number) =>
   sharp({ create: { width, height, channels: 3, background: { r: 30, g: 120, b: 90 } } });
@@ -33,5 +33,26 @@ describe("normalizeDesignImage", () => {
   it("bytes basura con magic de PNG → InvalidDesignImageError", async () => {
     const garbage = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from("garbage".repeat(50))]);
     await expect(normalizeDesignImage(garbage, "image/png")).rejects.toBeInstanceOf(InvalidDesignImageError);
+  });
+});
+
+describe("recipePhotoToDesignImage", () => {
+  it("una foto WebP pasa a JPEG del mismo tamaño", async () => {
+    const out = await recipePhotoToDesignImage(await solid(1200, 900).webp().toBuffer());
+    expect([out.mimeType, out.width, out.height]).toEqual(["image/jpeg", 1200, 900]);
+  });
+
+  it("una recortada sigue sin fondo y sin el aire de los costados", async () => {
+    const plate = await solid(300, 300).png().toBuffer();
+    const input = await sharp({ create: { width: 1200, height: 900, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite([{ input: plate, left: 100, top: 200 }])
+      .webp({ lossless: true })
+      .toBuffer();
+    const out = await recipePhotoToDesignImage(input);
+    expect([out.mimeType, out.width, out.height]).toEqual(["image/png", 300, 300]);
+  });
+
+  it("lo que no se puede leer → InvalidDesignImageError", async () => {
+    await expect(recipePhotoToDesignImage(Buffer.from("nada"))).rejects.toBeInstanceOf(InvalidDesignImageError);
   });
 });

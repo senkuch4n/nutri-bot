@@ -14,10 +14,10 @@ import {
   parsePhoneInput,
   type Option,
 } from "@nutri-bot/core";
-import { GroupedList } from "@/components/grouped-list";
-import { Input, Select, Textarea } from "@/components/ui";
+import { Input, Textarea } from "@/components/ui";
 import { saveGeneralSettingsAction } from "./actions";
-import { GroupFooter, SettingRow, useSettingsForm } from "./settings-ui";
+import { SettingsTopic } from "./settings-topic";
+import { SaveBar, SettingsSelect, settingsFieldClass, settingsTextareaClass, useSettingsForm } from "./settings-ui";
 
 export type GeneralDefaults = {
   timezone: string;
@@ -94,7 +94,7 @@ function ListWithOther({
 
   return (
     <div className="space-y-2">
-      <Select
+      <SettingsSelect
         id={id}
         value={showOther ? OTHER_OPTION_VALUE : value}
         onChange={(e) => {
@@ -113,26 +113,26 @@ function ListWithOther({
           </option>
         ))}
         <option value={OTHER_OPTION_VALUE}>{T.other}</option>
-      </Select>
+      </SettingsSelect>
       {showOther ? (
-        <Select aria-label={otherLabel} value={value} onChange={(e) => onChange(e.currentTarget.value)}>
+        <SettingsSelect aria-label={otherLabel} value={value} onChange={(e) => onChange(e.currentTarget.value)}>
           {fullList.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
-        </Select>
+        </SettingsSelect>
       ) : null}
       <input type="hidden" name={name} value={value} />
     </div>
   );
 }
 
-/** General → "Tus datos": zona horaria, moneda, Tu WhatsApp y obras sociales. Guarda solo esto (Q19). */
+/** General: zona horaria, moneda, Tu WhatsApp y obras sociales. Guarda solo esto (Q19). */
 export function GeneralForm({ defaults }: { defaults: GeneralDefaults }) {
   const form = useSettingsForm("general", defaults, saveGeneralSettingsAction);
   const { values, set } = form;
-  const ids = { tz: useId(), currency: useId(), phone: useId(), phoneHelp: useId(), insurances: useId() };
+  const ids = { tz: useId(), currency: useId(), phone: useId(), phoneHelp: useId(), insurances: useId(), insurancesHelp: useId() };
 
   const parsed = parsePhoneInput(values.phone);
   const phoneHelp = parsed.ok
@@ -143,8 +143,12 @@ export function GeneralForm({ defaults }: { defaults: GeneralDefaults }) {
 
   return (
     <form onSubmit={form.onSubmit} noValidate>
-      <GroupedList header={T.yourData}>
-        <SettingRow label={T.timezone} htmlFor={ids.tz} help={T.timezoneHelp}>
+      <SettingsTopic
+        wide
+        title={T.timezone}
+        htmlFor={ids.tz}
+        description={T.timezoneHelp}
+        control={
           <ListWithOther
             id={ids.tz}
             name="timezone"
@@ -154,8 +158,13 @@ export function GeneralForm({ defaults }: { defaults: GeneralDefaults }) {
             otherLabel={T.otherTimezone}
             loadAll={allTimezones}
           />
-        </SettingRow>
-        <SettingRow label={T.currency} htmlFor={ids.currency}>
+        }
+      />
+      <SettingsTopic
+        wide
+        title={T.currency}
+        htmlFor={ids.currency}
+        control={
           <ListWithOther
             id={ids.currency}
             name="currency"
@@ -165,19 +174,25 @@ export function GeneralForm({ defaults }: { defaults: GeneralDefaults }) {
             otherLabel={T.otherCurrency}
             loadAll={allCurrencies}
           />
-        </SettingRow>
-        <SettingRow
-          label={T.phone}
-          htmlFor={ids.phone}
-          helpId={ids.phoneHelp}
-          help={
-            <span aria-live="polite" className={parsed.ok ? "text-foreground" : undefined}>
+        }
+      />
+      <SettingsTopic
+        wide
+        title={T.phone}
+        htmlFor={ids.phone}
+        descriptionId={ids.phoneHelp}
+        description={
+          <>
+            <p>{T.phoneHelp}</p>
+            <p aria-live="polite" className={parsed.ok ? "text-foreground" : undefined}>
               {phoneHelp}
-            </span>
-          }
-        >
+            </p>
+          </>
+        }
+        control={
           <Input
             id={ids.phone}
+            className={settingsFieldClass}
             name="phone"
             type="tel"
             inputMode="tel"
@@ -188,34 +203,36 @@ export function GeneralForm({ defaults }: { defaults: GeneralDefaults }) {
             value={values.phone}
             onChange={(e) => set("phone", e.currentTarget.value)}
           />
-        </SettingRow>
-        <SettingRow label={T.insurances} htmlFor={ids.insurances} help={T.insurancesHelp} stacked>
-          <Textarea
-            id={ids.insurances}
-            name="acceptedInsurances"
-            rows={2}
-            maxLength={500}
-            placeholder={T.insurancesPlaceholder}
-            value={values.acceptedInsurances}
-            onChange={(e) => set("acceptedInsurances", e.currentTarget.value)}
-          />
-        </SettingRow>
-      </GroupedList>
-      <p className="px-4 pt-1.5 text-footnote text-muted-foreground">{T.phoneHelp}</p>
-      <GroupFooter
-        dirty={form.dirty}
-        pending={form.pending}
-        error={form.error}
-        aside={
-          <Link
-            href="/servicios"
-            className="inline-flex min-h-11 items-center gap-0.5 rounded-md text-callout text-primary press-none pressed:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            {T.remindersLink}
-            <ChevronRight className="size-4" strokeWidth={2} aria-hidden />
-          </Link>
         }
       />
+      <SettingsTopic
+        title={T.insurances}
+        htmlFor={ids.insurances}
+        description={T.insurancesHelp}
+        descriptionId={ids.insurancesHelp}
+      >
+        <Textarea
+          id={ids.insurances}
+          aria-describedby={ids.insurancesHelp}
+          className={settingsTextareaClass}
+          name="acceptedInsurances"
+          rows={2}
+          maxLength={500}
+          placeholder={T.insurancesPlaceholder}
+          value={values.acceptedInsurances}
+          onChange={(e) => set("acceptedInsurances", e.currentTarget.value)}
+        />
+      </SettingsTopic>
+      <div className="border-t border-border py-3">
+        <Link
+          href="/servicios"
+          className="inline-flex min-h-11 items-center gap-0.5 rounded-md text-callout text-primary press-none pressed:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {T.remindersLink}
+          <ChevronRight className="size-4" strokeWidth={2} aria-hidden />
+        </Link>
+      </div>
+      <SaveBar dirty={form.dirty} pending={form.pending} error={form.error} />
     </form>
   );
 }

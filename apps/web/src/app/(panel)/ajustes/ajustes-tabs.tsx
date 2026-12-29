@@ -2,26 +2,31 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { m, useReducedMotionConfig } from "motion/react";
-import { CalendarDays, ChevronLeft, ChevronRight, CreditCard, FileText, MessageCircle, SlidersHorizontal, Users, Wallet, type LucideIcon } from "lucide-react";
+import { m } from "motion/react";
+import { CalendarDays, ChevronLeft, ChevronRight, CreditCard, FileText, MessageCircle, Palette, SlidersHorizontal, Users, Wallet, type LucideIcon } from "lucide-react";
 import { SETTINGS_TEXT as T, SUBSCRIPTION_TEXT, TEAM_TEXT } from "@nutri-bot/core";
-import { GroupedList, GroupedListRow } from "@/components/grouped-list";
-import { PageHeader, cn } from "@/components/ui";
-import { fades } from "@/lib/motion";
+import { GroupedListRow } from "@/components/grouped-list";
+import { cn } from "@/components/ui";
+import { springs } from "@/lib/motion";
 import { replaceUrlInRouter } from "@/lib/patient-tab-route";
-import { SettingsDirtyProvider, useDirtySections } from "./settings-ui";
+import { SETTINGS_SURFACE } from "./settings-topic";
+import { useDirtySections } from "./settings-ui";
 
 export const AJUSTES_TABS = [
-  { value: "general", label: T.sections.general },
-  { value: "whatsapp", label: T.sections.whatsapp },
-  { value: "google", label: T.sections.google },
-  { value: "mercadopago", label: T.sections.mercadopago },
+  { value: "general", label: T.sections.general, group: "office" },
+  { value: "pdf", label: T.sections.pdf, group: "office" },
+  // HU-025 (7.2.1): solo para la responsable. La pantalla decide qué pestañas se ven (prop `tabs`).
+  { value: "equipo", label: TEAM_TEXT.tabLabel, group: "office" },
+  { value: "whatsapp", label: T.sections.whatsapp, group: "connections" },
+  { value: "google", label: T.sections.google, group: "connections" },
+  { value: "mercadopago", label: T.sections.mercadopago, group: "connections" },
   // HU-029b (§B.6.3): todos los miembros la ven; la gestión es de la OWNER en /ajustes/suscripcion.
-  { value: "suscripcion", label: SUBSCRIPTION_TEXT.tabLabel },
-  { value: "pdf", label: T.sections.pdf },
-  // HU-025 (7.2.1): solo para la responsable. page.tsx decide qué pestañas se ven (prop `tabs`).
-  { value: "equipo", label: TEAM_TEXT.tabLabel },
+  { value: "suscripcion", label: SUBSCRIPTION_TEXT.tabLabel, group: "account" },
+  { value: "apariencia", label: T.sections.appearance, group: "account" },
 ] as const;
+
+/** Grupos del índice, en el orden de `AJUSTES_TABS`. */
+const GROUPS = ["office", "connections", "account"] as const;
 
 export type AjustesTabValue = (typeof AJUSTES_TABS)[number]["value"];
 
@@ -38,6 +43,7 @@ const ICONS: Record<AjustesTabValue, LucideIcon> = {
   whatsapp: MessageCircle,
   google: CalendarDays,
   mercadopago: Wallet,
+  apariencia: Palette,
   suscripcion: CreditCard,
   pdf: FileText,
   equipo: Users,
@@ -78,30 +84,10 @@ export function AjustesTabs({
   panels: Partial<Record<AjustesTabValue, ReactNode>>;
   /** Valor corto de cada sección en la lista del celular ("Conectado"). Solo texto. */
   summaries?: Partial<Record<AjustesTabValue, string>>;
-  /** Aviso fijo arriba (WhatsApp desconectado), en todas las secciones. */
+  /** Aviso fijo arriba (WhatsApp desconectado), salvo en la sección del bot, que ya lo dice. */
   banner?: ReactNode;
   /** HU-023: aviso "servicios con seña sin Mercado Pago", después del de WhatsApp. No se muestra con la
    *  sección Mercado Pago abierta (ahí ya está el estado de la cuenta). */
-  mercadoPagoBanner?: ReactNode;
-}) {
-  return (
-    <SettingsDirtyProvider>
-      <AjustesLayout tabs={tabs} panels={panels} summaries={summaries} banner={banner} mercadoPagoBanner={mercadoPagoBanner} />
-    </SettingsDirtyProvider>
-  );
-}
-
-function AjustesLayout({
-  tabs,
-  panels,
-  summaries,
-  banner,
-  mercadoPagoBanner,
-}: {
-  tabs: readonly AjustesTabValue[];
-  panels: Partial<Record<AjustesTabValue, ReactNode>>;
-  summaries?: Partial<Record<AjustesTabValue, string>>;
-  banner?: ReactNode;
   mercadoPagoBanner?: ReactNode;
 }) {
   const visibleTabs = AJUSTES_TABS.filter((t) => tabs.includes(t.value) && panels[t.value] !== undefined);
@@ -109,8 +95,8 @@ function AjustesLayout({
   const fromUrl: AjustesTabValue | null = isTab(param, visibleTabs) ? param : null;
   const [selected, setSelected] = useState<AjustesTabValue | null>(fromUrl);
   const dirty = useDirtySections();
-  const reduced = Boolean(useReducedMotionConfig());
   const lastOpened = useRef<AjustesTabValue | null>(null);
+  const root = useRef<HTMLDivElement>(null);
   const focusTarget = useRef<"heading" | "row" | null>(null);
 
   // Atrás/adelante del navegador o un Link con ?tab= distinto.
@@ -118,13 +104,13 @@ function AjustesLayout({
     setSelected(fromUrl);
   }, [fromUrl]);
 
-  // En el celular, el foco acompaña la navegación hacia adentro y de vuelta.
+  // Cada sección arranca desde arriba. En el celular, el foco acompaña la navegación hacia adentro y de vuelta.
   useEffect(() => {
     const target = focusTarget.current;
+    if (target) root.current?.closest("[data-morph-scroll-body]")?.scrollTo({ top: 0 });
     focusTarget.current = null;
     if (!target || window.matchMedia("(min-width: 1024px)").matches) return;
     if (target === "heading" && selected) {
-      window.scrollTo({ top: 0 });
       document.getElementById(`${IDS}-${selected}`)?.focus({ preventScroll: true });
     } else if (target === "row" && lastOpened.current) {
       const index = visibleTabs.findIndex((t) => t.value === lastOpened.current);
@@ -148,102 +134,124 @@ function AjustesLayout({
   }, []);
 
   const active = selected ?? DEFAULT_TAB;
+  const groups = GROUPS.map((id) => ({ id, label: T.groups[id], items: visibleTabs.filter((t) => t.group === id) })).filter(
+    (g) => g.items.length > 0,
+  );
+  const notices =
+    (banner && active !== "whatsapp") || (mercadoPagoBanner && active !== "mercadopago") ? (
+      <div>
+        {active !== "whatsapp" ? banner : null}
+        {active !== "mercadopago" ? mercadoPagoBanner : null}
+      </div>
+    ) : null;
 
   return (
-    <div>
-      <div className={cn(selected && "max-lg:hidden")}>
-        <PageHeader title="Ajustes" description={T.pageDescription} />
-      </div>
-      {banner ? <div className="mb-6 max-w-3xl lg:ml-[15rem]">{banner}</div> : null}
-      {mercadoPagoBanner && active !== "mercadopago" ? (
-        <div className="mb-6 max-w-3xl lg:ml-[15rem]">{mercadoPagoBanner}</div>
-      ) : null}
-
-      <div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-8">
+    <div ref={root} className="lg:grid lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:items-start lg:gap-7">
+      <div className="lg:sticky lg:top-0">
+        <h1 className={cn("mb-5 pt-1 text-title-1 font-medium lg:sr-only", selected && "max-lg:hidden")}>{T.back}</h1>
         {/* Índice lateral (≥ 1024 px) */}
-        <nav aria-label="Secciones de ajustes" className="hidden lg:sticky lg:top-8 lg:block">
-          <ul className="space-y-0.5">
-            {visibleTabs.map((t) => {
-              const Icon = ICONS[t.value];
-              const isActive = t.value === active;
-              const isDirty = dirty.has(t.value);
-              return (
-                <li key={t.value}>
-                  <button
-                    type="button"
-                    aria-current={isActive ? "page" : undefined}
-                    onClick={() => open(t.value)}
-                    className={cn(
-                      "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-callout press-none transition-colors duration-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                      isActive
-                        ? "bg-primary-soft font-semibold text-primary"
-                        : "text-foreground hover:bg-overlay-hover pressed:bg-overlay-pressed",
-                    )}
-                  >
-                    <Icon className="size-[1.125rem] shrink-0" strokeWidth={1.75} aria-hidden />
-                    <span className="min-w-0 flex-1 truncate">{t.label}</span>
-                    {isDirty ? (
-                      <>
-                        <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
-                        <span className="sr-only">, {T.unsaved}</span>
-                      </>
-                    ) : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+        <nav aria-label="Secciones de ajustes" className="hidden space-y-5 lg:block">
+          {groups.map((g) => (
+            <div key={g.id}>
+              <p id={`${IDS}-grupo-${g.id}`} className="mb-1 px-3 text-footnote text-muted-foreground">{g.label}</p>
+              <ul aria-labelledby={`${IDS}-grupo-${g.id}`} className="space-y-0.5">
+                {g.items.map((t) => {
+                  const Icon = ICONS[t.value];
+                  const isActive = t.value === active;
+                  const isDirty = dirty.has(t.value);
+                  return (
+                    <li key={t.value}>
+                      <button
+                        type="button"
+                        aria-current={isActive ? "page" : undefined}
+                        onClick={() => open(t.value)}
+                        className={cn(
+                          "relative isolate flex min-h-11 w-full items-center gap-2.5 rounded-full px-3 text-left text-callout press-none transition-colors duration-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          isActive
+                            ? "font-semibold text-[var(--brand)]"
+                            : "font-medium text-muted-foreground hover:text-foreground hover:bg-overlay-hover pressed:bg-overlay-pressed",
+                        )}
+                      >
+                        {isActive ? (
+                          <m.span
+                            aria-hidden
+                            layoutId="ajustes-seccion"
+                            className="absolute inset-0 -z-10 bg-[var(--brand-soft)] more-contrast:outline more-contrast:outline-1 more-contrast:outline-[var(--brand)]"
+                            style={{ borderRadius: 22 }}
+                            transition={springs.toggle}
+                          />
+                        ) : null}
+                        <Icon className="size-[1.125rem] shrink-0" strokeWidth={1.75} aria-hidden />
+                        <span className="min-w-0 flex-1 truncate">{t.label}</span>
+                        {isDirty ? (
+                          <>
+                            <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
+                            <span className="sr-only">, {T.unsaved}</span>
+                          </>
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </nav>
+      </div>
 
+      <div className="min-w-0">
         {/* Lista de secciones (celular, sin sección elegida) */}
-        <div id={`${IDS}-list`} className={cn("lg:hidden", selected && "hidden")}>
-          <GroupedList>
-            {visibleTabs.map((t) => (
-              <MobileSectionRow
-                key={t.value}
-                icon={ICONS[t.value]}
-                label={t.label}
-                summary={summaries?.[t.value]}
-                dirty={dirty.has(t.value)}
-                onClick={() => open(t.value)}
-              />
-            ))}
-          </GroupedList>
+        <div id={`${IDS}-list`} className={cn("space-y-6 lg:hidden", selected && "hidden")}>
+          {notices}
+          {groups.map((g) => (
+            <section key={g.id} aria-labelledby={`${IDS}-lista-${g.id}`}>
+              <h2 id={`${IDS}-lista-${g.id}`} className="mb-1.5 px-4 text-footnote text-muted-foreground">{g.label}</h2>
+              <ul className={cn("overflow-hidden rounded-[1.5rem]", SETTINGS_SURFACE)}>
+                {g.items.map((t) => (
+                  <MobileSectionRow
+                    key={t.value}
+                    icon={ICONS[t.value]}
+                    label={t.label}
+                    summary={summaries?.[t.value]}
+                    dirty={dirty.has(t.value)}
+                    onClick={() => open(t.value)}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
         </div>
 
         {/* Secciones: todas montadas; se ve la activa (en el celular, solo si eligió una). */}
-        <div className="min-w-0">
-          {visibleTabs.map((t) => {
-            const visible = t.value === active;
-            return (
-              <m.section
-                key={t.value}
-                aria-labelledby={`${IDS}-${t.value}`}
-                initial={false}
-                animate={{ opacity: visible ? 1 : 0 }}
-                transition={reduced ? { duration: 0 } : fades.fast}
-                className={cn("max-w-3xl", !visible && "hidden", visible && !selected && "max-lg:hidden")}
-              >
+        {visibleTabs.map((t) => {
+          const visible = t.value === active;
+          return (
+            <section
+              key={t.value}
+              aria-labelledby={`${IDS}-${t.value}`}
+              className={cn("home-swap", !visible && "hidden", visible && !selected && "max-lg:hidden")}
+            >
+              {/* Fijo arriba: al scrollear, los controles pasan por detrás y no quedan debajo de la ✕. */}
+              <div className="sticky -top-6 z-20 -mt-6 bg-[#fbfafc] pb-4 pt-6">
                 <button
                   type="button"
                   onClick={back}
-                  className="-ml-1 mb-3 inline-flex min-h-11 items-center gap-0.5 rounded-md text-callout text-primary press-none pressed:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
+                  className="-ml-1 mb-1 inline-flex min-h-11 items-center gap-0.5 rounded-md text-callout text-primary press-none pressed:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
                 >
                   <ChevronLeft className="size-4" strokeWidth={2} aria-hidden />
                   {T.back}
                 </button>
-                <h2
-                  id={`${IDS}-${t.value}`}
-                  tabIndex={-1}
-                  className="mb-5 text-title-1 focus-visible:outline-none lg:text-title-2"
-                >
+                <h2 id={`${IDS}-${t.value}`} tabIndex={-1} className="pr-10 pt-1 text-title-2 font-medium focus-visible:outline-none">
                   {t.label}
                 </h2>
-                <div className="space-y-8">{panels[t.value]}</div>
-              </m.section>
-            );
-          })}
-        </div>
+              </div>
+              <div>
+                {visible ? notices : null}
+                {panels[t.value]}
+              </div>
+            </section>
+          );
+        })}
       </div>
     </div>
   );

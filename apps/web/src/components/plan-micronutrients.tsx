@@ -1,16 +1,14 @@
 import { DRI_SOURCES, formatDecimalEs, type PlanMicronutrients } from "@nutri-bot/core";
-import { Card } from "@/components/ui";
 
+/** El título lo pone quien la muestra. */
 export function PlanMicronutrientsSection({ result }: { result: PlanMicronutrients }) {
   if (result.totalItems === 0) {
     return (
-      <Card title="Micronutrientes">
-        <p className="text-sm text-muted-foreground">Agregá alimentos al plan para calcular el aporte de micronutrientes.</p>
-      </Card>
+      <p className="text-callout text-muted-foreground">Agregá alimentos al plan para calcular el aporte de micronutrientes.</p>
     );
   }
   return (
-    <Card title="Micronutrientes" description="Aporte estimado del plan frente a recomendaciones diarias para adultos sanos.">
+    <>
       <div className="mb-4 space-y-2 text-sm text-muted-foreground">
         {result.comparisonStatus === "MISSING_PATIENT_DATA" ? (
           <p>Se necesitan la fecha de nacimiento y el sexo biológico para comparar con las recomendaciones. El aporte conocido se muestra igualmente.</p>
@@ -35,7 +33,7 @@ export function PlanMicronutrientsSection({ result }: { result: PlanMicronutrien
                   {formatDecimalEs(nutrient.adequacyPercent, 0)} % de la recomendación{!nutrient.coverage.complete ? " (aporte conocido)" : ""}
                 </p>
                 <div aria-hidden="true" className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-primary/60" style={{ width: `${Math.min(100, Math.max(0, nutrient.adequacyPercent))}%` }} />
+                  <div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${Math.min(100, Math.max(0, nutrient.adequacyPercent))}%` }} />
                 </div>
               </>
             ) : null}
@@ -53,6 +51,6 @@ export function PlanMicronutrientsSection({ result }: { result: PlanMicronutrien
       <p className="mt-4 text-xs text-muted-foreground">
         Referencias DRI oficiales de Health Canada: <a href={DRI_SOURCES.elements} className="underline">minerales</a> y <a href={DRI_SOURCES.vitamins} className="underline">vitaminas</a>. No contempla embarazo, lactancia ni necesidades específicas por enfermedad.
       </p>
-    </Card>
+    </>
   );
 }

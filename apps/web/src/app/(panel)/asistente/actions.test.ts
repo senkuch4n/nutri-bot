@@ -51,6 +51,22 @@ describe("askAssistantAction", () => {
     expect(serverAdded).not.toContain("tenant-b");
   });
 
+  it("lo consultado vuelve como tarjeta, y la tarjeta de un mensaje anterior no se le manda a la IA", async () => {
+    mocks.resumenFacturacion.mockResolvedValue({ total: "$ 150", cantidad_pagos: 2 });
+    mocks.create
+      .mockResolvedValueOnce({ choices: [{ message: { content: null, tool_calls: [{
+        id: "c1", type: "function", function: { name: "resumen_facturacion", arguments: JSON.stringify({ desde: "2026-12-01T00:00:00Z", hasta: "2026-12-31T23:59:59Z" }) },
+      }] } }] })
+      .mockResolvedValueOnce({ choices: [{ message: { content: "Cobraste $ 150." } }] });
+    const old = { role: "assistant" as const, content: "Hola", cards: [{ kind: "billing" as const, total: "VIEJA", payments: 1, range: "" }] };
+    const res = await askAssistantAction([old], "¿Cuánto cobré?");
+    expect(res.messages.at(-1)).toEqual({
+      role: "assistant", content: "Cobraste $ 150.",
+      cards: [{ kind: "billing", total: "$ 150", payments: 2, range: "Del 1/12/2026 al 31/12/2026" }],
+    });
+    expect(JSON.stringify(mocks.create.mock.calls)).not.toContain("VIEJA");
+  });
+
   it("sin contexto: no llama a DeepSeek", async () => {
     mocks.ctx.mockRejectedValue(new Error("tenant_access:no_context"));
     const res = await askAssistantAction([], "hola");

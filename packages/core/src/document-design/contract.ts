@@ -88,14 +88,22 @@ export const professionalBlockSchema = z
   .strict();
 
 export const footerTextBlockSchema = z
-  .object({ id: blockId, type: z.literal("footerText"), sizePt: num(6, 12), color, align })
+  .object({
+    id: blockId,
+    type: z.literal("footerText"),
+    sizePt: num(6, 12),
+    color,
+    align,
+    /** Qué va si no hay texto en Ajustes. Sin el campo (diseños anteriores) = la fecha. */
+    whenEmpty: z.enum(["date", "professional"]).optional(),
+  })
   .strict();
 
 export const pageNumberBlockSchema = z
   .object({
     id: blockId,
     type: z.literal("pageNumber"),
-    format: z.enum(["short", "long"]),
+    format: z.enum(["short", "long", "of"]),
     sizePt: num(6, 12),
     color,
     align,
@@ -123,6 +131,23 @@ export const planTitleBlockSchema = z
   .object({ id: blockId, type: z.literal("planTitle"), sizePt: num(10, 36), weight, color, align, marginTopPt: marginTop })
   .strict();
 
+/** Encabezado formal: paciente y plan a la izquierda; logo, profesional y fecha a la derecha. */
+export const planHeadingBlockSchema = z
+  .object({ id: blockId, type: z.literal("planHeading"), showLogo: z.boolean(), showDate: z.boolean(), marginTopPt: marginTop })
+  .strict();
+
+/** Edad, peso, altura, próximo control y macros por día. Lo que no está cargado no aparece. */
+export const patientDataBlockSchema = z
+  .object({
+    id: blockId,
+    type: z.literal("patientData"),
+    title: trimmedText(1, DOCUMENT_DESIGN_LIMITS.labelMax),
+    showPatient: z.boolean(),
+    showMacros: z.boolean(),
+    marginTopPt: marginTop,
+  })
+  .strict();
+
 export const patientNameBlockSchema = z
   .object({
     id: blockId,
@@ -148,6 +173,10 @@ export const issueDateBlockSchema = z
   })
   .strict();
 
+/** Cómo se ven las comidas. Sin el campo (diseños anteriores) = "list". `mealTitleStyle` solo corre en "list". */
+export const MEALS_LAYOUTS = ["list", "editorial", "cards", "week", "formal"] as const;
+export type MealsLayout = (typeof MEALS_LAYOUTS)[number];
+
 export const mealsBlockSchema = z
   .object({
     id: blockId,
@@ -157,6 +186,7 @@ export const mealsBlockSchema = z
     showTotals: z.boolean(),
     mealTitleStyle: z.enum(["bar", "underline", "plain"]),
     dayTitleStyle: z.enum(["plain", "accent"]),
+    layout: z.enum(MEALS_LAYOUTS).optional(),
     marginTopPt: marginTop,
   })
   .strict();
@@ -169,7 +199,7 @@ export const planSectionsBlockSchema = z
     titles: z
       .array(trimmedText(1, DOCUMENT_DESIGN_LIMITS.sectionTitleMax))
       .max(DOCUMENT_DESIGN_LIMITS.maxSelectedSections),
-    titleStyle: z.enum(["bar", "plain", "accent"]),
+    titleStyle: z.enum(["bar", "plain", "accent", "rule"]),
     ifMissing,
     marginTopPt: marginTop,
   })
@@ -180,6 +210,8 @@ export const planNotesBlockSchema = z
     id: blockId,
     type: z.literal("planNotes"),
     title: trimmedText(1, DOCUMENT_DESIGN_LIMITS.labelMax),
+    /** Sin el campo (diseños anteriores) = "plain". */
+    titleStyle: z.enum(["plain", "rule"]).optional(),
     ifMissing,
     marginTopPt: marginTop,
   })
@@ -227,6 +259,8 @@ export const bodyBlockSchema = z.discriminatedUnion("type", [
   professionalBlockSchema,
   textBlockSchema,
   planTitleBlockSchema,
+  planHeadingBlockSchema,
+  patientDataBlockSchema,
   patientNameBlockSchema,
   issueDateBlockSchema,
   mealsBlockSchema,
@@ -294,6 +328,8 @@ export type FooterTextBlock = z.infer<typeof footerTextBlockSchema>;
 export type PageNumberBlock = z.infer<typeof pageNumberBlockSchema>;
 export type TextBlock = z.infer<typeof textBlockSchema>;
 export type PlanTitleBlock = z.infer<typeof planTitleBlockSchema>;
+export type PlanHeadingBlock = z.infer<typeof planHeadingBlockSchema>;
+export type PatientDataBlock = z.infer<typeof patientDataBlockSchema>;
 export type PatientNameBlock = z.infer<typeof patientNameBlockSchema>;
 export type IssueDateBlock = z.infer<typeof issueDateBlockSchema>;
 export type MealsBlock = z.infer<typeof mealsBlockSchema>;

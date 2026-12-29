@@ -27,7 +27,7 @@ describe("PlanSectionsEditor", () => {
     expect(t).toContain("Textos del plan");
     expect(t).toContain("Todavía no hay textos. Sumá recomendaciones, porciones diarias o reemplazos.");
     expect(t).toContain("Agregar texto");
-    expect(t).toContain("Se copian al plan cuando aplicás la plantilla.");
+    expect(t).toContain("Se copian al plan del paciente cuando usás el menú.");
   });
 
   it("muestra título y cuerpo con sus saltos de línea", () => {

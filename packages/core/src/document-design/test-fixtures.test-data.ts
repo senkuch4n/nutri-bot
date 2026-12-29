@@ -11,7 +11,7 @@ export function designWithEveryBlock(): DocumentDesignV1 {
   doc.footer.blocks = [createBlock("footerText", "ftr-text-1") as never, createBlock("pageNumber", "ftr-page-1") as never];
   doc.body.blocks = [
     "planTitle", "patientName", "issueDate", "meals", "planSections", "planNotes", "signature",
-    "text", "divider", "spacer", "logo", "professional",
+    "text", "divider", "spacer", "logo", "professional", "planHeading", "patientData",
   ].map((t, i) => createBlock(t as never, `body-blk-${i}`) as never);
   doc.body.blocks.push(createBlock("image", "body-image1", { assetId: ASSET_A }) as never);
   return doc;

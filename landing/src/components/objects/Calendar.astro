@@ -1,0 +1,86 @@
+---
+import { calendar } from "../../data/calendar.ts";
+import { CHAT_SLOTS, DEFAULT_SLOT } from "../../scripts/slot.ts";
+import Avatar from "../shared/Avatar.astro";
+import Icon from "../shared/Icon.astro";
+import PanelShell from "../shared/PanelShell.astro";
+import Pill from "../shared/Pill.astro";
+import Plate from "../shared/Plate.astro";
+import EventPill from "./EventPill.astro";
+
+const newTime = CHAT_SLOTS[DEFAULT_SLOT]!.time;
+const badgeTone = { booked: "bg-mint", done: "bg-white", missed: "bg-missed" };
+---
+
+<Plate
+  part="calendar"
+  static
+  class="mt-[-450px] ml-[-820px] h-[900px] w-[1640px] [transform:translate3d(calc(-4px*var(--u)),calc(425px*var(--u)),calc(-60px*var(--u)))_rotateX(30deg)_rotateY(10deg)_rotateZ(-4deg)_scale(calc(.875*var(--u)))] tall:mt-[-320px] tall:ml-[-645px] tall:h-[640px] tall:w-[1290px] tall:[transform:translate3d(calc(0px*var(--u)),calc(235px*var(--u)),calc(-80px*var(--u)))_rotateX(20deg)_rotateZ(-3deg)_scale(calc(.97*var(--u)))]"
+>
+  <PanelShell active="Calendario" class="px-[26px] py-[24px] tall:px-[14px] tall:py-[4px]">
+    <div class="flex items-center justify-between tall:hidden">
+      <p class="text-[28px] font-semibold tracking-[-0.02em]">{calendar.month}</p>
+      <div class="flex gap-[8px] text-[14px]">
+        <Pill class="h-[44px] bg-white! px-[16px] shadow-[0_0_0_1px_rgb(0_0_0/0.08)]"><Icon name="filter" class="text-[16px]" />Filtros</Pill>
+        <div class="flex items-center rounded-full bg-secondary p-[4px] text-[16px] text-muted-foreground">
+          <Icon name="day" class="w-[44px]" />
+          <Icon name="week" class="w-[44px]" />
+          <span class="grid h-[36px] place-items-center rounded-full bg-white text-foreground shadow-thumb"><Icon name="month" class="w-[44px]" /></span>
+        </div>
+        <Pill class="h-[44px] px-[16px]">Hoy</Pill>
+        <Pill class="size-[44px] justify-center"><Icon name="arrowLeft" class="text-[16px]" /></Pill>
+        <Pill class="size-[44px] justify-center"><Icon name="arrowRight" class="text-[16px]" /></Pill>
+      </div>
+    </div>
+    <div class="grid grid-cols-7 gap-[10px] pt-[14px] pb-[9px] text-center text-[14px] text-muted-foreground">
+      {calendar.weekdays.map((day) => <span>{day}</span>)}
+    </div>
+    <div class="grid auto-rows-[172px] grid-cols-7 gap-[10px]">
+      {
+        calendar.days.map(({ day, events, today, target }) => (
+          <div class="relative isolate rounded-[20px] bg-cell px-[7px] py-[8px]">
+            <span
+              class:list={[
+                "grid h-[28px] place-items-center text-[14px] tabular-nums",
+                today ? "w-[28px] rounded-full bg-bezel font-semibold text-white" : "w-[30px] text-muted-foreground",
+              ]}
+            >
+              {day}
+            </span>
+            {today && <div class="bloom-today" />}
+            {target ? (
+              <>
+                <div
+                  data-part="glow"
+                  class="absolute inset-0 z-[-1] rounded-[inherit] bg-mint opacity-0 shadow-[0_0_0_2px_oklch(0.7_calc(0.1*var(--glow))_var(--hue)/0.6)]"
+                />
+                <div class="relative mt-[4px] h-[92px]">
+                  <EventPill event={events[0]!} part="booked-morning" class="absolute inset-x-0 top-0" />
+                  <EventPill event={events[1]!} part="booked-afternoon" class="absolute inset-x-0 top-0 translate-y-[64px] in-data-ready:translate-none tall:hidden" />
+                  <EventPill
+                    event={{ person: "sofia", time: newTime, service: "checkup", status: "booked" }}
+                    part="new-event"
+                    live
+                    class="absolute inset-x-0 top-0 translate-y-[32px] in-data-ready:translate-none"
+                  />
+                  <div data-part="slot-row" class="absolute inset-x-0 top-0 h-[28px]" />
+                </div>
+              </>
+            ) : (
+              events.map((event) => <EventPill event={event} class="mt-[4px]" />)
+            )}
+            {events.length > 0 && (
+              <div class="absolute right-[-5px] bottom-[-5px] z-2 flex">
+                {events.map(({ person, status }, i) => (
+                  <span class:list={["relative rounded-[13px] p-[3px]", badgeTone[status], i > 0 && "ml-[-6px]"]} style={`z-index:${9 - i}`}>
+                    <Avatar person={person} grain={false} />
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ))
+      }
+    </div>
+  </PanelShell>
+</Plate>

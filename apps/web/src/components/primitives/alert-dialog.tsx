@@ -13,8 +13,11 @@ import { useExitSnapshot } from "@/lib/use-exit-snapshot"
 import { OverlayOpenInfoContext, useOverlayOpenInfo } from "@/lib/use-return-focus"
 import { cn } from "@/lib/utils"
 
-// HU-017a §9.7: alerta de Apple (centrada, angosta, acciones de 44 px) con el patrón Radix + Motion
-// de dialog.tsx.
+// Alerta con la forma de los cuadros de Numa: esquinas de 24 px, texto a la izquierda, acciones en píldora y acento en
+// tinta. Usa el patrón Radix + Motion de dialog.tsx.
+/** Forma de los botones de la alerta. */
+const ALERT_PILL = "rounded-full max-md:h-11"
+
 const AlertDialogOpenContext = React.createContext(false)
 
 function AlertDialog({
@@ -67,36 +70,46 @@ const AlertDialogContent = React.forwardRef<
   const content = useExitSnapshot(children, open)
   const reduced = useReducedMotionConfig()
   const hidden = reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96 }
+  const panelRef = React.useRef<HTMLDivElement>(null)
+  // Al reabrir durante la salida el contenido no se vuelve a montar y Radix no mueve el foco: sin esto queda en lo que
+  // abrió la alerta, y Enter vuelve a preguntar. En una apertura normal el panel todavía no existe y se ocupa Radix.
+  React.useEffect(() => {
+    if (open) panelRef.current?.querySelector<HTMLElement>("[data-alert-cancel]")?.focus({ preventScroll: true })
+  }, [open])
 
   return (
     <AnimatePresence>
       {open ? (
         <AlertDialogPrimitive.Portal forceMount>
-          <ModalScrim overlay={<AlertDialogPrimitive.Overlay forceMount className="fixed inset-0 z-50" />} />
-          <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center p-4">
-            <AlertDialogPrimitive.Content
-              asChild
-              ref={ref}
-              {...props}
-              onCloseAutoFocus={preserveUserFocusOnClose(onCloseAutoFocus, { returnTo: () => openInfo?.returnFocus.current ?? null })}
-              forceMount
-            >
-              <m.div
-                className={cn(
-                  "pointer-events-auto grid w-full max-w-[22.5rem] gap-4 rounded-2xl bg-background p-5 text-center text-foreground shadow-modal outline-none data-[state=closed]:pointer-events-none",
-                  className
-                )}
-                style={style}
-                initial={hidden}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={hidden}
-                transition={reduced ? fades.fast : springs.modal}
+          {/* Un solo hijo: Radix abre un portal por hijo y, al reabrir durante la salida, el Overlay volvería encima del contenido. */}
+          <>
+            <ModalScrim overlay={<AlertDialogPrimitive.Overlay forceMount className="fixed inset-0 z-50" />} />
+            <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center p-4">
+              <AlertDialogPrimitive.Content
+                asChild
+                ref={ref}
+                {...props}
+                onCloseAutoFocus={preserveUserFocusOnClose(onCloseAutoFocus, { returnTo: () => openInfo?.returnFocus.current ?? null })}
+                forceMount
               >
-                {content}
-                <ExitFocusGuard />
-              </m.div>
-            </AlertDialogPrimitive.Content>
-          </div>
+                <m.div
+                  ref={panelRef}
+                  className={cn(
+                    "ink-accent pointer-events-auto grid w-full max-w-[26rem] gap-6 rounded-[1.5rem] bg-background p-6 text-foreground shadow-modal outline-none data-[state=closed]:pointer-events-none",
+                    className
+                  )}
+                  style={style}
+                  initial={hidden}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={hidden}
+                  transition={reduced ? fades.fast : springs.modal}
+                >
+                  {content}
+                  <ExitFocusGuard />
+                </m.div>
+              </AlertDialogPrimitive.Content>
+            </div>
+          </>
         </AlertDialogPrimitive.Portal>
       ) : null}
     </AnimatePresence>
@@ -108,17 +121,17 @@ const AlertDialogHeader = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("grid gap-1.5 text-center", className)} {...props} />
+  <div className={cn("grid gap-2", className)} {...props} />
 )
 AlertDialogHeader.displayName = "AlertDialogHeader"
 
-// Dos columnas iguales; si una etiqueta no entra, se apilan con la acción arriba y Cancelar abajo.
+// A la derecha, con la acción al final. En el teléfono se apilan a lo ancho, con la acción arriba y Cancelar abajo.
 const AlertDialogFooter = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex flex-wrap-reverse gap-2 pt-1 [&>*]:min-w-fit [&>*]:flex-1", className)}
+    className={cn("flex flex-wrap justify-end gap-2 max-md:flex-col-reverse max-md:items-stretch", className)}
     {...props}
   />
 )
@@ -130,7 +143,7 @@ const AlertDialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Title
     ref={ref}
-    className={cn("text-headline text-balance", className)}
+    className={cn("text-balance text-lg font-semibold leading-6 [overflow-wrap:anywhere]", className)}
     {...props}
   />
 ))
@@ -142,7 +155,7 @@ const AlertDialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Description
     ref={ref}
-    className={cn("text-pretty text-subheadline text-muted-foreground", className)}
+    className={cn("text-pretty text-callout text-muted-foreground", className)}
     {...props}
   />
 ))
@@ -155,7 +168,7 @@ const AlertDialogAction = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Action
     ref={ref}
-    className={cn(buttonVariants({ size: "lg" }), className)}
+    className={cn(buttonVariants(), ALERT_PILL, className)}
     {...props}
   />
 ))
@@ -167,13 +180,15 @@ const AlertDialogCancel = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Cancel
     ref={ref}
-    className={cn(buttonVariants({ variant: "secondary", size: "lg" }), className)}
+    data-alert-cancel=""
+    className={cn(buttonVariants({ variant: "secondary" }), ALERT_PILL, className)}
     {...props}
   />
 ))
 AlertDialogCancel.displayName = AlertDialogPrimitive.Cancel.displayName
 
 export {
+  ALERT_PILL,
   AlertDialog,
   AlertDialogPortal,
   AlertDialogOverlay,

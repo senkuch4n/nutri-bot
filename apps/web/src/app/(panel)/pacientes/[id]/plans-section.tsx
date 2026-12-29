@@ -1,21 +1,25 @@
-"use client";
-
-import { useActionState, useState } from "react";
 import Link from "next/link";
 import { Archive, CircleCheck, ClipboardList, PencilLine, type LucideIcon } from "lucide-react";
-import { GroupedList, GroupedListRow } from "@/components/grouped-list";
-import { SegmentedControl } from "@/components/segmented-control";
-import { Button, Card, EmptyState, Field, FormError, Input, Select } from "@/components/ui";
+import { formatPlanKcal } from "@nutri-bot/core";
+import { BrandSurface } from "@/components/brand-surface";
+import { MacrosLine } from "@/components/template-editor/macros-line";
+import { EmptyState } from "@/components/ui";
 import { cn } from "@/lib/utils";
-import { createPlanAction, applyTemplateAction, type PlanListState } from "./planes/actions";
+import { NewPlan, type PlanTemplates } from "./new-plan";
+import type { PlanGlance } from "./plan-glance";
+import { PlanColumns, PlanRowItem } from "./plan-row";
 
 export interface PlanRow {
   id: string;
   title: string;
   status: "DRAFT" | "ACTIVE" | "ARCHIVED";
-  updatedAtLabel: string;
+  /** "actualizado hoy" */
+  updatedLabel: string;
   /** "Indicado en la consulta del dd/MM" (primera consulta que lo indicó, HU-003); null si ninguna. */
   consultationLabel: string | null;
+  notes: string | null;
+  /** Lo que se come; null si no se pudo leer. */
+  glance: PlanGlance | null;
 }
 
 // HU-017c-2 (solo visual): estado con ícono + texto; el color no es el único indicador.
@@ -35,112 +39,101 @@ function PlanStatus({ status }: { status: PlanRow["status"] }) {
   );
 }
 
-const initial: PlanListState = { ok: false };
-
+/** Los planes del paciente: el que está usando (o el borrador en el que se trabaja) se lee entero en la nube; el resto, en la lista, se despliega. */
 export function PlansSection({
   patientId,
   plans,
+  mainId,
   templates,
 }: {
   patientId: string;
   plans: PlanRow[];
-  templates: { id: string; title: string }[] | null;
+  /** El que va en la nube. */
+  mainId: string | null;
+  templates: PlanTemplates;
 }) {
-  const [createState, createAction, creating] = useActionState(createPlanAction, initial);
-  const [applyState, applyAction, applying] = useActionState(applyTemplateAction, initial);
-  const [mode, setMode] = useState<"nuevo" | "plantilla">("nuevo");
-
+  const current = plans.find((plan) => plan.id === mainId);
+  const others = plans.filter((plan) => plan !== current || !plan.glance);
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
-      <section aria-labelledby="planes-titulo">
-        <h2 id="planes-titulo" className="mb-3 text-title-3">
-          Planes nutricionales
-        </h2>
-        {plans.length === 0 ? (
-          <div className="rounded-xl bg-card shadow-card more-contrast:border more-contrast:border-input">
-            <EmptyState
-              icon={ClipboardList}
-              title="Este paciente todavía no tiene planes"
-              description={templates ? "Creá el primero desde cero o a partir de una plantilla." : "Creá el primero desde cero."}
-            />
+    <section aria-labelledby="planes-titulo">
+      <h2 id="planes-titulo" className="sr-only">
+        Planes nutricionales
+      </h2>
+      {plans.length === 0 ? (
+        <EmptyState
+          icon={ClipboardList}
+          title="Este paciente todavía no tiene planes"
+          description={templates ? "Creá el primero desde cero o a partir de una plantilla." : "Creá el primero desde cero."}
+          action={<NewPlan patientId={patientId} templates={templates} />}
+        />
+      ) : (
+        <div className="space-y-5">
+          {/* Desde 640 px está en la fila de las pestañas. */}
+          <NewPlan patientId={patientId} templates={templates} className="w-full sm:hidden" />
+          {current?.glance ? (
+            <PlanCard href={`/pacientes/${patientId}/planes/${current.id}`} plan={current} glance={current.glance} />
+          ) : null}
+          {others.length > 0 ? (
+            <ul aria-label="Otros planes" className="space-y-1">
+              {others.map((plan) => (
+                <PlanRowItem
+                  key={plan.id}
+                  href={`/pacientes/${patientId}/planes/${plan.id}`}
+                  title={plan.title}
+                  notes={plan.notes}
+                  glance={plan.glance}
+                  meta={
+                    <>
+                      <span className="flex flex-wrap items-center gap-x-1.5">
+                        <PlanStatus status={plan.status} />
+                        <span aria-hidden>·</span>
+                        <span>{plan.updatedLabel}</span>
+                      </span>
+                      {plan.consultationLabel ? <span className="block">{plan.consultationLabel}</span> : null}
+                    </>
+                  }
+                />
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** El plan de un vistazo. Toda la nube lo abre; el enlace es el título, así el lector de pantalla no lee el menú entero como nombre. */
+function PlanCard({ href, plan, glance }: { href: string; plan: PlanRow; glance: PlanGlance }) {
+  return (
+    <div className="press-sm relative rounded-[1.75rem]">
+      <BrandSurface className="rounded-[1.75rem] px-5 pb-6 pt-6 sm:px-8 sm:pb-8 sm:pt-8">
+        <div className="grid items-start gap-x-10 gap-y-5 md:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="min-w-0">
+            <h3 className="text-balance text-title-1 font-semibold md:text-large-title md:font-semibold">
+              <Link
+                href={href}
+                className="after:absolute after:inset-0 after:z-10 after:rounded-[1.75rem] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
+              >
+                {plan.title}
+              </Link>
+            </h3>
+            {plan.notes ? <p className="mt-2 line-clamp-3 max-w-[28rem] whitespace-pre-line text-pretty text-body text-foreground/80">{plan.notes}</p> : null}
+            <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-callout text-foreground/75">
+              <span className="inline-flex h-8 items-center rounded-full bg-white/75 px-3.5 font-medium text-foreground">{statusMeta[plan.status].label}</span>
+              <span>{plan.updatedLabel}</span>
+            </p>
+            {plan.consultationLabel ? <p className="mt-2 text-callout text-foreground/75">{plan.consultationLabel}</p> : null}
           </div>
-        ) : (
-          <GroupedList>
-            {plans.map((p) => (
-              <GroupedListRow
-                key={p.id}
-                size="lg"
-                href={`/pacientes/${patientId}/planes/${p.id}`}
-                label={p.title}
-                description={
-                  <>
-                    <span className="flex flex-wrap items-center gap-x-1.5">
-                      <PlanStatus status={p.status} />
-                      <span aria-hidden>·</span>
-                      <span>actualizado el {p.updatedAtLabel}</span>
-                    </span>
-                    {p.consultationLabel ? <span className="block">{p.consultationLabel}</span> : null}
-                  </>
-                }
-              />
-            ))}
-          </GroupedList>
-        )}
-      </section>
-
-      <Card title="Nuevo plan">
-        {templates !== null && (
-          <SegmentedControl
-            value={mode}
-            onValueChange={setMode}
-            options={[
-              { value: "nuevo", label: "Plan nuevo" },
-              { value: "plantilla", label: "Desde plantilla" },
-            ]}
-            aria-label="Cómo crear el plan"
-            fullWidth
-            className="mb-4"
-          />
-        )}
-
-        {templates === null || mode === "nuevo" ? (
-          <form action={createAction} className="space-y-4">
-            <input type="hidden" name="patientId" value={patientId} />
-            <Field label="Título del plan">
-              <Input name="title" placeholder="Ej: Plan inicial" required />
-            </Field>
-            <Button type="submit" loading={creating} className="w-full">
-              {creating ? "Creando…" : "Crear plan"}
-            </Button>
-            <FormError message={createState.error} />
-          </form>
-        ) : templates.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Todavía no tenés plantillas. Creá una en{" "}
-            <Link href="/plantillas" className="text-link underline-offset-4 hover:underline">
-              Plantillas
-            </Link>
-            .
-          </p>
-        ) : (
-          <form action={applyAction} className="space-y-4">
-            <input type="hidden" name="patientId" value={patientId} />
-            <Field label="Plantilla">
-              <Select name="templateId" defaultValue={templates[0]?.id}>
-                {templates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Button type="submit" loading={applying} className="w-full">
-              {applying ? "Aplicando…" : "Aplicar plantilla"}
-            </Button>
-            <FormError message={applyState.error} />
-          </form>
-        )}
-      </Card>
+          {glance.kcal !== null ? (
+            <div className="md:text-right">
+              <p className="text-[3.5rem] font-semibold leading-none tracking-[-0.045em] tabular-nums md:text-[4rem]">{formatPlanKcal(glance.kcal)}</p>
+              <p className="mt-2 text-callout text-foreground/75">{glance.unit}</p>
+              {glance.macros ? <MacrosLine of={{ macros: glance.macros }} className="mt-1 md:justify-end [&]:text-foreground/75" /> : null}
+            </div>
+          ) : null}
+        </div>
+        <PlanColumns columns={glance.columns} className="mt-7 sm:mt-10" />
+      </BrandSurface>
     </div>
   );
 }

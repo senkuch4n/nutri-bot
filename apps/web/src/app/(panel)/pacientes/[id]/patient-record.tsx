@@ -1,11 +1,9 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
+import { es } from "date-fns/locale";
 import { prisma } from "@nutri-bot/db";
 import {
   HIDDEN_NUMBER_TEXT,
   PATIENT_SUMMARY_TEXT,
-  SEX_OPTIONS,
   archiveBlockedText,
   buildPatientDirectory,
   capitalizeFirst,
@@ -27,10 +25,11 @@ import {
   formatTimeAgo,
   pickConsultationForDay,
   recordedItemsText,
-  weightTrend,
+  weightStory,
 } from "@nutri-bot/core";
 import {
   getLatestFormulaMeasurements,
+  getPlan,
   listLatestPrescriptions,
   listPatientConsultations,
   listPatientPlans,
@@ -51,15 +50,18 @@ import { EvolutionSection } from "./evolution-section";
 import { HistorySection } from "./history-section";
 import { PatientHeader } from "./patient-header";
 import { PatientTabs } from "./patient-tabs";
+import { ScheduleAppointmentProvider } from "./schedule-appointment";
+import { templateMeals } from "@/app/(panel)/plantillas/template-view";
+import { NewPlan } from "./new-plan";
+import { mainPlan, planGlance } from "./plan-glance";
 import { PlansSection } from "./plans-section";
 import { SummarySection } from "./summary-section";
 
-export type PatientRecordVariant = "page" | "modal";
+/** null si se borró mientras se cargaba la ficha. */
+const glanceOf = (plan: Awaited<ReturnType<typeof getPlan>> | undefined) => (plan ? planGlance(plan, templateMeals(plan.meals)) : null);
 
-/** Ficha completa del paciente (server). La usan la página `/pacientes/[id]` y el modal que la abre
- *  sobre la lista (ruta interceptada en `pacientes/(directorio)/@modal`). Con `variant="modal"` no
- *  muestra el link "← Pacientes" y el encabezado se pega arriba del diálogo, no de la página. */
-export async function PatientRecord({ id, variant }: { id: string; variant: PatientRecordVariant }) {
+/** Ficha completa del paciente (server), dentro del modal que se abre sobre la lista (`(directorio)/@modal/[id]`). */
+export async function PatientRecord({ id }: { id: string }) {
   const ctx = await requirePageContext();
   const [pro, patient, plans, diaryEntries, measurements, consultations, prescriptions, services] =
     await Promise.all([
@@ -91,7 +93,13 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
     ]);
   if (!patient) notFound();
   // Plantillas del consultorio del contexto (el paciente ya es de ese consultorio).
-  const templates = await listTemplates({ status: "PUBLISHED", tenantId: ctx.tenantId });
+  const main = mainPlan(plans);
+  const [templates, planDetails] = await Promise.all([
+    listTemplates({ status: "PUBLISHED", tenantId: ctx.tenantId }),
+    // Los demás también: se despliegan en la pestaña para compararlos.
+    Promise.all(plans.map((p) => getPlan(ctx, p.id))),
+  ]);
+  const planTemplates = templates?.map((t) => ({ id: t.id, title: t.title })) ?? null;
 
   const tz = pro.timezone;
   const now = new Date();
@@ -134,6 +142,9 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
   const consultationRows = consultations.map((c) => ({
     id: c.id,
     dayLabel: formatConsultationDay(c.consultedAt, now, tz),
+    day: formatInTimeZone(c.consultedAt, tz, "d"),
+    month: formatInTimeZone(c.consultedAt, tz, "MMM", { locale: es }),
+    notes: c.notes?.trim() || null,
     originLabel: c.appointment
       ? `Con turno (${c.appointment.service.name}) · ${formatInTimeZone(c.consultedAt, tz, "H:mm")}`
       : "Sin turno",
@@ -186,6 +197,16 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
     riskFlag: record?.riskFlag ?? false,
   };
 
+  const appointmentSetup =
+    row && !patient.archivedAt
+      ? {
+          services: services.map((sv) => ({ id: sv.id, name: sv.name, durationMin: sv.durationMin })),
+          tz,
+          todayKey,
+          patient: { ...row, ageYears },
+        }
+      : null;
+
   const diaryRows = diaryEntries.map((e) => ({
     id: e.id,
     createdAtLabel: formatDateTime(e.createdAt, tz),
@@ -197,16 +218,7 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
 
   return (
     <EditPatientProvider patient={editable} todayKey={todayKey}>
-      {variant === "page" ? (
-        <Link
-          href="/pacientes"
-          className="-ml-1 inline-flex min-h-11 items-center gap-0.5 rounded-md text-callout text-primary press-none pressed:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <ChevronLeft className="size-4" strokeWidth={2} aria-hidden />
-          Pacientes
-        </Link>
-      ) : null}
-
+      <ScheduleAppointmentProvider setup={appointmentSetup}>
       <PatientTabs
         header={
           <>
@@ -218,49 +230,31 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
               name={patient.name}
               initials={row?.initials ?? ""}
               stage={row?.stage ?? null}
-              sexLabel={SEX_OPTIONS.find((o) => o.value === patient.sex)?.label ?? null}
               ageYears={ageYears}
-              birthDateLabel={
-                patient.birthDate ? PATIENT_SUMMARY_TEXT.bornOn(formatBirthDate(patient.birthDate)) : null
-              }
               phoneLabel={isPhone ? (row?.phoneLabel ?? null) : null}
               contactLabel={(isPhone ? row?.phoneLabel : null) ?? HIDDEN_NUMBER_TEXT}
               riskBackground={riskBackground}
               archived={patient.archivedAt !== null}
-              className={variant === "modal" ? undefined : "mt-2"}
-              inDialog={variant === "modal"}
+              inDialog
               actions={{
                 pendingBlockedText,
                 chatUrl: whatsappChatUrl({
                   whatsappJid: patient.whatsappJid,
                   phone: patient.phone,
                 }),
-                appointment:
-                  row && !patient.archivedAt
-                    ? {
-                        services: services.map((sv) => ({
-                          id: sv.id,
-                          name: sv.name,
-                          durationMin: sv.durationMin,
-                        })),
-                        tz,
-                        todayKey,
-                        patient: row,
-                      }
-                    : null,
+                todayKey,
+                todayConsultationId: todayConsultation?.id ?? null,
               }}
             />
           </>
         }
-        variant={variant}
+        actions={{ planes: plans.length > 0 ? <NewPlan patientId={patient.id} templates={planTemplates} /> : null }}
         consultationCount={consultations.length}
         diaryHasRecent={diaryHasRecent}
         panels={{
           resumen: (
             <SummarySection
               patientId={patient.id}
-              todayKey={todayKey}
-              todayConsultationId={todayConsultation?.id ?? null}
               nextAppointment={
                 next
                   ? {
@@ -297,15 +291,18 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
                     }
                   : null
               }
-              weight={weightTrend(
+              weights={weightStory(
                 patient.evolutionEntries.map((e) => ({
                   weightKg: e.weightKg !== null ? Number(e.weightKg) : null,
                   recordedAt: e.recordedAt,
                 })),
+                consultations,
+                now,
                 tz,
               )}
               data={{
                 ageYears,
+                birthDateLabel: patient.birthDate ? formatBirthDate(patient.birthDate) : null,
                 values: {
                   sex: patient.sex,
                   activityLevel: patient.activityLevel,
@@ -336,16 +333,19 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
           planes: (
             <PlansSection
               patientId={patient.id}
-              plans={plans.map((p) => ({
+              plans={plans.map((p, i) => ({
                 id: p.id,
                 title: p.title,
                 status: p.status,
-                updatedAtLabel: formatDate(p.updatedAt, tz),
+                updatedLabel: dayKeyInTz(p.updatedAt, tz) === todayKey ? "actualizado hoy" : `actualizado el ${formatDate(p.updatedAt, tz)}`,
                 consultationLabel: p.consultations[0]
                   ? `Indicado en la consulta del ${formatInTimeZone(p.consultations[0].consultedAt, tz, "dd/MM")}`
                   : null,
+                notes: p.notes,
+                glance: glanceOf(planDetails[i]),
               }))}
-              templates={templates?.map((t) => ({ id: t.id, title: t.title })) ?? null}
+              mainId={main?.id ?? null}
+              templates={planTemplates}
             />
           ),
           historial: (
@@ -375,6 +375,7 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
           ),
         }}
       />
+      </ScheduleAppointmentProvider>
     </EditPatientProvider>
   );
 }

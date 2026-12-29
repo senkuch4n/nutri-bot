@@ -11,6 +11,8 @@ export interface FoodOption {
   source: "SARA2" | "PROPIO";
   /** HU-018d: para la vista previa del cuadro de medida casera ("… = 180 g · 234 kcal"). */
   kcalPer100?: number;
+  /** Para ver qué suma antes de agregarlo. */
+  macrosPer100?: { protein: number; carbs: number; fat: number };
 }
 
 export type CatalogFood = FoodOption & { searchText: string };
@@ -19,6 +21,8 @@ const NO_MEASURES: FoodMeasureView[] = [];
 
 interface FoodCatalogValue {
   foods: CatalogFood[];
+  /** Los que ya están en lo que se arma, en orden: se ofrecen antes de buscar. */
+  used: CatalogFood[];
   /** HU-018d: medidas caseras del alimento, en orden (la primera es la que se propone, D13). */
   measuresFor: (foodId: string) => FoodMeasureView[];
   /** HU-018d: suma la medida recién creada desde el editor (estado local, sin recargar). */
@@ -27,6 +31,7 @@ interface FoodCatalogValue {
 
 const FoodCatalogContext = createContext<FoodCatalogValue>({
   foods: [],
+  used: [],
   measuresFor: () => NO_MEASURES,
   addMeasure: () => {},
 });
@@ -39,9 +44,11 @@ const FoodCatalogContext = createContext<FoodCatalogValue>({
 export function FoodCatalogProvider({
   foods,
   measures,
+  usedIds,
   children,
 }: {
   foods: FoodOption[];
+  usedIds?: readonly string[];
   measures?: Record<string, FoodMeasureView[]>;
   children: ReactNode;
 }) {
@@ -60,7 +67,12 @@ export function FoodCatalogProvider({
     setAdded((prev) => ({ ...prev, [foodId]: [...(prev[foodId] ?? []).filter((m) => m.id !== measure.id), measure] }));
   }, []);
 
-  const value = useMemo(() => ({ foods: catalog, measuresFor, addMeasure }), [catalog, measuresFor, addMeasure]);
+  const used = useMemo(() => {
+    const byId = new Map(catalog.map((food) => [food.id, food]));
+    return [...new Set(usedIds)].flatMap((id) => byId.get(id) ?? []);
+  }, [catalog, usedIds]);
+
+  const value = useMemo(() => ({ foods: catalog, used, measuresFor, addMeasure }), [catalog, used, measuresFor, addMeasure]);
   return <FoodCatalogContext.Provider value={value}>{children}</FoodCatalogContext.Provider>;
 }
 

@@ -1,7 +1,7 @@
 // HU-032a (SDD 5.6): helpers puros de los diseños. Los usan los dos renderers (HTML y react-pdf),
 // el dominio y la página del plan.
 import { professionalDisplayName } from "../professional-identity";
-import { DOCUMENT_DESIGN_LIMITS, type DesignColor, type DocumentDesignV1, type IfMissing, type PlanSectionsBlock, type ProfessionalBlock } from "./contract";
+import { DOCUMENT_DESIGN_LIMITS, type DesignColor, type DocumentDesignV1, type FooterTextBlock, type IfMissing, type PlanSectionsBlock, type ProfessionalBlock } from "./contract";
 import { DESIGN_TEXT } from "./text";
 
 /** Dato faltante (null, "" o espacios) → null ("hide") o "No disponible". Nunca "0". */
@@ -22,8 +22,22 @@ export function professionalBlockLines(
   return b.layout === "inline" ? (lines.length ? [lines.join(" · ")] : []) : lines;
 }
 
-/** "1 / 3" | "Página 1 de 3". */
-export function pageNumberText(n: number, total: number, format: "short" | "long"): string {
+/** Pie de la hoja: el texto de Ajustes o, si no hay, la fecha o quién lo firma (`whenEmpty`). */
+export function footerTextLine(
+  b: Pick<FooterTextBlock, "whenEmpty">,
+  data: { footerText: string | null; professional: { title: string | null; name: string; licenseNumber: string | null }; issuedAt: Date; timeZone: string },
+): string {
+  const own = data.footerText?.trim();
+  if (own) return own;
+  if (b.whenEmpty === "professional") {
+    return professionalBlockLines(data.professional, { showTitle: true, showLicense: true, layout: "stacked", ifMissing: "hide" }).join(", ");
+  }
+  return `Generado el ${formatIssueDate(data.issuedAt, "short", data.timeZone)}`;
+}
+
+/** "1 / 3" | "Página 1 de 3" | "1 de 3". */
+export function pageNumberText(n: number, total: number, format: "short" | "long" | "of"): string {
+  if (format === "of") return `${n} de ${total}`;
   return format === "short" ? `${n} / ${total}` : `Página ${n} de ${total}`;
 }
 

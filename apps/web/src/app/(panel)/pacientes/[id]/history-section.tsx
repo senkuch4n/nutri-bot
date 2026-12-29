@@ -3,8 +3,8 @@
 import type { ReactNode } from "react";
 import { PATIENT_SUMMARY_TEXT } from "@nutri-bot/core";
 import { SegmentedControl } from "@/components/segmented-control";
+import { SoftSwap } from "@/components/soft-swap";
 import { HISTORY_VIEWS, type HistoryView } from "@/lib/patient-tab-route";
-import { cn } from "@/lib/utils";
 import { usePatientTabs } from "./patient-tabs";
 
 const VIEW_LABELS: Record<HistoryView, string> = {
@@ -46,20 +46,22 @@ export function HistorySection({
         onValueChange={setView}
         options={options}
         aria-label="Qué ver del historial"
-        size="md"
+        size="lg"
         className="max-sm:w-full"
       />
-      {HISTORY_VIEWS.map((value) => (
-        <div
-          key={value}
-          role="region"
-          aria-label={VIEW_LABELS[value]}
-          hidden={value !== view}
-          className={cn("mt-6", value === view && "animate-fade-in")}
-        >
-          {panels[value]}
-        </div>
-      ))}
+      <SoftSwap panels index={HISTORY_VIEWS.indexOf(view)} className="mt-6">
+        {HISTORY_VIEWS.map((value, i) => (
+          <div
+            key={value}
+            data-panel={i}
+            role="region"
+            aria-label={VIEW_LABELS[value]}
+            hidden={value !== view}
+          >
+            {panels[value]}
+          </div>
+        ))}
+      </SoftSwap>
     </div>
   );
 }

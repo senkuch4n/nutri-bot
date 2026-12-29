@@ -36,7 +36,7 @@ export function MeasurementFields({ leading, submit }: { leading?: ReactNode; su
             name="note"
             rows={1}
             placeholder="Observaciones de la consulta…"
-            className="min-h-9"
+            className="block min-h-9"
           />
         </Field>
         {submit}

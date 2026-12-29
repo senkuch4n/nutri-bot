@@ -274,25 +274,6 @@ export function formatReminderLead(r: Pick<ServiceReminder, "amount" | "unit">):
   return `${r.amount} h`;
 }
 
-/** Une con comas y " y " antes del último. */
-function joinEs(parts: string[]): string {
-  if (parts.length <= 1) return parts.join("");
-  return `${parts.slice(0, -1).join(", ")} y ${parts.at(-1)}`;
-}
-
-/**
- * Badge de la tarjeta del servicio:
- * [] → "Sin recordatorios"; 1 → "Recordatorio: 7 días antes";
- * 2+ → "Recordatorios: 3 días (pide confirmar) y 24 h antes".
- */
-export function serviceRemindersSummary(list: readonly ServiceReminder[]): string {
-  if (list.length === 0) return "Sin recordatorios";
-  const parts = sortServiceReminders(list).map(
-    (r) => `${formatReminderLead(r)}${r.asksConfirmation ? " (pide confirmar)" : ""}`,
-  );
-  return `${parts.length === 1 ? "Recordatorio" : "Recordatorios"}: ${joinEs(parts)} antes`;
-}
-
 export type ReminderItemState = "sent" | "queued" | "failed" | "pending" | "skipped" | "not_applicable";
 export interface ReminderStatusItem {
   label: string;
@@ -410,4 +391,16 @@ const STATE_TEXT: Record<ReminderItemState, string> = {
 export function reminderStatusText(items: readonly ReminderStatusItem[]): string {
   if (items.length === 0) return "Sin recordatorios";
   return items.map((i) => `${i.label} (${STATE_TEXT[i.state]})`).join(" · ");
+}
+
+/**
+ * Una sola línea para el detalle del turno: en qué quedó el último recordatorio que salió (los manuales van al final) o, si no salió
+ * ninguno, si queda uno programado. Cuándo sale cada uno se configura en Servicios y no se repite acá.
+ */
+export function reminderSummaryText(items: readonly ReminderStatusItem[]): string {
+  const last = items.filter((i) => i.state === "sent" || i.state === "queued" || i.state === "failed").at(-1);
+  if (last?.state === "sent") return "Recordatorio enviado";
+  if (last?.state === "queued") return "Recordatorio en cola";
+  if (last?.state === "failed") return "Falló el envío del recordatorio";
+  return items.some((i) => i.state === "pending") ? "Recordatorio programado" : "Recordatorio sin enviar";
 }

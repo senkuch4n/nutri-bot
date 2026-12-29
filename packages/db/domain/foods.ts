@@ -62,6 +62,9 @@ export const FOOD_SUMMARY_SELECT = {
   proteinPer100: true,
   carbsPer100: true,
   fatPer100: true,
+  fiberPer100: true,
+  sodiumMgPer100: true,
+  alcoholPer100: true,
 } satisfies Prisma.FoodSelect;
 
 export type FoodSummary = Prisma.FoodGetPayload<{ select: typeof FOOD_SUMMARY_SELECT }>;

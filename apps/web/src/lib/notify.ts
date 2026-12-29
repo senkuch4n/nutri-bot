@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { createElement, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { UnsavedNotice } from "@/components/unsaved-notice";
 
 // Se usa desde componentes cliente. El <Toaster /> está montado en los layouts del panel y del portal.
 
@@ -19,6 +20,14 @@ export const notify = {
   /** HU-017b-3 (R6): cierra el toast con ese id, si sigue en pantalla. */
   dismiss: (id: string) => {
     toast.dismiss(id);
+  },
+  /** Algo que no se guardó y ya no está en la pantalla: queda hasta que se lo recupera o se lo descarta. */
+  unsaved: ({ id, text, why, action, discard }: { id: string; text: string; why: string; action: { label: string; run: () => void }; discard: () => void }) => {
+    toast.custom(() => createElement(UnsavedNotice, { text, why, action, discard }), {
+      id,
+      duration: Infinity,
+      dismissible: false,
+    });
   },
   /**
    * HU-018b (SDD 7.9): toast con "Deshacer" (8 s). El botón de acción lleva 44 px de alto

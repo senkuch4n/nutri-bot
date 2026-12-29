@@ -204,9 +204,17 @@ async function markReviewedIn(db: Db, templateId: string, tenantId?: string): Pr
   });
 }
 
-/** T10. No-op salvo DRAFT + IMPORT + reviewedAt null. */
+/**
+ * La plantilla se editó desde el panel. Hace dos cosas:
+ * - T10: marca revisado un borrador importado sin revisar (a las demás no les toca `reviewedAt`);
+ * - con consultorio, pone `updatedAt` al día en cualquier plantilla: cambiar una comida, un alimento o un texto no escribe
+ *   la fila de la plantilla, y Plantillas muestra la última editada.
+ * También llegan acá, y se acepta, publicar, un aviso que ya no estaba y una medida borrada mientras se la agregaba.
+ */
 export async function markTemplateReviewed(templateId: string, tenantId?: string): Promise<void> {
   await markReviewedIn(prisma, templateId, tenantId);
+  if (tenantId === undefined) return;
+  await prisma.planTemplate.updateMany({ where: { id: templateId, tenantId }, data: { updatedAt: new Date() } });
 }
 
 /** T12. Exige 0 avisos UNPLACED. */

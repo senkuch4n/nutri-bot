@@ -4,7 +4,7 @@ import { bodyBlockSchema, zoneBlockSchema, type DesignBlockType } from "./contra
 import { parseDocumentDesign } from "./migrate";
 
 const ALL_TYPES: DesignBlockType[] = [
-  "logo", "professional", "footerText", "pageNumber", "text", "planTitle", "patientName", "issueDate", "meals",
+  "logo", "professional", "footerText", "pageNumber", "text", "planTitle", "planHeading", "patientData", "patientName", "issueDate", "meals",
   "planSections", "planNotes", "signature", "image", "divider", "spacer",
 ];
 

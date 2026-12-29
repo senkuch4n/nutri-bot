@@ -1,12 +1,15 @@
 // HU-032a-2 (SDD 8.1, 8.3): editor de un diseño. Inexistente o de otro consultorio → 404 (mismo
-// resultado). Archivado → a la vista de archivados. Si el contenido guardado no se puede leer, no se
+// resultado). Archivado → a la lista, con ese diseño elegido. Si el contenido guardado no se puede leer, no se
 // abre el editor ni se reemplaza por uno en blanco: se avisa y se ofrece volver.
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ChevronLeft, CircleAlert } from "lucide-react";
+import { isFreeDesign } from "@nutri-bot/core/document-design";
 import { DESIGN_TEXT } from "@nutri-bot/core/document-design/text";
+import { listTemplates } from "@nutri-bot/db/domain";
 import { getDocumentDesign, listDocumentAssets } from "@nutri-bot/db/domain/documentDesigns";
 import { DesignerShell } from "@/components/document-designer/designer-shell";
+import { FreeDesigner } from "@/components/free-designer/free-designer";
 import { loadCanvasBranding } from "@/lib/document-design/canvas-branding";
 import { requirePageContext } from "@/lib/tenant-context";
 
@@ -17,7 +20,7 @@ export default async function DesignEditorPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const design = await getDocumentDesign(ctx, id);
   if (!design) notFound();
-  if (design.status === "ARCHIVED") redirect("/plantillas/disenos?vista=archivados");
+  if (design.status === "ARCHIVED") redirect(`/plantillas/disenos?diseno=${encodeURIComponent(id)}`);
 
   if (!design.content) {
     return (
@@ -35,12 +38,29 @@ export default async function DesignEditorPage({ params }: { params: Promise<{ i
     );
   }
 
-  const [assets, branding] = await Promise.all([listDocumentAssets(ctx), loadCanvasBranding(ctx)]);
+  const { id: designId, name, revision, content } = design;
+  if (isFreeDesign(content)) {
+    const [assets, branding] = await Promise.all([listDocumentAssets(ctx), loadCanvasBranding(ctx)]);
+    return (
+      <FreeDesigner
+        design={{ id: designId, name, revision, content }}
+        assets={assets.map((a) => ({ id: a.id, width: a.width, height: a.height }))}
+        branding={{ accentColor: branding.accentColor }}
+      />
+    );
+  }
+
+  const [assets, branding, menus] = await Promise.all([
+    listDocumentAssets(ctx),
+    loadCanvasBranding(ctx),
+    listTemplates({ status: "PUBLISHED", tenantId: ctx.tenantId }),
+  ]);
   return (
     <DesignerShell
-      design={{ id: design.id, name: design.name, revision: design.revision, content: design.content }}
+      design={{ id: designId, name, revision, content }}
       assets={assets.map((a) => ({ id: a.id, width: a.width, height: a.height }))}
       branding={branding}
+      menus={menus.map(({ id, title }) => ({ id, title }))}
     />
   );
 }

@@ -1,0 +1,21 @@
+---
+/** Una pantalla del panel como objeto con espesor. El script la ubica por `part`. */
+interface Props {
+  part: string;
+  class: string;
+  /** También se ve sin script. */
+  static?: boolean;
+}
+
+const { part, class: className, static: isStatic = false } = Astro.props;
+---
+
+<div class:list={["object rounded-[30px]", className]} data-part={part} data-static={isStatic || undefined} aria-hidden="true">
+  <i class="slab"></i>
+  <i class="slab slab-back"></i>
+  <div class="absolute inset-0 overflow-hidden rounded-[inherit] bg-white">
+    <slot />
+    <i class="sheen"></i>
+  </div>
+  <slot name="floating" />
+</div>

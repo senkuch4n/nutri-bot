@@ -65,45 +65,66 @@ export interface WeightPoint {
   weightKg: number | null;
   recordedAt: Date;
 }
-export interface WeightTrend {
-  latestKg: number;
-  /** "24/09" */
-  latestDateLabel: string;
-  /** latest − anterior, redondeado a 1 decimal; null si hay una sola. */
-  deltaKg: number | null;
-  /** "Bajó 6,8 kg desde el 11/05" | "Subió 1,2 kg desde el 11/05" | "Igual que el 11/05" | null */
-  text: string | null;
-  /** Últimos 8 pesos, del más viejo al más nuevo (minigráfico). */
-  series: number[];
+
+/** Un peso en la historia de la ficha, con lo que se sabía de la paciente en ese momento. */
+export interface WeightStop {
+  /** Milisegundos: para ubicarlo en el tiempo. */
+  at: number;
+  kg: number;
+  /** "24/09"; de otro año que now, "24/09/25". */
+  dateLabel: string;
+  /** "Primer peso" | "Bajó 6,8 kg desde el 11/05" | "Subió …" | "Igual que el 11/05": siempre contra el primero. */
+  changeText: string;
+  /** La última nota de consulta escrita antes del peso siguiente. */
+  note: { consultationId: string; dateLabel: string; text: string } | null;
 }
 
 const kgFormat = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
-const WEIGHT_SERIES_LENGTH = 8;
+const WEIGHT_STOPS = 8;
 
-/** null si ningún punto tiene peso. Ignora puntos sin peso. El orden de entrada no importa. */
-export function weightTrend(points: readonly WeightPoint[], tz: string): WeightTrend | null {
-  const withWeight = points
-    .filter((p): p is { weightKg: number; recordedAt: Date } => p.weightKg != null && Number.isFinite(p.weightKg))
-    .sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime());
-  const latest = withWeight.at(-1);
-  if (!latest) return null;
-  const previous = withWeight.length > 1 ? withWeight[withWeight.length - 2]! : null;
-  let deltaKg: number | null = null;
-  let text: string | null = null;
-  if (previous) {
-    const rounded = Math.round((latest.weightKg - previous.weightKg) * 10) / 10;
-    deltaKg = rounded === 0 ? 0 : rounded;
-    const since = formatShortDate(previous.recordedAt, tz);
-    if (deltaKg === 0) text = `Igual que el ${since}`;
-    else text = `${deltaKg < 0 ? "Bajó" : "Subió"} ${kgFormat.format(Math.abs(deltaKg))} kg desde el ${since}`;
+/** Los últimos 8 pesos, del más viejo al más nuevo, cada uno con su cambio y su nota. Si hay dos el mismo día queda el
+ *  último. El orden de entrada no importa. No juzga: subir o bajar puede ser lo buscado. */
+export function weightStory(
+  points: readonly WeightPoint[],
+  consultations: readonly { id: string; consultedAt: Date; notes: string | null }[],
+  now: Date,
+  tz: string,
+): WeightStop[] {
+  const year = formatInTimeZone(now, tz, "yyyy");
+  const day = (d: Date) => formatInTimeZone(d, tz, "yyyy-MM-dd");
+  const label = (d: Date) => formatInTimeZone(d, tz, formatInTimeZone(d, tz, "yyyy") === year ? "dd/MM" : "dd/MM/yy");
+
+  const byDay = new Map<string, { kg: number; date: Date }>();
+  for (const { weightKg, recordedAt } of [...points].sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime())) {
+    if (weightKg != null && Number.isFinite(weightKg)) byDay.set(day(recordedAt), { kg: weightKg, date: recordedAt });
   }
-  return {
-    latestKg: latest.weightKg,
-    latestDateLabel: formatShortDate(latest.recordedAt, tz),
-    deltaKg,
-    text,
-    series: withWeight.slice(-WEIGHT_SERIES_LENGTH).map((p) => p.weightKg),
-  };
+  const weights = [...byDay.entries()];
+  const first = weights[0]?.[1];
+  if (!first) return [];
+
+  const notes = consultations
+    .flatMap(({ id, consultedAt, notes: text }) => (text?.trim() ? [{ id, date: consultedAt, text: text.trim() }] : []))
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+
+  const stops = weights.map(([, { kg, date }], i): WeightStop => {
+    const next = weights[i + 1]?.[0];
+    const note = notes.filter((n) => next === undefined || day(n.date) < next).at(-1);
+    const delta = Math.round((kg - first.kg) * 10) / 10;
+    const since = label(first.date);
+    return {
+      at: date.getTime(),
+      kg,
+      dateLabel: label(date),
+      changeText:
+        i === 0
+          ? "Primer peso"
+          : delta === 0
+            ? `Igual que el ${since}`
+            : `${delta < 0 ? "Bajó" : "Subió"} ${kgFormat.format(Math.abs(delta))} kg desde el ${since}`,
+      note: note ? { consultationId: note.id, dateLabel: label(note.date), text: note.text } : null,
+    };
+  });
+  return stops.slice(-WEIGHT_STOPS);
 }
 
 export type AppointmentStatusLike = "CONFIRMED" | "AWAITING_PAYMENT" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
@@ -164,7 +185,18 @@ export const PATIENT_SUMMARY_TEXT = {
   caloriesLabel: "Calorías indicadas",
   caloriesPerDay: (kcal: string, dateLabel: string) => `${kcal} por día · ${dateLabel}`,
   caloriesEmpty: "Todavía no indicaste calorías. Se calculan dentro de una consulta.",
+  nextAppointment: "Próximo turno",
   noAppointment: "Sin turno",
+  scheduleShort: "Agendar",
+  startTitle: "Todo por empezar",
+  startHint: "Con la primera consulta aparecen acá su peso y lo que vayas anotando.",
+  weightEmpty: "Con el primer peso aparece acá cómo viene.",
+  weightOverTime: "Peso en el tiempo",
+  seeMeasurements: "Ver medidas",
+  consultationOn: (dateLabel: string) => `Consulta del ${dateLabel}`,
+  load: "Cargar",
+  lastConsultation: "Última consulta",
+  noConsultations: "Todavía no hay consultas",
   noActivePlan: "Sin plan activo",
   seePlans: "Ver planes",
   noMeasurements: "Todavía no hay mediciones",

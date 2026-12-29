@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import {
+  ALERT_PILL,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -79,7 +80,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             <AlertDialogAction
               onClick={() => settle(true)}
               // Rojo lleno solo acá: es la confirmación final de una acción destructiva (T13).
-              className={cn(destructive && buttonVariants({ variant: "destructive", size: "lg" }))}
+              className={cn(destructive && buttonVariants({ variant: "destructive" }), ALERT_PILL)}
             >
               {options?.confirmLabel}
             </AlertDialogAction>

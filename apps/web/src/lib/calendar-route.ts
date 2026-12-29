@@ -77,8 +77,8 @@ export function calendarHref(
 export const REVEAL_STEP_MS = 40;
 export const REVEAL_MAX_DELAY_MS = 900;
 
-export function calendarRevealDelayMs(index: number): number {
-  return Math.min(index * REVEAL_STEP_MS, REVEAL_MAX_DELAY_MS);
+export function calendarRevealDelayMs(index: number, stepMs = REVEAL_STEP_MS): number {
+  return Math.min(index * stepMs, REVEAL_MAX_DELAY_MS);
 }
 
 /**
@@ -86,7 +86,7 @@ export function calendarRevealDelayMs(index: number): number {
  * (`schedule` corre después de ese render): FullCalendar llama a eventsSet con la lista vacía al montarse,
  * antes de traer los turnos, así que cerrarla ahí dejaba la entrada sin animar.
  */
-export function createCalendarReveal(schedule: (fn: () => void) => void) {
+export function createCalendarReveal(schedule: (fn: () => void) => void, stepMs = REVEAL_STEP_MS) {
   let active = true;
   let index = 0;
   return {
@@ -94,7 +94,29 @@ export function createCalendarReveal(schedule: (fn: () => void) => void) {
     next(): number | null {
       if (!active) return null;
       if (index === 0) schedule(() => (active = false));
-      return calendarRevealDelayMs(index++);
+      return calendarRevealDelayMs(index++, stepMs);
     },
   };
+}
+
+/** Lo que muestra el calendario: vista y primer día del período ("yyyy-MM-dd"). */
+export interface CalendarPeriod {
+  view: CalendarView;
+  startKey: string;
+}
+/** slide: otro período de la misma vista (1 = posterior). zoom: otra vista (1 = se acerca, mes → día). */
+export interface CalendarMove {
+  kind: "slide" | "zoom";
+  dir: 1 | -1;
+}
+
+/** Cómo se pasa de un período a otro; null si no hay cambio o es el primero. */
+export function calendarMove(prev: CalendarPeriod | null, next: CalendarPeriod): CalendarMove | null {
+  if (!prev) return null;
+  if (prev.view !== next.view) {
+    const closer = CALENDAR_VIEWS.indexOf(next.view) < CALENDAR_VIEWS.indexOf(prev.view);
+    return { kind: "zoom", dir: closer ? 1 : -1 };
+  }
+  if (prev.startKey === next.startKey) return null;
+  return { kind: "slide", dir: next.startKey > prev.startKey ? 1 : -1 };
 }

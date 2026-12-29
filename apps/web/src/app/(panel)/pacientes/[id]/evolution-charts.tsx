@@ -2,10 +2,10 @@
 
 import { ArrowDown, ArrowUp, ChartColumn, Minus } from "lucide-react";
 import { ComparativeChart } from "@/components/comparative-chart";
-import { EvolutionChart } from "@/components/evolution-chart";
 import { StudyComparisonChart } from "@/components/study-comparison-chart";
 import { Card, EmptyState, Quantity, SectionLabel } from "@/components/ui";
 import { chartMetricColors } from "@/lib/chart-theme";
+import { MeasureCurve } from "./measure-curve";
 import { formatDelta, lastStudies, latestWithDelta, seriesPoints, type SeriesPoint } from "@/lib/evolution-series";
 import {
   BIOIMPEDANCE_FIELDS,
@@ -15,6 +15,9 @@ import {
   hasAnyValue,
   type EvolutionRow,
 } from "./evolution-types";
+
+/** Sobre el blanco de la ficha, un fondo apenas tintado en lugar de la sombra. */
+const flat = "rounded-3xl bg-[#f7f8f7] shadow-none";
 
 /** Último valor + variación contra el anterior, para el `actions` de cada Card. Sin color bueno/malo. */
 export function LatestValue({
@@ -67,13 +70,11 @@ export function EvolutionCharts({ entries }: { entries: EvolutionRow[] }) {
         <SectionLabel>
           <span id="graficos-titulo">Gráficos</span>
         </SectionLabel>
-        <Card>
-          <EmptyState
-            icon={ChartColumn}
-            title="Todavía no hay mediciones"
-            description="Cuando cargues la primera, acá vas a ver cómo evoluciona."
-          />
-        </Card>
+        <EmptyState
+          icon={ChartColumn}
+          title="Todavía no hay mediciones"
+          description="Cuando cargues la primera, acá vas a ver cómo evoluciona."
+        />
       </section>
     );
   }
@@ -95,24 +96,18 @@ export function EvolutionCharts({ entries }: { entries: EvolutionRow[] }) {
         </SectionLabel>
         <div className="grid gap-6 lg:grid-cols-2">
           {weight.length > 0 ? (
-            <Card title="Peso" actions={<LatestValue points={weight} unit="kg" />}>
-              <EvolutionChart
-                points={weight}
-                seriesLabel="Peso"
-                unit="kg"
-                color={chartMetricColors.weightKg}
-                height={220}
-              />
+            <Card className={flat} title="Peso" actions={<LatestValue points={weight} unit="kg" />}>
+              <MeasureCurve points={weight} label="Peso" unit="kg" />
             </Card>
           ) : null}
 
           {hasWeightAndFat ? (
-            <Card title="Peso vs. grasa corporal" description="Peso en kg a la izquierda, grasa en % a la derecha.">
+            <Card className={flat} title="Peso vs. grasa corporal" description="Peso en kg a la izquierda, grasa en % a la derecha.">
               <ComparativeChart
                 left={{
                   label: "Peso",
                   unit: "kg",
-                  color: chartMetricColors.weightKg,
+                  color: "var(--brand)",
                   points: entries.map((e) => ({ date: new Date(e.recordedAtISO), value: e.weightKg })),
                 }}
                 right={{
@@ -127,7 +122,7 @@ export function EvolutionCharts({ entries }: { entries: EvolutionRow[] }) {
           ) : null}
 
           {perimeterStudies.length > 0 ? (
-            <Card title="Perímetros" description={studiesLabel(perimeterStudies.length)}>
+            <Card className={flat} title="Perímetros" description={studiesLabel(perimeterStudies.length)}>
               <StudyComparisonChart
                 title="Perímetros"
                 measures={PERIMETER_MEASURES.map((m) => ({ key: m.key, label: m.label }))}
@@ -139,7 +134,7 @@ export function EvolutionCharts({ entries }: { entries: EvolutionRow[] }) {
           ) : null}
 
           {skinfoldStudies.length > 0 ? (
-            <Card title="Pliegues" description={studiesLabel(skinfoldStudies.length)}>
+            <Card className={flat} title="Pliegues" description={studiesLabel(skinfoldStudies.length)}>
               <StudyComparisonChart
                 title="Pliegues"
                 measures={SKINFOLD_MEASURES.map((m) => ({ key: m.key, label: m.label }))}
@@ -162,19 +157,12 @@ export function EvolutionCharts({ entries }: { entries: EvolutionRow[] }) {
               const points = seriesPoints(entries, (e) => e[metric.key]);
               if (points.length === 0) return null;
               return (
-                <Card
+                <Card className={flat}
                   key={metric.key}
                   title={metric.label}
                   actions={<LatestValue points={points} unit={metric.unit || undefined} decimals={metric.decimals} />}
                 >
-                  <EvolutionChart
-                    points={points}
-                    seriesLabel={metric.label}
-                    unit={metric.unit || undefined}
-                    decimals={metric.decimals}
-                    color={chartMetricColors[metric.key]}
-                    height={140}
-                  />
+                  <MeasureCurve points={points} label={metric.label} unit={metric.unit || undefined} decimals={metric.decimals} />
                 </Card>
               );
             })}

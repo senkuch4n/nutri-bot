@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { blankPlanDesign } from "./catalog";
 import { CLASSIC_PLAN_DESIGN } from "./classic";
-import { DOCUMENT_DESIGN_LIMITS } from "./contract";
+import { NUMA_PLAN_DESIGN } from "./numa";
+import { DOCUMENT_DESIGN_LIMITS, MEALS_LAYOUTS } from "./contract";
 import { parseDocumentDesign, parseDocumentDesignForSave } from "./migrate";
 import { designWithEveryBlock } from "./test-fixtures.test-data";
 
@@ -18,8 +19,8 @@ const reasonOf = (raw: unknown) => {
 };
 
 describe("contrato v1: documentos válidos", () => {
-  it("Clásico, en blanco y uno con cada tipo de bloque parsean", () => {
-    for (const doc of [CLASSIC_PLAN_DESIGN, blankPlanDesign(), designWithEveryBlock()]) {
+  it("el de Numa, Clásico, en blanco y uno con cada tipo de bloque parsean", () => {
+    for (const doc of [NUMA_PLAN_DESIGN, CLASSIC_PLAN_DESIGN, blankPlanDesign(), designWithEveryBlock()]) {
       const r = parseDocumentDesign(clone(doc));
       expect(r.ok).toBe(true);
       if (r.ok) {
@@ -102,8 +103,23 @@ describe("contrato v1: documentos inválidos", () => {
     expect(r.ok ? "ok" : r.reason).toBe("unsupported_version");
   });
 
-  it("Clásico está congelado", () => {
+  it("comidas: un diseño anterior (sin layout) sigue igual; los layouts nuevos valen y uno desconocido no", () => {
+    const withLayout = (layout?: unknown) =>
+      mutate((d) => {
+        const meals = d.body.blocks.find((b: { type: string }) => b.type === "meals");
+        if (layout === undefined) delete meals.layout;
+        else meals.layout = layout;
+      });
+    const old = withLayout();
+    const parsed = parseDocumentDesign(old);
+    expect(parsed.ok && parsed.content).toEqual(old);
+    for (const layout of MEALS_LAYOUTS) expect(parseDocumentDesign(withLayout(layout)).ok).toBe(true);
+    expect(reasonOf(withLayout("grid"))).toBe("invalid");
+  });
+
+  it("los diseños en código están congelados", () => {
     expect(Object.isFrozen(CLASSIC_PLAN_DESIGN)).toBe(true);
+    expect(Object.isFrozen(NUMA_PLAN_DESIGN.body.blocks[0])).toBe(true);
     expect(Object.isFrozen(CLASSIC_PLAN_DESIGN.body.blocks[0])).toBe(true);
     expect(() => {
       (CLASSIC_PLAN_DESIGN.body.blocks as unknown as unknown[]).push({});

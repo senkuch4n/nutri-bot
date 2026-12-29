@@ -11,7 +11,8 @@ import {
   reminderMoment,
   reminderStatusItems,
   reminderStatusText,
-  serviceRemindersSummary,
+  reminderSummaryText,
+  type ReminderItemState,
   sortServiceReminders,
   validateServiceReminders,
   type ServiceReminder,
@@ -406,19 +407,12 @@ describe("relativeDayPhrase", () => {
   });
 });
 
-describe("formatReminderLead / serviceRemindersSummary", () => {
+describe("formatReminderLead", () => {
   it("formatea la anticipación", () => {
     expect(formatReminderLead(days(1))).toBe("1 día");
     expect(formatReminderLead(days(3))).toBe("3 días");
     expect(formatReminderLead(hours(1))).toBe("1 h");
     expect(formatReminderLead(hours(24))).toBe("24 h");
-  });
-
-  it("resume la lista", () => {
-    expect(serviceRemindersSummary([])).toBe("Sin recordatorios");
-    expect(serviceRemindersSummary([days(7)])).toBe("Recordatorio: 7 días antes");
-    expect(serviceRemindersSummary([days(3, true), hours(24)])).toBe("Recordatorios: 3 días (pide confirmar) y 24 h antes");
-    expect(serviceRemindersSummary([hours(24), days(7), days(2)])).toBe("Recordatorios: 7 días, 2 días y 24 h antes");
   });
 });
 
@@ -503,5 +497,22 @@ describe("reminderStatusItems / reminderStatusText", () => {
   it("config vacía y sin mensajes → Sin recordatorios", () => {
     const items = reminderStatusItems({ ...base, reminders: [], now: d("2026-10-13T13:00:00Z"), messages: [] });
     expect(reminderStatusText(items)).toBe("Sin recordatorios");
+  });
+});
+
+describe("reminderSummaryText", () => {
+  const text = (...states: ReminderItemState[]) => reminderSummaryText(states.map((state) => ({ label: "x", state })));
+
+  it("cuenta el último que salió, aunque otros no apliquen", () => {
+    expect(text("not_applicable", "not_applicable", "queued")).toBe("Recordatorio en cola");
+    expect(text("sent", "pending")).toBe("Recordatorio enviado");
+    expect(text("sent", "failed")).toBe("Falló el envío del recordatorio");
+    expect(text("failed", "sent")).toBe("Recordatorio enviado");
+  });
+
+  it("si no salió ninguno, dice si queda uno programado", () => {
+    expect(text("skipped", "pending")).toBe("Recordatorio programado");
+    expect(text("not_applicable", "skipped")).toBe("Recordatorio sin enviar");
+    expect(text()).toBe("Recordatorio sin enviar");
   });
 });

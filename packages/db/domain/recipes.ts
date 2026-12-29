@@ -171,6 +171,50 @@ async function readRecipeCards(where: Prisma.RecipeWhereInput): Promise<RecipeCa
   return rows.map(toRecipeCard);
 }
 
+/** Tarjeta más lo que hace falta para leer la receta entera, sin datos de importación. */
+export interface RecipeReading extends RecipeCard {
+  yieldPortions: number | null;
+  preparation: string | null;
+  tips: string | null;
+  photoCredit: string | null;
+  /** name = ingredientDisplayName(label, food) */
+  ingredients: { name: string; household: string | null; grams: number | null; noQuantity: boolean }[];
+  /** Ingredientes que no suman a los macros: sin alimento vinculado o sin gramos. */
+  uncounted: string[];
+}
+
+const RECIPE_READING_SELECT = {
+  ...RECIPE_CARD_SELECT,
+  preparation: true,
+  tips: true,
+  photo: { select: { id: true, credit: true } },
+  ingredients: {
+    ...RECIPE_CARD_SELECT.ingredients,
+    select: { ...RECIPE_CARD_SELECT.ingredients.select, household: true },
+  },
+} satisfies Prisma.RecipeSelect;
+
+async function readRecipeReadings(where: Prisma.RecipeWhereInput): Promise<RecipeReading[]> {
+  const rows = await prisma.recipe.findMany({ where, select: RECIPE_READING_SELECT, orderBy: { name: "asc" } });
+  return rows.map((r) => {
+    const macros = computeRecipeMacros(r.ingredients.map(toMacroIngredient), num(r.yieldPortions));
+    return {
+      ...toRecipeCard(r),
+      yieldPortions: num(r.yieldPortions),
+      preparation: r.preparation,
+      tips: r.tips,
+      photoCredit: r.photo?.credit ?? null,
+      ingredients: r.ingredients.map((i) => ({
+        name: ingredientDisplayName(i),
+        household: i.household,
+        grams: num(i.grams),
+        noQuantity: i.noQuantity,
+      })),
+      uncounted: [...macros.freeText.names, ...macros.missingGrams.names],
+    };
+  });
+}
+
 export function countRecipesByStatus(): Promise<Record<RecipeStatusKey, number>> {
   return countRecipeStatuses();
 }
@@ -782,6 +826,7 @@ export function recipesForTenant(tenantId: string) {
   if (!tenantId) throw new Error("Se requiere el consultorio de la receta.");
   return {
     list: (status: RecipeStatusKey) => readRecipeCards({ tenantId, status }),
+    readings: (status: RecipeStatusKey) => readRecipeReadings({ tenantId, status }),
     counts: () => countRecipeStatuses({ tenantId }),
     get: (id: string) => readRecipe({ id, tenantId }),
     foods: (includeIds: readonly string[] = []) => readFoodsForRecipes(includeIds, tenantId),

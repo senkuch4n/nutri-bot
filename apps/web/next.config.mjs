@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Solo `next dev`: abajo a la izquierda tapaba el avatar de la sidebar.
+  devIndicators: { position: "bottom-right" },
   output: "standalone",
   outputFileTracingRoot: new URL("../../", import.meta.url).pathname,
   // pdfkit (vía @react-pdf/renderer) carga sus fuentes estándar con un require dinámico que el

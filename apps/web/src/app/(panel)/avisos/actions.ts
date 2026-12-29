@@ -58,6 +58,22 @@ export async function retryMessageAction(id: string) {
   revalidatePath("/avisos");
 }
 
+/** Reintenta lo que falló de un aviso entero. `id` es el de cualquiera de sus mensajes. */
+export async function retryBroadcastAction(id: string) {
+  const { tenantId } = await requireTenantContext("write");
+  const where = avisosOutboxWhere(tenantId);
+  const message = await prisma.outboundMessage.findFirst({
+    where: { ...where, id, kind: "AD_HOC" },
+    select: { body: true, createdAt: true },
+  });
+  if (!message) return;
+  await prisma.outboundMessage.updateMany({
+    where: { ...where, kind: "AD_HOC", status: "FAILED", body: message.body, createdAt: message.createdAt },
+    data: { status: "PENDING", lastError: null },
+  });
+  revalidatePath("/avisos");
+}
+
 export async function retryAllFailedAction() {
   const { tenantId } = await requireTenantContext("write");
   await prisma.outboundMessage.updateMany({

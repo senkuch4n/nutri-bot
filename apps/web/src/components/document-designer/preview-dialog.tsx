@@ -5,14 +5,16 @@
 // pestaña nueva (visor del sistema). La pestaña se abre en el mismo clic (antes del await) para que el
 // navegador no la bloquee. El blob URL se revoca al cerrar.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { Download, LoaderCircle } from "lucide-react";
 import { DESIGN_TEXT } from "@nutri-bot/core/document-design/text";
 import { previewDocumentDesignAction } from "@/app/(panel)/plantillas/disenos/actions";
+import { buttonVariants } from "@/components/primitives/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/primitives/dialog";
 import { FormError } from "@/components/ui";
+import { cn } from "@/lib/utils";
 import { notify } from "@/lib/notify";
 
-export type PreviewRequest = { content: unknown } | { system: "classic" };
+export type PreviewRequest = { content: unknown; menuId?: string } | { system: "classic" };
 
 const WIDE_QUERY = "(min-width: 1024px)";
 
@@ -32,6 +34,7 @@ type State = { status: "closed" } | { status: "loading" } | { status: "ready"; u
 export function usePdfPreview() {
   const [state, setState] = useState<State>({ status: "closed" });
   const [title, setTitle] = useState("");
+  const [sample, setSample] = useState(true);
   const urlRef = useRef<string | null>(null);
   const runRef = useRef(0);
 
@@ -70,6 +73,7 @@ export function usePdfPreview() {
       }
       revoke();
       setTitle(name);
+      setSample(!("content" in request && (request.content as { kind?: string } | null)?.kind === "FREE"));
       setState({ status: "loading" });
       const res = await previewDocumentDesignAction(request);
       if (run !== runRef.current) return; // se cerró o se pidió otra mientras tanto
@@ -89,7 +93,14 @@ export function usePdfPreview() {
       <DialogContent className="flex h-[90dvh] max-w-4xl flex-col gap-3 p-4 sm:p-5">
         <DialogHeader className="pr-10">
           <DialogTitle>Vista previa · {title}</DialogTitle>
-          <DialogDescription>Con una paciente de ejemplo. Así sale el PDF.</DialogDescription>
+          <DialogDescription>{sample ? "Con una paciente de ejemplo. Así sale el PDF." : "Así sale el PDF."}</DialogDescription>
+          {/* El que tiene la paciente de ejemplo no se entrega: solo se baja el del lienzo libre. */}
+          {!sample && state.status === "ready" ? (
+            <a href={state.url} download={`${title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Diseño"}.pdf`} className={cn(buttonVariants({ size: "sm" }), "ink-accent absolute right-14 top-4 rounded-full px-4 sm:top-5")}>
+              <Download aria-hidden />
+              Descargar
+            </a>
+          ) : null}
         </DialogHeader>
         <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-secondary">
           {state.status === "loading" ? (

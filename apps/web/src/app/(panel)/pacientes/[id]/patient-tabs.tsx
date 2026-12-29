@@ -15,6 +15,7 @@ import {
 import { PATIENT_SUMMARY_TEXT } from "@nutri-bot/core";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/primitives/tabs";
 import { useScrollEdge } from "@/components/shell/use-scroll-edge";
+import { SoftSwap } from "@/components/soft-swap";
 import { Button } from "@/components/ui";
 import {
   PATIENT_TABS,
@@ -24,7 +25,6 @@ import {
   type HistoryView,
   type PatientTab,
 } from "@/lib/patient-tab-route";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 const TAB_LABELS: Record<PatientTab, string> = {
@@ -82,14 +82,15 @@ export function PatientTabs({
   panels,
   consultationCount,
   diaryHasRecent,
-  variant = "page",
+  actions,
 }: {
   header: ReactNode;
   panels: Record<PatientTab, ReactNode>;
   consultationCount: number;
   diaryHasRecent: boolean;
+  /** Lo que se puede hacer en una pestaña, en la misma fila; en el teléfono no entra y lo muestra el panel. */
+  actions?: Partial<Record<PatientTab, ReactNode>>;
   /** "modal": las pestañas se pegan arriba del cuerpo del diálogo (con su padding de 24 px). */
-  variant?: "page" | "modal";
 }) {
   const params = useSearchParams();
   const tabParam = params.get("tab");
@@ -121,7 +122,7 @@ export function PatientTabs({
     const sticky = stickyRef.current;
     if (!root || !sticky) return;
     const update = () => {
-      const top = Number.parseFloat(getComputedStyle(sticky).top) || 0;
+      const top = Math.max(0, Number.parseFloat(getComputedStyle(sticky).top) || 0);
       root.style.setProperty("--patient-chrome-h", `${top + sticky.offsetHeight + 16}px`);
     };
     update();
@@ -136,8 +137,7 @@ export function PatientTabs({
 
   // Scroll edge: la línea inferior aparece cuando el contenido pasa por debajo del chrome. El
   // encabezado se pega a 56 px (debajo de la barra móvil) o a 0 desde 1024 px.
-  const desktop = useMediaQuery("(min-width: 1024px)");
-  const { sentinelRef, scrolled } = useScrollEdge(desktop ? 0 : 56);
+  const { sentinelRef, scrolled } = useScrollEdge(0);
 
   // Último estado confirmado, para que los handlers calculen el siguiente sin escribir la URL dentro
   // de un updater de setState (React puede llamarlo en el render y dos veces en StrictMode).
@@ -174,7 +174,7 @@ export function PatientTabs({
     <PatientTabsContext.Provider value={{ tab: state.tab, view: state.view, go, setView }}>
       <div
         ref={rootRef}
-        className={variant === "modal" ? undefined : "scroll-mt-14 lg:scroll-mt-0"}
+        
         style={{ "--patient-chrome-h": "12rem" } as CSSProperties}
       >
         <Tabs value={state.tab} onValueChange={(v) => setTab(v as PatientTab)}>
@@ -182,22 +182,25 @@ export function PatientTabs({
           <div
             ref={tabsStartRef}
             aria-hidden
-            className={variant === "modal" ? undefined : "scroll-mt-14 lg:scroll-mt-0"}
+            
           />
           <div ref={sentinelRef} aria-hidden className="pointer-events-none h-px" />
           <div
             ref={stickyRef}
             data-scrolled={scrolled}
             className={cn(
-              "material-chrome sticky z-20 mt-6",
-              variant === "modal" ? "top-0 -mx-6 px-6 pt-2" : "top-14 -mx-6 px-6 lg:top-0 lg:-mx-10 lg:px-10 lg:pt-2",
+              "material-chrome sticky z-20 mt-4 flex items-center justify-between gap-4",
+              // En el modal, pegadas al borde del diálogo: su cuerpo tiene 24 px de aire arriba.
+              "-top-6 -mx-6 px-6 pt-2",
+              // Ya pegadas, le dejan lugar a la ✕; en el teléfono, donde ocupan todo el ancho, la tapan.
+              "transition-[padding] duration-release ease-out-soft max-sm:z-40 sm:data-[scrolled=true]:pr-16 motion-reduce:transition-none",
             )}
           >
             {/* Pestañas en píldora (referencia 2026-10-31): el indicador compartido se vuelve un fondo gris que
                 se desliza detrás de la activa, en vez del subrayado. */}
             <TabsList
               aria-label="Secciones de la ficha"
-              className="h-12 border-0 max-sm:grid max-sm:grid-cols-4 max-sm:gap-1 sm:gap-2"
+              className="h-12 border-0 max-sm:grid max-sm:w-full max-sm:grid-cols-4 max-sm:gap-1 sm:gap-2"
             >
               {PATIENT_TABS.map((value) => (
                 <TabsTrigger
@@ -226,18 +229,22 @@ export function PatientTabs({
                 </TabsTrigger>
               ))}
             </TabsList>
+            {actions?.[state.tab] ? <div className="shrink-0 max-sm:hidden">{actions[state.tab]}</div> : null}
           </div>
 
-          {PATIENT_TABS.map((value) => (
-            <TabsContent
-              key={value}
-              value={value}
-              forceMount
-              className="mt-4 rounded-[1.75rem] border border-black/[0.05] bg-[#fcfbfd] p-5 data-[state=inactive]:hidden sm:p-7"
-            >
-              {panels[value]}
-            </TabsContent>
-          ))}
+          <SoftSwap panels index={PATIENT_TABS.indexOf(state.tab)} className="mt-4">
+            {PATIENT_TABS.map((value, i) => (
+              <TabsContent
+                key={value}
+                value={value}
+                forceMount
+                data-panel={i}
+                className="mt-0 data-[state=active]:animate-none data-[state=inactive]:hidden"
+              >
+                {panels[value]}
+              </TabsContent>
+            ))}
+          </SoftSwap>
         </Tabs>
       </div>
     </PatientTabsContext.Provider>

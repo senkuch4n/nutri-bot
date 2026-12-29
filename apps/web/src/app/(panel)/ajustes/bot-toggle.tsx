@@ -5,17 +5,16 @@ import { Switch } from "@/components/primitives/switch";
 import { cn } from "@/components/ui";
 import { notify } from "@/lib/notify";
 import { setBotPausedAction } from "./actions";
-import { SwitchRow } from "./settings-ui";
+import { SettingsTopic } from "./settings-topic";
 
-/** "Bot activo" como fila de la lista agrupada. Aplica al instante, como siempre (D19). */
+/** "Bot activo". Aplica al instante, como siempre (D19). */
 export function BotToggle({ paused }: { paused: boolean }) {
   const [pending, start] = useTransition();
   const [shownPaused, setShownPaused] = useOptimistic(paused);
 
   return (
-    <SwitchRow
-      label="Bot activo"
-      labelFor="bot-activo"
+    <SettingsTopic
+      title="Bot activo"
       descriptionId="bot-activo-desc"
       description={
         <span className={cn(shownPaused && "font-medium text-warning")}>
@@ -27,6 +26,7 @@ export function BotToggle({ paused }: { paused: boolean }) {
       control={
         <Switch
           id="bot-activo"
+          aria-label="Bot activo"
           checked={!shownPaused}
           disabled={pending}
           aria-busy={pending || undefined}

@@ -169,6 +169,8 @@ type MorphDialogContentProps = Omit<React.ComponentPropsWithoutRef<typeof Dialog
   size?: keyof typeof morphSizes
   /** Dónde va la ✕: arriba a la derecha (por defecto) o a la izquierda, junto al título (el encabezado deja lugar con `pl-14`). */
   closeSide?: "left" | "right"
+  /** La ✕ queda arriba a la derecha aunque se scrollee: para contenidos largos. */
+  closeStays?: boolean
   /** Dónde queda el diálogo: centrado (por defecto), anclado sobre su origen, que se transforma en él
    *  (`anchorOnOrigin`; sin origen, centrado), o "end": panel acoplado a la derecha, de todo el alto. */
   anchor?: "center" | "origin" | "end"
@@ -359,7 +361,7 @@ const MorphPanel = React.forwardRef<
     lift: boolean
     cascade: boolean
   }
->(({ origin, originLabel, lift: liftProp, cascade, size = "md", closeSide = "right", anchor = "center", className, children, style, onCloseAutoFocus, onPointerDownOutside, ...props }, forwardedRef) => {
+>(({ origin, originLabel, lift: liftProp, cascade, size = "md", closeSide = "right", closeStays = false, anchor = "center", className, children, style, onCloseAutoFocus, onPointerDownOutside, ...props }, forwardedRef) => {
   const anchored = anchor === "origin" && origin !== null
   const docked = anchor === "end"
   const openInfo = React.useContext(OverlayOpenInfoContext)
@@ -922,13 +924,23 @@ const MorphPanel = React.forwardRef<
                   WebkitMaskImage: revealMask,
                 }}
               >
+                {closeStays ? (
+                  <div className="sticky top-0 z-30 h-0">
+                    <DialogPrimitive.Close className={cn(closeButtonClass, "-right-3 -top-3")}>
+                      <X className="size-3.5" strokeWidth={2.25} aria-hidden />
+                      <span className="sr-only">Cerrar</span>
+                    </DialogPrimitive.Close>
+                  </div>
+                ) : null}
                 <MorphRevealContext.Provider value={replayReveal}>{children}</MorphRevealContext.Provider>
-                <DialogPrimitive.Close
-                  className={cn(closeButtonClass, closeSide === "left" && "left-6 right-auto top-6 size-10 text-foreground [&>svg]:size-4")}
-                >
-                  <X className="size-3.5" strokeWidth={2.25} aria-hidden />
-                  <span className="sr-only">Cerrar</span>
-                </DialogPrimitive.Close>
+                {closeStays ? null : (
+                  <DialogPrimitive.Close
+                    className={cn(closeButtonClass, closeSide === "left" && "left-6 right-auto top-6 size-10 text-foreground [&>svg]:size-4")}
+                  >
+                    <X className="size-3.5" strokeWidth={2.25} aria-hidden />
+                    <span className="sr-only">Cerrar</span>
+                  </DialogPrimitive.Close>
+                )}
               </m.div>
               {/* Copias de los elementos compartidos en vuelo (fuera del cuerpo: no se desenfocan con él). */}
               <div ref={piecesRef} aria-hidden className="pointer-events-none absolute left-0 top-0" />

@@ -39,7 +39,7 @@ import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { NumberInput } from "@/components/number-input";
 import { RadioGroup, RadioGroupItem } from "@/components/primitives/radio-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/primitives/table";
-import { ToggleGroup, ToggleGroupItem } from "@/components/primitives/toggle-group";
+import { SegmentedControl } from "@/components/segmented-control";
 import { Alert, Badge, Button, Field, FormError, Select } from "@/components/ui";
 import { notify } from "@/lib/notify";
 import { savePrescriptionAction } from "../../prescription-actions";
@@ -242,21 +242,18 @@ export function RequirementCalculator({
         {/* 1. Peso (solo adultos: en menores se usa el peso actual, D14) */}
         {!pediatric && calc.adjustedWeightKg !== null ? (
           <Step number={1} title="Peso para las fórmulas">
-            <ToggleGroup
-              type="single"
-              variant="outline"
+            <SegmentedControl
               value={weightBasis}
-              onValueChange={(v) => v && setWeightBasis(v as WeightBasis)}
+              onValueChange={setWeightBasis}
+              options={[
+                { value: "ACTUAL", label: `Actual (${kg1(ctx.actualWeightKg)} kg)` },
+                { value: "ADJUSTED", label: `Ajustado (${kg1(calc.adjustedWeightKg)} kg)` },
+              ]}
               aria-label="Peso para las fórmulas"
-              className="grid max-w-md grid-cols-2 gap-0 rounded-md border border-input p-0.5 [&>button]:border-0"
-            >
-              <ToggleGroupItem value="ACTUAL" className="tabular-nums data-[state=on]:font-semibold">
-                Actual ({kg1(ctx.actualWeightKg)} kg)
-              </ToggleGroupItem>
-              <ToggleGroupItem value="ADJUSTED" className="tabular-nums data-[state=on]:font-semibold">
-                Ajustado ({kg1(calc.adjustedWeightKg)} kg)
-              </ToggleGroupItem>
-            </ToggleGroup>
+              size="lg"
+              fullWidth
+              className="max-w-md tabular-nums"
+            />
             {calc.suggestAdjustedWeight ? (
               <p className="mt-2 text-xs text-muted-foreground">Sugerido: supera el 130 % del peso ideal</p>
             ) : null}
@@ -450,25 +447,21 @@ export function RequirementCalculator({
 
         {/* 6. Macros */}
         <Step number={5 + stepOffset} title="Macronutrientes">
-          <ToggleGroup
-            type="single"
-            variant="outline"
+          <SegmentedControl
             value={macroMode}
-            onValueChange={(v) => {
-              if (!v) return;
-              setMacroMode(v as MacroChoices["mode"]);
+            onValueChange={(mode) => {
+              setMacroMode(mode);
               setServerError(null);
             }}
+            options={[
+              { value: "PERCENT_OF_VCT", label: "Porcentajes del VCT" },
+              { value: "PROTEIN_PER_KG", label: "Proteína en g/kg" },
+            ]}
             aria-label="Cómo se reparten los macronutrientes"
-            className="mb-4 grid max-w-md grid-cols-2 gap-0 rounded-md border border-input p-0.5 [&>button]:border-0"
-          >
-            <ToggleGroupItem value="PERCENT_OF_VCT" className="data-[state=on]:font-semibold">
-              Porcentajes del VCT
-            </ToggleGroupItem>
-            <ToggleGroupItem value="PROTEIN_PER_KG" className="data-[state=on]:font-semibold">
-              Proteína en g/kg
-            </ToggleGroupItem>
-          </ToggleGroup>
+            size="lg"
+            fullWidth
+            className="mb-4 max-w-md"
+          />
 
           {macroMode === "PERCENT_OF_VCT" ? (
             <div className="grid max-w-2xl gap-4 sm:grid-cols-3">
@@ -538,6 +531,7 @@ export function RequirementCalculator({
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
+            className="rounded-full px-5 max-md:h-11"
             loading={saving}
             disabled={calc.errors.length > 0}
             aria-describedby={calc.errors.length > 0 ? errorsId : undefined}
@@ -545,7 +539,7 @@ export function RequirementCalculator({
           >
             {saving ? "Guardando…" : "Guardar prescripción"}
           </Button>
-          <Button type="button" variant="ghost" disabled={saving} onClick={onDone}>
+          <Button type="button" variant="ghost" className="rounded-full max-md:h-11" disabled={saving} onClick={onDone}>
             Cancelar
           </Button>
         </div>
@@ -568,7 +562,7 @@ function Step({
   return (
     <li>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-sm font-semibold">
+        <h3 className="text-headline">
           {number}. {title}
         </h3>
         {result !== undefined ? (

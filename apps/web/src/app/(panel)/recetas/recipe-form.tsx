@@ -5,7 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,6 +29,7 @@ import {
   computeItemMacros,
   computeRecipeMacros,
   formatMacroAmount,
+  foodLabel,
   parseEsArNumber,
   recipePhotoSizeError,
   recipeUsageWarning,
@@ -40,6 +43,7 @@ import {
 import type { RecipeCatalogFood, RecipeDetail } from "@nutri-bot/db/domain";
 import { useConfirm } from "@/components/confirm";
 import { FoodCatalogProvider } from "@/components/food-catalog";
+import type { FoodMeasureView } from "@/components/food-measures/types";
 import { Checkbox } from "@/components/primitives/checkbox";
 import { ChipGroup } from "@/components/recipes/chip-group";
 import { IngredientFoodPicker } from "@/components/recipes/ingredient-food-picker";
@@ -51,9 +55,12 @@ import { recipePhotoUrl } from "@/lib/recipe-view";
 import { useUnsavedChangesGuard } from "@/lib/use-unsaved-changes-guard";
 import { cn } from "@/lib/utils";
 import { archiveRecipeAction, saveRecipeAction, unarchiveRecipeAction } from "./actions";
-import { recipeFormSnapshot, rowHasContent, snapshotAfterSave } from "./recipe-form-state";
+import { useRecipeModalContext } from "./new-recipe-context";
+import { RecipeComposer } from "./recipe-composer";
+import { LEAVE_RECIPE, SAVE_ERROR, recipeFormSnapshot, rowHasContent, snapshotAfterSave } from "./recipe-form-state";
 import { RecipePortionSummary } from "./recipe-portion-summary";
 import type { RecipeActionState } from "./recipe-save";
+import { recipesHrefFor } from "./recipes-href";
 import { reviewHref } from "./revisar/review-href";
 import type { PhotoChoice, RecipeReview } from "./revisar/[id]/review-parts";
 
@@ -94,7 +101,7 @@ function useIsDesktop(): boolean {
   return desktop;
 }
 
-type Row = {
+export type Row = {
   key: string;
   foodId: string | null;
   label: string;
@@ -105,6 +112,10 @@ type Row = {
   showLabel: boolean;
   /** Revisión: "Dejar como texto" oculta la sugerencia hasta recargar (12-D12). */
   dismissed: boolean;
+  /** Alta en el modal: la medida casera la escribió la persona. Ya no se la cambia al cambiar los gramos (ingredient-line.tsx). */
+  ownHousehold?: boolean;
+  /** El alimento con el que estaba guardado. Mientras sea ese, el nombre queda como estaba. */
+  savedFoodId?: string | null;
 };
 
 type PublishedText = { portionText: string; kcal: string; protein: string; carbs: string; fat: string; fiber: string };
@@ -119,7 +130,7 @@ function emptyRow(): Row {
 }
 
 /** "" → null; número válido → number; texto inválido → undefined. */
-function parseNumber(text: string): number | null | undefined {
+export function parseNumber(text: string): number | null | undefined {
   const r = parseEsArNumber(text);
   return r.ok ? r.value : undefined;
 }
@@ -208,12 +219,18 @@ const FIELD_TARGET: Record<string, string> = {
 export function RecipeForm(props: {
   recipe: RecipeDetail | null;
   foods: RecipeCatalogFood[];
+  /** Medidas caseras de los alimentos que tienen. */
+  measures?: Record<string, FoodMeasureView[]>;
+  /** Los alimentos todavía no llegaron: mientras tanto ya se puede escribir. */
+  waiting?: boolean;
   usage: { plans: number; templates: number };
   initialPhotoError?: string | null;
   review?: RecipeReviewProps;
+  /** El alta o la edición adentro del modal de la biblioteca: los mismos datos, con la cara de la receta abierta (recipe-composer.tsx). */
+  dialog?: boolean;
 }) {
   return (
-    <FoodCatalogProvider foods={props.foods}>
+    <FoodCatalogProvider foods={props.foods} measures={props.measures}>
       <RecipeFormInner {...props} />
     </FoodCatalogProvider>
   );
@@ -225,14 +242,19 @@ function RecipeFormInner({
   usage,
   initialPhotoError,
   review,
+  dialog = false,
+  waiting = false,
 }: {
   recipe: RecipeDetail | null;
   foods: RecipeCatalogFood[];
   usage: { plans: number; templates: number };
   initialPhotoError?: string | null;
   review?: RecipeReviewProps;
+  dialog?: boolean;
+  waiting?: boolean;
 }) {
   const router = useRouter();
+  const modal = useRecipeModalContext();
   const isDesktop = useIsDesktop();
   const confirm = useConfirm();
   const [pending, startTransition] = useTransition();
@@ -270,8 +292,12 @@ function RecipeFormInner({
           rawText: i.rawText,
           showLabel: false,
           dismissed: false,
+          ownHousehold: Boolean(i.household),
+          savedFoodId: i.food?.id ?? null,
         }))
-      : [emptyRow()],
+      : dialog
+        ? []
+        : [emptyRow()],
   );
 
   // ── Foto ──
@@ -363,6 +389,16 @@ function RecipeFormInner({
   const catalog = useMemo(() => new Map(foods.map((f) => [f.id, f])), [foods]);
   const yieldValue = parseNumber(yieldText);
   const yieldPortions = typeof yieldValue === "number" ? yieldValue : null;
+  /** El nombre con el que queda en la receta. En el modal un alimento se puede leer en otro orden que en la tabla: ahí se guarda entero. */
+  const labelOf = useCallback(
+    (r: Row) => {
+      const written = textOrNull(r.label);
+      const food = r.foodId ? catalog.get(r.foodId) : undefined;
+      if (written || !dialog || !food || r.savedFoodId === r.foodId) return written;
+      return foodLabel(food.name);
+    },
+    [catalog, dialog],
+  );
   const macroResult = useMemo(
     () =>
       computeRecipeMacros(
@@ -370,7 +406,7 @@ function RecipeFormInner({
           const food = r.foodId ? catalog.get(r.foodId) : undefined;
           const g = parseNumber(r.grams);
           return {
-            label: r.label.trim() || null,
+            label: labelOf(r),
             grams: typeof g === "number" ? g : null,
             noQuantity: r.noQuantity,
             food: food ? { ...food, group: food.group as FoodGroupKey } : null,
@@ -378,7 +414,7 @@ function RecipeFormInner({
         }),
         yieldPortions,
       ),
-    [rows, catalog, yieldPortions],
+    [rows, catalog, yieldPortions, labelOf],
   );
 
   // ── Payload y validación ──
@@ -415,14 +451,15 @@ function RecipeFormInner({
         .filter(rowHasContent)
         .map((r) => ({
           foodId: r.foodId,
-          label: textOrNull(r.label),
+          label: labelOf(r),
           grams: r.noQuantity ? null : num(r.grams),
           noQuantity: r.noQuantity,
-          household: textOrNull(r.household),
+          // «A gusto» no lleva medida; en el modal queda guardada en el renglón por si se vuelve atrás.
+          household: dialog && !recipe && r.noQuantity ? null : textOrNull(r.household),
           rawText: r.rawText,
         })),
     };
-  }, [recipe, name, type, moments, tags, yieldPortions, portionHousehold, portionGramsText, preparation, tips, sourceName, published, rows, origin]);
+  }, [recipe, name, type, moments, tags, yieldPortions, portionHousehold, portionGramsText, preparation, tips, sourceName, published, rows, origin, labelOf, dialog]);
 
   // Filas con contenido, con su índice en `rows` (los errores de ingrediente se ubican por fila).
   const filledRowKeys = useMemo(
@@ -478,11 +515,13 @@ function RecipeFormInner({
   const snapshot = recipeFormSnapshot(dirtyState);
   const [baseline, setBaseline] = useState(snapshot);
   const dirty = snapshot !== baseline;
-  const { guardNavigation } = useUnsavedChangesGuard(dirty && !pending, {
-    title: "¿Salir sin guardar?",
-    description: "Los cambios de esta receta se van a perder.",
-    confirmLabel: "Salir sin guardar",
-  });
+  const { guardNavigation } = useUnsavedChangesGuard(dirty && !pending, LEAVE_RECIPE);
+  // El modal pregunta antes de cerrarse, también con el Atrás del navegador.
+  useLayoutEffect(() => {
+    if (!dialog || !modal) return;
+    modal.setGuard(pending ? "saving" : dirty ? "dirty" : "clean");
+    return () => modal.setGuard("clean");
+  }, [dialog, modal, pending, dirty]);
   const usageKey = (p: typeof payload) => JSON.stringify({ i: p.ingredients, y: p.yieldPortions });
   const [usageBaseline] = useState(() => usageKey(payload));
 
@@ -501,7 +540,7 @@ function RecipeFormInner({
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   useEffect(() => {
     if (!focusTarget) return;
-    focusById(focusTarget);
+    goToRef.current(focusTarget);
     setFocusTarget(null);
   }, [focusTarget]);
 
@@ -512,6 +551,9 @@ function RecipeFormInner({
     focusable?.focus();
     focusable?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
+
+  // En el modal, las partes están de a una: el armado abre la que corresponde antes de enfocar (recipe-composer.tsx).
+  const goToRef = useRef(focusById);
 
   // Volver de "Crear alimento propio" (otra pestaña): recargar el catálogo.
   const refreshOnReturn = useRef(false);
@@ -574,6 +616,7 @@ function RecipeFormInner({
   }
 
   // ── Guardar / Guardar borrador / Publicar y seguir ──
+  const targetOf = (i: RecipePublishIssue) => (i.field === "ingredient" ? `ing-${filledRowKeys[i.index] ?? ""}-food` : FIELD_TARGET[i.field]!);
   async function submit(kind: "save" | "draft" | "publish") {
     if (pending) return;
     setAttempt(kind);
@@ -582,7 +625,8 @@ function RecipeFormInner({
     setFormError(null);
     const blocking = kind === "draft" ? localIssues.filter((i) => i.message === BAD_NUMBER) : localIssues;
     if (blocking.length > 0) {
-      requestAnimationFrame(() => summaryRef.current?.focus());
+      // El modal lleva directo al primer dato que falta.
+      if (!dialog) requestAnimationFrame(() => summaryRef.current?.focus());
       return;
     }
     const warning = recipeUsageWarning(usage);
@@ -609,7 +653,11 @@ function RecipeFormInner({
           ? await review.publish(fd)
           : kind === "draft" && review
             ? await review.saveDraft(fd)
-            : await saveRecipeAction(fd);
+            : await saveRecipeAction(fd).catch((err: unknown): RecipeActionState => {
+                // Sin conexión no hay respuesta. En el modal lo escrito queda, con el mismo aviso que si falla el servidor.
+                if (!dialog) throw err;
+                return { ok: false, error: SAVE_ERROR };
+              });
       setPendingKind(null);
       if (res.ok) {
         setBaseline(savedSnapshot);
@@ -625,13 +673,15 @@ function RecipeFormInner({
           return;
         }
         notify.saved(kind === "draft" ? "Borrador guardado" : RECIPE_TEXT.saved);
-        if (!recipe) router.replace(`/recetas/${res.id}`);
+        if (dialog && modal) modal.saved(res.id);
+        else if (!recipe) router.replace(`/recetas/${res.id}`);
         else router.refresh();
         return;
       }
       if (res.issues) {
         setServerIssues(res.issues);
-        requestAnimationFrame(() => summaryRef.current?.focus());
+        if (dialog) setFocusTarget(targetOf(res.issues[0]!));
+        else requestAnimationFrame(() => summaryRef.current?.focus());
       }
       if (res.photoError) {
         setPhotoError(res.photoError);
@@ -702,8 +752,9 @@ function RecipeFormInner({
     return () => window.removeEventListener("keydown", onKey);
   }, [review]);
 
-  function onArchive() {
+  async function onArchive() {
     if (!recipe) return;
+    if (dialog && dirty && !(await confirm({ ...LEAVE_RECIPE, title: "¿Archivar sin guardar?", confirmLabel: "Archivar sin guardar", destructive: true }))) return;
     startArchive(async () => {
       const res = await archiveRecipeAction(recipe.id);
       if (!res.ok) {
@@ -715,12 +766,14 @@ function RecipeFormInner({
         if (undo.ok) router.refresh();
         else notify.error(undo.error);
       });
-      router.refresh();
+      if (dialog && modal) modal.saved(recipe.id);
+      else router.refresh();
     });
   }
 
-  function onUnarchive() {
+  async function onUnarchive() {
     if (!recipe) return;
+    if (dialog && dirty && !(await confirm({ ...LEAVE_RECIPE, title: "¿Volver a publicar sin guardar?", confirmLabel: "Publicar sin guardar", destructive: true }))) return;
     startArchive(async () => {
       const res = await unarchiveRecipeAction(recipe.id);
       if (!res.ok) {
@@ -728,18 +781,107 @@ function RecipeFormInner({
         return;
       }
       notify.saved(RECIPE_TEXT.unarchived);
-      router.refresh();
+      if (dialog && modal) modal.saved(recipe.id);
+      else router.refresh();
     });
   }
 
-  const summaryItems = serverIssues
-    ? serverIssues.map((i) => ({
-        target: i.field === "ingredient" ? `ing-${filledRowKeys[i.index] ?? ""}-food` : FIELD_TARGET[i.field]!,
-        message: i.message,
-      }))
-    : issues;
+  const summaryItems = serverIssues ? serverIssues.map((i) => ({ target: targetOf(i), message: i.message })) : issues;
   const perPortion = macroResult.perPortion;
   const status = recipe?.status ?? null;
+
+  /** La tabla del recetario del que se importó. */
+  const printed = origin === "IMPORT" ? (
+    <fieldset className="space-y-3">
+      <legend className="mb-1.5 text-subheadline font-medium">Tabla del recetario (por porción, solo para comparar)</legend>
+      <Input
+        aria-label="Porción de la tabla"
+        value={published.portionText}
+        onChange={(e) => setPublished((p) => ({ ...p, portionText: e.target.value }))}
+        placeholder="1 porción…"
+        className="h-11 text-body"
+      />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {(
+          [
+            ["kcal", "Kcal", "kcal"],
+            ["protein", "Proteínas", "g"],
+            ["carbs", "Carbohidratos", "g"],
+            ["fat", "Grasas", "g"],
+            ["fiber", "Fibra", "g"],
+          ] as const
+        ).map(([key, label, unit]) => (
+          <div key={key}>
+            <FieldLabel htmlFor={`recipe-pub-${key}`}>{label}</FieldLabel>
+            <DecimalInput
+              id={`recipe-pub-${key}`}
+              value={published[key]}
+              onChange={(v) => setPublished((p) => ({ ...p, [key]: v }))}
+              unit={unit}
+            />
+          </div>
+        ))}
+      </div>
+    </fieldset>
+  ) : null;
+
+  if (dialog) {
+    return (
+      <RecipeComposer
+        shelf={status === "PUBLISHED" ? { label: "Archivar la receta", onClick: () => void onArchive(), busy: archiving } : status === "ARCHIVED" ? { label: "Volver a publicar", onClick: () => void onUnarchive(), busy: archiving } : null}
+        printed={printed}
+        name={name}
+        setName={setName}
+        type={type}
+        setType={setType}
+        moments={moments}
+        setMoments={setMoments}
+        tags={tags}
+        setTags={setTags}
+        yieldText={yieldText}
+        setYieldText={setYieldText}
+        portionHousehold={portionHousehold}
+        setPortionHousehold={setPortionHousehold}
+        portionGrams={portionGramsText}
+        setPortionGrams={setPortionGramsText}
+        preparation={preparation}
+        setPreparation={setPreparation}
+        tips={tips}
+        setTips={setTips}
+        sourceName={sourceName}
+        setSourceName={setSourceName}
+        credit={credit}
+        setCredit={setCredit}
+        photo={{ url: displayUrl, error: photoError, onPick: onPickPhoto, onRemove: onRemovePhoto }}
+        rows={rows}
+        catalog={catalog}
+        onAdd={(ingredient) => {
+          const row = { ...emptyRow(), ...ingredient };
+          setRows((rs) => [...rs, row]);
+          setFocusTarget(`ing-${row.key}-grams`);
+        }}
+        onUpdate={updateRow}
+        onMove={moveRow}
+        onRemove={(index) => {
+          setRows((rs) => rs.filter((_, i) => i !== index));
+          setFocusTarget(rows.length === 1 ? "recipe-first-ingredient" : "recipe-add-ingredient");
+        }}
+        onCreateFood={() => {
+          refreshOnReturn.current = true;
+        }}
+        macros={macroResult}
+        errorFor={errorFor}
+        issues={summaryItems}
+        missing={localIssues}
+        goToRef={goToRef}
+        waiting={waiting}
+        formError={formError}
+        pending={pending}
+        onSubmit={onSubmit}
+        onClose={() => modal?.close()}
+      />
+    );
+  }
 
   return (
     <form
@@ -770,7 +912,7 @@ function RecipeFormInner({
       ) : (
         <PageHeader
           title={recipe ? recipe.name : "Nueva receta"}
-          back={{ href: "/recetas", label: "Recetas" }}
+          back={{ href: recipesHrefFor(recipe), label: "Recetas" }}
           action={
             status ? <Badge tone={status === "PUBLISHED" ? "success" : "neutral"}>{RECIPE_STATUS_LABELS[status]}</Badge> : null
           }
@@ -1141,39 +1283,7 @@ function RecipeFormInner({
                   />
                 </div>
               ) : null}
-              {origin === "IMPORT" ? (
-                <fieldset className="space-y-3">
-                  <legend className="mb-1.5 text-subheadline font-medium">Tabla del recetario (por porción, solo para comparar)</legend>
-                  <Input
-                    aria-label="Porción de la tabla"
-                    value={published.portionText}
-                    onChange={(e) => setPublished((p) => ({ ...p, portionText: e.target.value }))}
-                    placeholder="1 porción…"
-                    className="h-11 text-body"
-                  />
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                    {(
-                      [
-                        ["kcal", "Kcal", "kcal"],
-                        ["protein", "Proteínas", "g"],
-                        ["carbs", "Carbohidratos", "g"],
-                        ["fat", "Grasas", "g"],
-                        ["fiber", "Fibra", "g"],
-                      ] as const
-                    ).map(([key, label, unit]) => (
-                      <div key={key}>
-                        <FieldLabel htmlFor={`recipe-pub-${key}`}>{label}</FieldLabel>
-                        <DecimalInput
-                          id={`recipe-pub-${key}`}
-                          value={published[key]}
-                          onChange={(v) => setPublished((p) => ({ ...p, [key]: v }))}
-                          unit={unit}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </fieldset>
-              ) : null}
+              {printed}
             </div>
           </details>
         </div>

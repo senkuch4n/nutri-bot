@@ -1,6 +1,6 @@
 import { NotebookPen } from "lucide-react";
 import { PATIENT_SUMMARY_TEXT } from "@nutri-bot/core";
-import { Badge, Card, EmptyState } from "@/components/ui";
+import { Badge, EmptyState } from "@/components/ui";
 
 export interface DiaryEntryRow {
   id: string;
@@ -13,7 +13,11 @@ export interface DiaryEntryRow {
 /** Historial › Diario: lo que la paciente cargó desde el portal. */
 export function DiarySection({ entries }: { entries: DiaryEntryRow[] }) {
   return (
-    <Card title="Diario alimentario" description="Lo carga el paciente desde el portal.">
+    <section aria-labelledby="diario-titulo">
+      <h2 id="diario-titulo" className="text-title-3">
+        Diario alimentario
+      </h2>
+      <p className="mb-4 mt-0.5 text-callout text-muted-foreground">Lo carga el paciente desde el portal.</p>
       {entries.length === 0 ? (
         <EmptyState
           icon={NotebookPen}
@@ -45,6 +49,6 @@ export function DiarySection({ entries }: { entries: DiaryEntryRow[] }) {
           ))}
         </ul>
       )}
-    </Card>
+    </section>
   );
 }

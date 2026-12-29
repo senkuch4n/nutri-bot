@@ -1,15 +1,13 @@
 "use client";
 
-// HU-032a-2 (SDD 8.3, frame 9:2092): panel izquierdo. Bloques del catálogo agrupados ("Del plan",
-// "Contenido", "Cabecera y pie") e "Imágenes". Un clic (o Enter/Espacio) agrega el bloque al final de la
-// zona válida; con el puntero también se arrastra al lienzo. El arrastre con teclado es solo para
-// reordenar en el lienzo (acá Enter/Espacio = agregar).
-import type { PointerEventHandler, ReactNode } from "react";
+// Panel de bloques: el catálogo agrupado. Un toque (o Enter) lo agrega debajo del bloque elegido; con el puntero se
+// arrastra hasta el lugar justo de la hoja. Los que ya están en la hoja lo dicen, y un toque lleva a ellos.
 import { useDraggable } from "@dnd-kit/core";
 import {
   AlignLeft,
   Badge as BadgeIcon,
   Calendar,
+  ClipboardList,
   FileText,
   Hash,
   Heading,
@@ -17,6 +15,8 @@ import {
   Image as ImageIcon,
   Minus,
   MoveVertical,
+  PanelTop,
+  Plus,
   Signature,
   StickyNote,
   Type,
@@ -28,10 +28,12 @@ import { DESIGN_BLOCK_CATALOG, type BlockCatalogEntry, type DesignBlockType } fr
 import { cn } from "@/lib/utils";
 
 /** Nombre lucide del catálogo (core) → componente. */
-export const BLOCK_ICONS: Record<string, LucideIcon> = {
+const ICONS: Record<string, LucideIcon> = {
   heading: Heading,
   "user-round": UserRound,
   calendar: Calendar,
+  "clipboard-list": ClipboardList,
+  "panel-top": PanelTop,
   utensils: Utensils,
   "file-text": FileText,
   "sticky-note": StickyNote,
@@ -45,65 +47,61 @@ export const BLOCK_ICONS: Record<string, LucideIcon> = {
   "align-left": AlignLeft,
   hash: Hash,
 };
+export const blockIcon = (type: DesignBlockType): LucideIcon => ICONS[DESIGN_BLOCK_CATALOG.find((e) => e.type === type)?.icon ?? "type"] ?? Type;
 
 const GROUPS: { key: BlockCatalogEntry["group"]; title: string }[] = [
+  { key: "content", title: "Para escribir y ordenar" },
   { key: "plan", title: "Del plan" },
-  { key: "content", title: "Contenido" },
   { key: "headerFooter", title: "Cabecera y pie" },
 ];
+/** Se pueden repetir: no hace falta avisar que ya hay uno. */
+const REPEATABLE: ReadonlySet<DesignBlockType> = new Set(["text", "divider", "spacer", "image"]);
 
-export type LibraryDragData = { kind: "library"; type: DesignBlockType; label: string } | { kind: "image"; assetId: string; label: string };
+export type LibraryDragData = { kind: "library"; type: DesignBlockType } | { kind: "image"; assetId: string };
 
-function LibraryItem({ entry, onAdd }: { entry: BlockCatalogEntry; onAdd: (type: DesignBlockType) => void }) {
-  const { setNodeRef, listeners, isDragging } = useDraggable({
-    id: `lib:${entry.type}`,
-    data: { kind: "library", type: entry.type, label: entry.label } satisfies LibraryDragData,
-  });
-  const Icon = BLOCK_ICONS[entry.icon] ?? Type;
+function LibraryItem({ entry, used, onAdd, onShow }: { entry: BlockCatalogEntry; used: boolean; onAdd: (type: DesignBlockType) => void; onShow: (type: DesignBlockType) => void }) {
+  const { setNodeRef, listeners, isDragging } = useDraggable({ id: `lib:${entry.type}`, data: { kind: "library", type: entry.type } satisfies LibraryDragData });
+  const Icon = blockIcon(entry.type);
   return (
     <li>
       <button
         ref={setNodeRef}
         type="button"
-        // Solo el puntero arrastra: Enter/Espacio quedan para "agregar" (onClick).
-        onPointerDown={listeners?.onPointerDown as PointerEventHandler<HTMLButtonElement> | undefined}
-        onClick={() => onAdd(entry.type)}
-        aria-label={`Agregar ${entry.label}`}
+        {...listeners}
+        onClick={() => (used ? onShow(entry.type) : onAdd(entry.type))}
+        aria-label={used ? `${entry.label}: ver en la hoja` : `Agregar ${entry.label}`}
         className={cn(
-          "flex min-h-10 w-full cursor-grab items-center gap-2.5 rounded-lg px-2.5 text-left text-callout press-none transition-colors duration-hover hover:bg-overlay-hover active:cursor-grabbing focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+          "group/item flex min-h-11 w-full cursor-grab items-center gap-3 rounded-xl px-3 text-left text-callout press-none transition-colors duration-hover hover:bg-overlay-hover active:cursor-grabbing focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           isDragging && "opacity-40",
         )}
       >
-        <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary">
-          <Icon className="size-4" strokeWidth={1.75} aria-hidden />
-        </span>
-        <span className="min-w-0 truncate">{entry.label}</span>
+        <Icon className="size-[1.125rem] shrink-0 text-muted-foreground transition-colors duration-hover group-hover/item:text-foreground" strokeWidth={1.75} aria-hidden />
+        <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+        {used ? (
+          <span className="text-footnote text-tertiary">En la hoja</span>
+        ) : (
+          <Plus className="hidden size-4 shrink-0 text-muted-foreground group-hover/item:block group-focus-visible/item:block" strokeWidth={2} aria-hidden />
+        )}
       </button>
     </li>
   );
 }
 
-export function BlockLibrary({ onAdd, images }: { onAdd: (type: DesignBlockType) => void; images: ReactNode }) {
+export function BlockLibrary({ used, onAdd, onShow }: { used: ReadonlySet<DesignBlockType>; onAdd: (type: DesignBlockType) => void; onShow: (type: DesignBlockType) => void }) {
   return (
-    <div className="space-y-5 p-3">
+    <div className="space-y-6 px-2 pb-10 pt-4">
       {GROUPS.map((g) => (
         <section key={g.key} aria-labelledby={`library-${g.key}`}>
-          <h2 id={`library-${g.key}`} className="mb-1 px-2.5 text-footnote font-semibold uppercase tracking-wide text-muted-foreground">
+          <h2 id={`library-${g.key}`} className="mb-1 px-3 text-headline">
             {g.title}
           </h2>
-          <ul className="space-y-0.5">
+          <ul>
             {DESIGN_BLOCK_CATALOG.filter((e) => e.group === g.key && e.type !== "image").map((entry) => (
-              <LibraryItem key={entry.type} entry={entry} onAdd={onAdd} />
+              <LibraryItem key={entry.type} entry={entry} used={used.has(entry.type) && !REPEATABLE.has(entry.type)} onAdd={onAdd} onShow={onShow} />
             ))}
           </ul>
         </section>
       ))}
-      <section aria-labelledby="library-images">
-        <h2 id="library-images" className="mb-1 px-2.5 text-footnote font-semibold uppercase tracking-wide text-muted-foreground">
-          Imágenes
-        </h2>
-        {images}
-      </section>
     </div>
   );
 }
