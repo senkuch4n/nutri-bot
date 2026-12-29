@@ -1,0 +1,63 @@
+---
+import { plan } from "../../data/patient.ts";
+import Icon from "../shared/Icon.astro";
+import Pill from "../shared/Pill.astro";
+import Plate from "../shared/Plate.astro";
+
+const card = "rounded-[28px] border border-black/5 bg-panel px-[24px] py-[22px]";
+// Cada comida se apoya sobre su hueco del papel y desde ahí se despega.
+const positions = [
+  "top-[204px] tall:top-[330px]",
+  "top-[380px] tall:top-[462px]",
+  "top-[556px] tall:top-[594px]",
+  "top-[732px] tall:top-[726px]",
+];
+---
+
+<Plate part="plan" class="mt-[-470px] ml-[-500px] h-[940px] w-[1000px] tall:mt-[-450px] tall:ml-[-215px] tall:h-[900px] tall:w-[430px]">
+  <div class="p-[22px] tall:p-[12px]">
+    <div class="h-[142px] rounded-[26px] bg-canvas px-[26px] py-[22px] tall:h-[122px] tall:px-[18px] tall:py-[16px]">
+      <p class="ml-[-4px] flex items-center gap-[4px] text-[14px] text-muted-foreground"><Icon name="chevronLeft" />Volver a Sofía Romero</p>
+      <p class="mt-[8px] text-[28px] font-medium tracking-[-0.021em] tall:text-[24px]">{plan.name}</p>
+      <p class="mt-[3px] text-[14px]">{plan.patient}</p>
+    </div>
+    <div class="mt-[16px] grid grid-cols-[330px_1fr] gap-[16px] tall:mt-[12px] tall:grid-cols-1 tall:gap-[12px]">
+      <div class={`${card} h-[720px] text-[14px] tall:h-auto tall:px-[18px] tall:py-[16px]`}>
+        <p class="mb-[12px] text-[22px] font-medium tracking-[-0.018em] tall:hidden">Armar con IA</p>
+        <p class="font-medium">Instrucciones adicionales (opcional)</p>
+        <p class="mt-[8px] mb-[14px] flex h-[46px] items-center rounded-[12px] bg-field px-[15px] text-[15px]">{plan.instructions}</p>
+        <Pill class="inline-flex h-[44px] px-[16px]"><Icon name="sparkle" class="text-[16px] text-brand" />Generar propuesta con IA</Pill>
+        <p class="mt-[16px] text-[12.5px] leading-[1.4] text-muted-foreground tall:hidden">{plan.aiNote}</p>
+      </div>
+      <div class={`${card} grid h-[720px] grid-rows-4 gap-[14px] tall:h-[560px] tall:px-[18px] tall:py-[16px]`}>
+        {plan.meals.map(() => <i class="rounded-[18px] bg-trough" />)}
+      </div>
+    </div>
+  </div>
+  <Fragment slot="floating">
+    {
+      plan.meals.map(({ name, energy, foods }, i) => (
+        <div data-part="meal" class={`absolute left-[392px] h-[162px] w-[562px] transform-3d tall:left-[30px] tall:h-[126px] tall:w-[370px] ${positions[i]}`}>
+          <i class="absolute inset-[12px] rounded-[18px] bg-foreground/32 blur-[16px]" />
+          <div class="absolute inset-0 rounded-[18px] bg-white px-[20px] pt-[13px] pb-[6px] shadow-[0_0_0_1px_rgb(0_0_0/0.07),inset_0_1.5px_0_#fff] tall:px-[16px] tall:pt-[9px] tall:pb-[2px]">
+            <p class="flex justify-between text-[17px] font-bold tracking-[-0.013em]">
+              {name}
+              <span class="text-[14px] font-semibold">{energy}</span>
+            </p>
+            <ul class="mt-[6px] tall:mt-[3px]">
+              {foods.map((food) => (
+                <li class="flex h-[37px] items-center justify-between border-t border-border text-[14px] font-medium tall:h-[28px]">
+                  <span>
+                    <span class="mr-[10px]">{food.name}</span>
+                    <span class="text-[12px] font-normal text-muted-foreground tabular-nums tall:hidden">{food.facts}</span>
+                  </span>
+                  {food.grams}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      ))
+    }
+  </Fragment>
+</Plate>

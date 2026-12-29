@@ -1,0 +1,56 @@
+---
+import { CHAT_SLOTS, DEFAULT_SLOT, PATIENT } from "../../scripts/slot.ts";
+import Icon from "../shared/Icon.astro";
+
+const rows = [
+  { part: "answer-morning", time: "10:00", name: "Martín Quiroga", service: "Primera consulta" },
+  { part: "answer-new", time: CHAT_SLOTS[DEFAULT_SLOT]!.time, name: PATIENT, service: "Control", live: true },
+  { part: "answer-afternoon", time: "15:00", name: "Emilia Vera", service: "Control" },
+];
+---
+
+<div class="object mt-[-240px] ml-[-240px] size-[480px]" data-part="orb" aria-hidden="true">
+  <div class="orb" data-part="orb-body">
+    <span class="orb-css">
+      <i class="orb-swirl orb-swirl-deep" data-part="orb-deep"></i>
+      <i class="orb-swirl orb-swirl-lime" data-part="orb-lime"></i>
+    </span>
+    <canvas width="720" height="720" hidden class="absolute inset-[-15%] size-[130%] max-w-none [&[hidden]]:hidden"></canvas>
+  </div>
+</div>
+
+<div class="object mt-[-240px] ml-[-380px] h-[480px] w-[760px] tall:mt-[-215px] tall:ml-[-186px] tall:h-[430px] tall:w-[372px]" data-part="answer" aria-hidden="true">
+  <p
+    class="absolute top-[-84px] right-[-70px] rounded-[30px_30px_10px_30px] bg-field px-[26px] py-[17px] text-[21px] tracking-[-0.015em] shadow-[0_24px_44px_-18px_rgb(29_29_31/0.35)] tall:top-[-66px] tall:right-0 tall:px-[20px] tall:py-[13px] tall:text-[17px]"
+  >
+    ¿Qué turnos tengo el jueves?
+  </p>
+  <div
+    class="absolute inset-0 rounded-[32px] bg-white/94 px-[28px] py-[26px] shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_50px_90px_-30px_oklch(0.4_0.08_var(--hue)/0.45),inset_0_1.5px_0_#fff] tall:rounded-[28px] tall:px-[16px] tall:py-[18px]"
+  >
+    <p class="text-[19px] leading-[1.45] tracking-[-0.013em] tall:text-[17px]">
+      El jueves tenés <b>3 turnos</b>. Arrancás a las <span data-part="first-time">10:00</span> con <span data-part="first-patient">Martín Quiroga</span>.
+    </p>
+    <div class="mt-[18px] rounded-[28px] border border-black/5 bg-panel px-[24px] pt-[18px] pb-[10px] tall:mt-[12px] tall:rounded-[22px] tall:px-[16px] tall:pt-[14px] tall:pb-[6px]">
+      <div class="flex justify-between text-[20px] tracking-[-0.017em]">
+        <p class="font-medium">3 turnos</p>
+        <p class="flex items-center gap-[4px] text-[14px] font-medium text-brand">Ver turnos<Icon name="arrowOut" /></p>
+      </div>
+      <p class="text-[12.5px] text-muted-foreground">Jueves 4 de febrero</p>
+      <ul class="relative mt-[4px] h-[234px] tall:h-[204px]">
+        {
+          rows.map(({ part, time, name, service, live }) => (
+            <li data-part={part} class="absolute inset-x-0 top-0 flex h-[78px] items-center gap-[18px] border-t border-black/6 text-[15px] tall:h-[68px] tall:gap-[12px]">
+              <time class="w-[52px] font-medium text-brand tabular-nums" data-time={live}>{time}</time>
+              <i class="h-[34px] w-[4px] rounded-full bg-brand opacity-30" />
+              <div>
+                <p class="font-medium">{name}</p>
+                <p class="text-[12.5px] text-muted-foreground">{service}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</div>

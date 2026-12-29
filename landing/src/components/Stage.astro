@@ -1,0 +1,31 @@
+---
+/** El escenario: todos los objetos de la película, en su orden de profundidad. */
+import Assistant from "./objects/Assistant.astro";
+import Broadcast from "./objects/Broadcast.astro";
+import Calendar from "./objects/Calendar.astro";
+import Directory from "./objects/Directory.astro";
+import Flyers from "./objects/Flyers.astro";
+import Payments from "./objects/Payments.astro";
+import Phone from "./objects/Phone.astro";
+import Plan from "./objects/Plan.astro";
+import Record from "./objects/Record.astro";
+import Templates from "./objects/Templates.astro";
+import Token from "./objects/Token.astro";
+---
+
+<div class="stage" data-stage>
+  <div class="aurora" data-part="aurora"></div>
+  <div class="world">
+    <Calendar />
+    <Record />
+    <Payments />
+    <Directory />
+    <Plan />
+    <Templates />
+    <Assistant />
+    <Broadcast />
+    <Phone />
+    <Token />
+    <Flyers />
+  </div>
+</div>

@@ -1,0 +1,21 @@
+---
+import { DEPOSIT, panelPesos } from "../../data/people.ts";
+import { APPOINTMENT_DAY, CHAT_SLOTS, DEFAULT_SLOT } from "../../scripts/slot.ts";
+import ChatBubble from "../shared/ChatBubble.astro";
+import ChatHeader from "../shared/ChatHeader.astro";
+import PhoneStatus from "../shared/PhoneStatus.astro";
+
+const { time } = CHAT_SLOTS[DEFAULT_SLOT]!;
+const price = panelPesos(25_000);
+---
+
+<div data-part="screen-deposit" aria-hidden="true" class="invisible absolute inset-0 flex flex-col overflow-hidden rounded-[51px] bg-portal text-[15px] opacity-0">
+  <PhoneStatus />
+  <ChatHeader />
+  <div class="flex flex-1 flex-col justify-end gap-[8px] px-[14px] pt-[10px] pb-[30px] tall:justify-start">
+    <ChatBubble time="10:41" class="tall:hidden">Confirmás este turno?{"\n\n"}📋 <b>Control</b>{"\n"}🗓️ {APPOINTMENT_DAY}, <span data-time>{time}</span> hs{"\n"}💲 {price}</ChatBubble>
+    <ChatBubble from="patient" time="10:41">sí</ChatBubble>
+    <ChatBubble time="10:41">🕐 Reserva iniciada{"\n\n"}📋 Control{"\n"}🗓️ {APPOINTMENT_DAY}, <span data-time>{time}</span> hs{"\n"}💲 Seña: {DEPOSIT}{"\n\n"}Para confirmar el turno, completá el pago desde este link:{"\n"}<u data-part="payment-link" class="text-brand">mercadopago.com.ar/checkout</u>{"\n\n"}La reserva se libera si no completás el pago en 15 minutos.</ChatBubble>
+    <ChatBubble time="10:43" part="paid-message" class="opacity-0">✅ ¡Turno confirmado!{"\n\n"}📋 Control{"\n"}🗓️ {APPOINTMENT_DAY}, <span data-time>{time}</span> hs</ChatBubble>
+  </div>
+</div>

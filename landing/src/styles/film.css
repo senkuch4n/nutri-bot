@@ -1,0 +1,98 @@
+/* La película: un escenario fijo y las escenas apiladas encima, recorridas con el scroll. */
+@layer components {
+  .film {
+    position: relative;
+    background: #fff;
+  }
+  .stage {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    width: 100%;
+    height: 100svh;
+    overflow: clip;
+    pointer-events: none;
+    perspective: 2200px;
+    background: linear-gradient(#fff 0, var(--color-grouped) 46%, var(--color-border) 118%);
+  }
+  .world {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+  }
+  .scene {
+    position: relative;
+    z-index: 2;
+    pointer-events: none;
+  }
+  .scene-copy > * {
+    pointer-events: auto;
+  }
+  .scene-copy[data-off] > * {
+    pointer-events: none;
+  }
+  /* Un objeto del escenario: nace en el centro y el script lo ubica en el espacio. */
+  .object {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform-style: preserve-3d;
+    backface-visibility: hidden;
+  }
+  .film-pin {
+    position: absolute;
+    left: 0;
+    width: 1px;
+    height: 1px;
+  }
+}
+
+.js:not(.still) .film {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: var(--film, 1200vh);
+}
+.js:not(.still) .film > .stage,
+.js:not(.still) .film > .scene {
+  grid-area: 1 / 1;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100svh;
+}
+
+/* Hasta que el script ubica cada cosa, se ve solo el hero. */
+.js:not(.still) .scene:not(:first-of-type) .scene-copy:not([data-ready]) {
+  opacity: 0;
+}
+
+/* Movimiento reducido: un cuadro quieto por escena. */
+.still {
+  scroll-behavior: auto;
+}
+.still .scene {
+  height: 100svh;
+  min-height: 660px;
+  overflow: clip;
+}
+.still .scene .stage {
+  height: 100%;
+  z-index: 0;
+}
+.still .scene-copy {
+  z-index: 2;
+  height: 100%;
+}
+
+/* Sin script: el hero posado y el resto de la historia como texto. */
+html:not(.js) .object:not([data-static]),
+.stage:not([data-ready]) .object:not([data-static]) {
+  display: none;
+}
+html:not(.js) .scene:first-of-type {
+  min-height: 100svh;
+}
+html:not(.js) .scene:not(:first-of-type) .scene-copy {
+  height: auto;
+  padding-block: 80px;
+}

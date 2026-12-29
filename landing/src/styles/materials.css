@@ -1,0 +1,223 @@
+/* Materiales de los objetos: papel, vidrio, metal y los degradés de marca. */
+:root {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)'/%3E%3C/svg%3E");
+  --bloom: oklch(0.7 0.1 var(--hue)), oklch(0.75 0.09 var(--hue) / 0.72) 30%, oklch(0.82 0.07 var(--hue) / 0.3) 62%, transparent;
+}
+
+@layer components {
+  .grain::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--grain);
+    mix-blend-mode: overlay;
+    opacity: 0.7;
+  }
+
+  /* Avatar: degradé propio de cada persona (variables en el elemento). */
+  .avatar {
+    position: relative;
+    display: block;
+    flex: none;
+    overflow: hidden;
+    border-radius: 99px;
+    container-type: inline-size;
+    background:
+      radial-gradient(circle at var(--x1) var(--y1), oklch(0.9 0.11 calc(var(--hue) - var(--warm))), transparent 62%),
+      radial-gradient(circle at var(--x2) var(--y2), oklch(0.5 0.17 calc(var(--hue) + var(--cool))), transparent 68%),
+      oklch(0.68 0.14 var(--hue));
+  }
+  .avatar > span {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 35cqi;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-shadow: 0 0 0.5em oklch(0.4 0.1 var(--hue) / 0.7);
+  }
+
+  /* Placa: una pantalla con espesor, canto y luz. */
+  .slab {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(120deg, #fff, #d8d8dd 40%, #c7c7cc);
+    transform: translateZ(-5px);
+  }
+  .slab-back {
+    background: #c7c7cc;
+    transform: translateZ(-10px);
+    box-shadow:
+      0 60px 120px -30px rgb(29 29 31 / 0.32),
+      0 24px 50px -20px rgb(29 29 31 / 0.2);
+  }
+  .sheen {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: linear-gradient(155deg, rgb(255 255 255 / 0.28), rgb(255 255 255 / 0) 24%, rgb(29 29 31 / 0) 62%, rgb(29 29 31 / 0.07));
+    box-shadow:
+      inset 0 1.5px 0 #fff,
+      inset 0 0 0 1px rgb(0 0 0 / 0.09);
+  }
+
+  /* Nube verde detrás de un dato importante. */
+  .bloom {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(60% 95% at 46% 0, var(--bloom)), oklch(0.94 0.032 var(--hue));
+  }
+  .bloom-today {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(70% 90% at 48% 0, var(--bloom)), var(--color-mint-faint);
+  }
+
+  /* Celular */
+  .phone-edge {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(115deg, #f5f5f7, #8e8e93 18%, #e5e5ea 34%, #c7c7cc 60%, #86868a 82%, #ededf0);
+  }
+  .phone-edge[data-side] {
+    display: none;
+  }
+  [data-sideways] > .phone-edge[data-side] {
+    display: block;
+  }
+  .phone-edge:first-child {
+    box-shadow:
+      0 90px 120px -40px rgb(29 29 31 / 0.42),
+      0 40px 60px -30px rgb(29 29 31 / 0.3);
+  }
+  .phone-front {
+    /* Es dueño de su pantalla: sin esto Chromium la apila aparte y el marco se queda con los clics. */
+    isolation: isolate;
+    position: absolute;
+    inset: 0;
+    padding: 3px;
+    border-radius: inherit;
+    backface-visibility: hidden;
+    background: linear-gradient(125deg, #ededf0, #8e8e93 30%, #d8d8dd 55%, #86868a);
+  }
+  .phone-glass {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+    border-radius: 51px;
+    background: linear-gradient(118deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.12) 22%, rgb(255 255 255 / 0) 22.3%);
+    opacity: 0.5;
+  }
+  .phone-back {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    border-radius: inherit;
+    transform: translateZ(-21px) rotateY(180deg);
+    backface-visibility: hidden;
+    background: linear-gradient(140deg, oklch(0.93 0.035 var(--hue)), oklch(0.82 0.06 var(--hue)) 55%, oklch(0.72 0.08 var(--hue)));
+    box-shadow: inset 0 0 0 3px rgb(255 255 255 / 0.5);
+  }
+  .phone-lens {
+    position: absolute;
+    left: 30px;
+    top: 30px;
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #48484a, #0a0a0a 58%);
+    box-shadow:
+      0 0 0 7px oklch(0.86 0.045 var(--hue)),
+      0 8px 18px rgb(0 0 0 / 0.3);
+  }
+  .phone-lens + .phone-lens {
+    top: 140px;
+  }
+  .device-edge {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    transform: translateZ(-9px);
+    background: linear-gradient(115deg, #f5f5f7, #8e8e93 22%, #e5e5ea 50%, #86868a);
+    box-shadow: 0 50px 80px -30px rgb(29 29 31 / 0.4);
+  }
+
+  /* Píldora: tres piezas para estirarse sin deformar las puntas. */
+  .token-skin {
+    position: absolute;
+    top: -50px;
+    height: 100px;
+    background: linear-gradient(oklch(0.945 0.04 var(--hue)), var(--color-mint) 34%, oklch(0.885 0.06 var(--hue)));
+  }
+  .coin {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+    border-radius: 99px;
+    color: #fff;
+    background: linear-gradient(oklch(0.53 0.12 var(--hue)), var(--color-brand));
+    box-shadow:
+      0 24px 40px -14px oklch(0.35 0.1 var(--hue) / 0.6),
+      inset 0 1px 0 rgb(255 255 255 / 0.35);
+  }
+
+  /* Asistente */
+  .aurora {
+    position: absolute;
+    inset: auto -20% -30%;
+    height: 90%;
+    opacity: 0;
+    /* Capa propia: cambia de opacidad en cada cuadro y ocupa casi toda la pantalla. */
+    will-change: opacity;
+    background:
+      radial-gradient(42% 60% at 28% 88%, oklch(0.88 0.14 calc(var(--hue) - 42) / 0.6), transparent),
+      radial-gradient(46% 72% at 54% 92%, oklch(0.76 0.13 var(--hue) / 0.55), transparent),
+      radial-gradient(40% 58% at 78% 86%, oklch(0.74 0.11 calc(var(--hue) + 38) / 0.5), transparent);
+  }
+  .orb {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    /* Se rasteriza una vez, con su resplandor: al crecer no vuelve a calcular el desenfoque. */
+    will-change: transform;
+  }
+  .orb::before {
+    content: "";
+    position: absolute;
+    inset: 14% 6% -14%;
+    border-radius: inherit;
+    background: oklch(0.62 0.13 var(--hue) / 0.42);
+    filter: blur(60px);
+  }
+  .orb-css {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    background: radial-gradient(circle at 32% 24%, oklch(0.95 0.05 var(--hue)), oklch(0.74 0.14 var(--hue)) 48%, oklch(0.45 0.1 var(--hue)));
+  }
+  .orb[data-live] .orb-css {
+    opacity: 0;
+  }
+  .orb-swirl {
+    position: absolute;
+    inset: -25%;
+  }
+  .orb-swirl-deep {
+    background: radial-gradient(circle at 30% 68%, oklch(0.5 0.12 calc(var(--hue) + 38) / 0.95), transparent 46%);
+  }
+  .orb-swirl-lime {
+    background: radial-gradient(circle at 68% 34%, oklch(0.9 0.16 calc(var(--hue) - 42) / 0.95), transparent 42%);
+  }
+}

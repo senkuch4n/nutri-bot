@@ -1,0 +1,22 @@
+---
+/** El marco de una escena: ubica su texto. En el celular el texto va siempre arriba y a la izquierda. */
+interface Props {
+  id?: string;
+  /** Dónde se apoya el texto en pantallas anchas. */
+  class: string;
+}
+
+const { id, class: className } = Astro.props;
+---
+
+<section class="scene" data-scene id={id}>
+  <div
+    class:list={[
+      "scene-copy relative mx-auto h-svh max-w-[calc(1240px*max(1,var(--u)))] px-6",
+      "tall:max-w-[max(430px,calc(430px*var(--u)))] tall:px-5 [&>*]:tall:mx-0 [&>*]:tall:w-auto [&>*]:tall:max-w-none",
+      className,
+    ]}
+  >
+    <slot />
+  </div>
+</section>

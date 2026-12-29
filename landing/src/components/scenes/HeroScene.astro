@@ -1,0 +1,22 @@
+---
+import { links } from "../../config/site.ts";
+import LinkButton from "../shared/LinkButton.astro";
+import Lead from "./Lead.astro";
+import Scene from "./Scene.astro";
+import Words from "./Words.astro";
+
+const title = [{ text: "Entra un mensaje." }, { text: "Sale un turno.", accent: true, class: "block" }];
+---
+
+<Scene class="pt-mid-370 tall:pt-u-72">
+  <h1 class="text-u-102 leading-[0.98] tall:text-u-50"><Words phrase={title} introFrom={0} /></h1>
+  <Lead
+    class="mt-u-18 max-w-u-740 text-u-31 leading-[1.22] tracking-[-0.026em] tall:mt-u-12 tall:text-u-20"
+    text="Tus pacientes escriben al WhatsApp de tu consultorio. Numa ofrece tus horarios libres y agenda."
+    introFrom={5}
+  />
+  <div class="mt-u-24 flex items-center gap-2 tall:mt-u-14">
+    <LinkButton href={links.signUp} variant="primary">Creá tu cuenta</LinkButton>
+    <LinkButton href="#precio" variant="plain">Ver el precio</LinkButton>
+  </div>
+</Scene>

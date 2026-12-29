@@ -1,0 +1,61 @@
+---
+import { directory } from "../../data/panel.ts";
+import { people } from "../../data/people.ts";
+import { CHAT_SLOTS, DEFAULT_SLOT } from "../../scripts/slot.ts";
+import Avatar from "../shared/Avatar.astro";
+import Icon from "../shared/Icon.astro";
+import PanelShell from "../shared/PanelShell.astro";
+import Pill from "../shared/Pill.astro";
+import Plate from "../shared/Plate.astro";
+
+const newTime = CHAT_SLOTS[DEFAULT_SLOT]!.time;
+const tool = "grid size-[40px] place-items-center rounded-full text-[20px]";
+---
+
+<Plate part="directory" class="mt-[-450px] ml-[-450px] h-[900px] w-[900px] tall:mt-[-430px] tall:ml-[-215px] tall:h-[860px] tall:w-[430px]">
+  <PanelShell class="px-[30px] py-[26px] tall:px-[16px] tall:py-[18px]">
+    <div class="mb-[18px] flex h-[44px] items-center gap-[8px] text-[14px] tall:mb-[14px]">
+      <p class="mr-auto text-[28px] font-medium tracking-[-0.021em]">Pacientes</p>
+      <span class={`${tool} text-muted-foreground`}><Icon name="search" /></span>
+      <span class="flex items-center gap-[7px] px-[10px] tall:hidden"><Icon name="filter" class="text-[16px]" />Filtros</span>
+      <span class={`${tool} text-muted-foreground`}><Icon name="grid" /></span>
+      <span class={`${tool} bg-black/6`}><Icon name="rows" /></span>
+      <Pill tone="ink" class="ml-[6px] h-[40px] px-[16px] tall:w-[40px] tall:justify-center tall:px-0">
+        <Icon name="plus" class="text-[16px]" /><span class="tall:hidden">Nuevo</span>
+      </Pill>
+    </div>
+    <div class="my-[22px] grid grid-cols-4 gap-[12px] tall:my-[14px] tall:grid-cols-2 tall:gap-[10px]">
+      {
+        directory.stats.map(({ label, value, highlighted }) => (
+          <div class="relative isolate overflow-hidden rounded-[24px] bg-grouped px-[24px] py-[19px] tall:rounded-[20px] tall:px-[18px] tall:py-[13px]">
+            {highlighted && <div class="bloom grain" />}
+            <p class:list={["text-[13px]", highlighted ? "text-foreground/85" : "text-muted-foreground"]}>{label}</p>
+            <p class="mt-[3px] text-[28px] font-medium tracking-[-0.021em]">{value}</p>
+          </div>
+        ))
+      }
+    </div>
+    <ul class="flex flex-col gap-[12px] tall:gap-[9px]">
+      {
+        directory.patients.map(({ person, next, phone, active }) => (
+          <li
+            data-part={next === null && "directory-row"}
+            class="flex h-[80px] items-center gap-[16px] rounded-[16px] border border-border/80 bg-white px-[24px] shadow-[0_1px_2px_rgb(0_0_0/0.04)] tall:h-[72px] tall:gap-[12px] tall:px-[14px]"
+          >
+            <Avatar person={person} class="size-[46px]" />
+            <div class="flex-1">
+              <p class="text-[17px] font-semibold tracking-[-0.013em]">{people[person].name}</p>
+              <p class="text-[12.5px] text-muted-foreground">
+                {next ?? <Fragment>Jueves 4 de febrero, <span data-time>{newTime}</span></Fragment>}
+                <span class="blur-[3.5px] tall:hidden"> · {phone}</span>
+              </p>
+            </div>
+            <span class:list={["rounded-[6px] px-[9px] py-[3px] text-[12px] font-medium", active ? "bg-success-muted text-success" : "bg-secondary text-muted-foreground"]}>
+              {active ? "En proceso" : "De baja"}
+            </span>
+          </li>
+        ))
+      }
+    </ul>
+  </PanelShell>
+</Plate>
