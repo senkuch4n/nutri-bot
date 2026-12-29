@@ -1,0 +1,57 @@
+---
+/** El plan en el celular del paciente. */
+import type { IconName } from "../../data/icons.ts";
+import { office } from "../../data/messages.ts";
+import { plan } from "../../data/patient.ts";
+import Icon from "../shared/Icon.astro";
+import Mark from "../shared/Mark.astro";
+import PhoneStatus from "../shared/PhoneStatus.astro";
+
+const tabs: { icon: IconName; label: string; active?: boolean }[] = [
+  { icon: "home", label: "Inicio" },
+  { icon: "clipboard", label: "Plan", active: true },
+  { icon: "trend", label: "Evolución" },
+  { icon: "journal", label: "Diario" },
+];
+---
+
+<div data-part="screen-portal" aria-hidden="true" class="invisible absolute inset-0 flex flex-col overflow-hidden rounded-[51px] bg-portal text-[15px] opacity-0">
+  <PhoneStatus />
+  <div class="flex items-center gap-[9px] px-[18px] pt-[4px] pb-[10px] text-[14px] leading-[1.25]">
+    <Mark size={34} />
+    <div>
+      <p class="font-bold">Numa</p>
+      <p class="text-[12px] text-muted-foreground">{office.owner}</p>
+    </div>
+  </div>
+  <div class="relative flex-1 overflow-hidden">
+    <div data-part="plan-scroll" class="px-[16px] py-[10px]">
+      <p class="text-[28px] leading-[1.2] font-bold tracking-[-0.021em]">{plan.name}</p>
+      <p class="mt-[6px] text-[16px] leading-[1.4] text-muted-foreground">{plan.lead}</p>
+      <p class="mt-[16px] mb-[10px] text-[20px] font-bold tracking-[-0.017em]">Comidas del día</p>
+      {
+        plan.meals.map(({ name, foods }) => (
+          <div class="mb-[12px] rounded-[16px] bg-white px-[17px] pt-[15px] pb-[6px] shadow-card">
+            <p class="mb-[4px] text-[17px] font-bold tracking-[-0.013em]">{name}</p>
+            {foods.map((food, i) => (
+              <p class:list={["flex justify-between gap-[12px] py-[9px] text-[16px]", i > 0 && "border-t border-border"]}>
+                <span>{food.name}</span>
+                <span class="text-right">{food.grams}</span>
+              </p>
+            ))}
+          </div>
+        ))
+      }
+    </div>
+  </div>
+  <div class="grid grid-cols-4 border-t border-border bg-white px-[8px] pt-[9px] pb-[24px] text-center text-[11px] font-medium text-muted-vibrant">
+    {
+      tabs.map(({ icon, label, active }) => (
+        <span class:list={["flex flex-col items-center gap-[3px]", active && "font-semibold text-brand"]}>
+          <Icon name={icon} class="text-[23px]" />
+          {label}
+        </span>
+      ))
+    }
+  </div>
+</div>

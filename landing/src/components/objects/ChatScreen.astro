@@ -1,0 +1,48 @@
+---
+/** El chat del hero: los tres horarios son botones de verdad. */
+import { APPOINTMENT_DAY, CHAT_SLOTS, DEFAULT_SLOT } from "../../scripts/slot.ts";
+import ChatBubble from "../shared/ChatBubble.astro";
+import ChatHeader from "../shared/ChatHeader.astro";
+import PhoneStatus from "../shared/PhoneStatus.astro";
+
+const slot = CHAT_SLOTS[DEFAULT_SLOT]!;
+const days = "¿Qué día preferís?\n\n1. miércoles 3 de febrero\n2. jueves 4 de febrero\n3. viernes 5 de febrero\n\nRespondé con el número.";
+const times = `Horarios disponibles:\n\n${CHAT_SLOTS.map(({ number, time }) => `${number}. ${time} hs`).join("\n")}\n\nRespondé con el número.`;
+---
+
+<div data-part="screen-chat" class="absolute inset-0 flex flex-col overflow-hidden rounded-[51px] bg-portal text-[15px] tall:text-[14.5px]">
+  <PhoneStatus class="tall:h-[46px]" />
+  <ChatHeader />
+  <div class="relative flex-1 overflow-hidden tall:h-[calc(224px-52px/min(1,var(--u)))] tall:flex-none">
+    <div data-part="messages" class="absolute inset-x-0 bottom-0 flex flex-col gap-[7px] px-[14px] pb-[12px]">
+      <ChatBubble from="patient" time="10:40">Hola, quiero un turno</ChatBubble>
+      <ChatBubble time="10:40">{days}</ChatBubble>
+      <ChatBubble from="patient" time="10:41">2</ChatBubble>
+      <ChatBubble time="10:41">{times}</ChatBubble>
+      <div data-part="sent" class="grid h-[42px] w-[54px] place-items-center self-end rounded-[21px] bg-mint text-[17px] font-medium text-mint-ink">
+        <span data-number>{slot.number}</span>
+      </div>
+      <ChatBubble time="10:41">✅ ¡Turno confirmado!{"\n\n"}📋 Control{"\n"}🗓️ {APPOINTMENT_DAY}, <span data-time>{slot.time}</span> hs</ChatBubble>
+    </div>
+  </div>
+  <div
+    role="group"
+    aria-label={`Elegí un horario para el turno del ${APPOINTMENT_DAY}`}
+    class="relative z-2 grid flex-none grid-cols-3 gap-[8px] border-t border-border bg-portal px-[14px] pt-[12px] pb-[34px]"
+  >
+    {
+      CHAT_SLOTS.map(({ number, time }, i) => (
+        <button
+          type="button"
+          disabled
+          data-slot-index={i}
+          aria-pressed={i === DEFAULT_SLOT ? "true" : "false"}
+          class="group flex h-[calc(52px/min(1,var(--u)))] items-center justify-center gap-[7px] rounded-[26px] bg-white text-[17px] font-semibold tracking-[-0.01em] tabular-nums shadow-[0_0_0_1.5px_var(--color-brand),0_3px_8px_rgb(0_0_0/0.08)] transition-[transform,background-color] duration-200 ease-out hover:not-aria-pressed:bg-mint-faint active:scale-96 active:duration-100 aria-pressed:bg-brand aria-pressed:text-white motion-reduce:active:scale-100"
+        >
+          <span aria-hidden="true" class="text-[13px] font-medium text-muted-foreground group-aria-pressed:text-white">{number}</span>
+          {time}
+        </button>
+      ))
+    }
+  </div>
+</div>

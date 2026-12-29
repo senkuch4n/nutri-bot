@@ -1,0 +1,16 @@
+---
+/** La frase gris que acompaña a un título protagonista: el hero y el precio. */
+import type { Phrase } from "../../data/statement.ts";
+import Words from "./Words.astro";
+
+interface Props {
+  text: Phrase;
+  /** Tamaño, separación y ancho. */
+  class: string;
+  introFrom?: number;
+}
+
+const { text, class: className, introFrom } = Astro.props;
+---
+
+<p class:list={["font-medium text-balance text-statement", className]}><Words phrase={text} introFrom={introFrom} /></p>

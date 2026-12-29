@@ -1,0 +1,156 @@
+/* Solo landing/src: sin esto, Tailwind busca clases en todo el proyecto y el resultado cambia según la copia. */
+@import "tailwindcss" source("..");
+@import "./film.css";
+@import "./materials.css";
+@import "./statement.css";
+@import "./closing.css";
+
+/* Tokens del sistema de diseño de Numa (los mismos valores que usa el panel). */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-foreground: #1d1d1f;
+  --color-muted-foreground: #636366;
+  --color-muted-vibrant: #48484a;
+  /* La parte gris de las frases grandes (el tono de placeholder del panel). */
+  --color-statement: #6e6e73;
+  --color-border: #e5e5ea;
+  --color-secondary: #ededf0;
+  --color-grouped: #f5f5f7;
+  --color-canvas: #f6f5f8;
+  --color-field: #ebe9ec;
+  --color-portal: #fbfaf7;
+  --color-success: #1e7a34;
+  --color-success-muted: #e8f5ec;
+  --color-ink: hsl(240 3.3% 11.8%);
+  --color-ink-hover: hsl(240 3% 24%);
+  --color-bezel: #0a0a0a;
+  /* Violeta de Arzium: se usa solo en el cierre. */
+  --color-violet: #4b05f8;
+  --color-violet-hover: #5f22fb;
+
+  /* Verde de marca: todo sale de un solo matiz. */
+  --color-brand: oklch(0.48 0.11 var(--hue));
+  --color-brand-soft: oklch(0.48 0.11 var(--hue) / 0.12);
+  --color-mint: oklch(0.915 0.05 var(--hue));
+  --color-mint-ink: oklch(0.31 0.065 var(--hue));
+  --color-mint-faint: oklch(0.972 0.01 var(--hue));
+
+  /* Superficies suaves del panel */
+  --color-panel: #fcfbfd;
+  --color-cell: #f7f6f8;
+  --color-trough: #f1f1f3;
+  --color-missed: #f9d3cf;
+  --color-missed-ink: #7a2a24;
+
+  --text-callout: 0.875rem;
+  --text-callout--line-height: 1.25rem;
+  --text-callout--letter-spacing: -0.006em;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.375rem;
+  --text-body--letter-spacing: -0.009em;
+  --text-body-lg: 1.0625rem;
+  --text-body-lg--line-height: 1.5rem;
+  --text-body-lg--letter-spacing: -0.013em;
+
+  --shadow-card: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-thumb: 0 3px 8px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+  --shadow-panel: 0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.04);
+
+  --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+:root {
+  --hue: 158;
+  /* Escala del diseño. El script la ajusta al tamaño de la pantalla. */
+  --u: 1;
+}
+
+/* La misma cuenta de scripts/viewport.ts, para que el primer cuadro ya tenga la escala final. */
+@supports (width: calc(1px * tan(atan2(100vw, 1440px)))) {
+  :root {
+    --u: clamp(0.56, min(tan(atan2(100vw, 1440px)), tan(atan2(100svh, 860px))), 1.5);
+  }
+  @media (max-width: 760px), (max-width: 1024px) and (orientation: portrait) {
+    :root {
+      --u: clamp(0.7, min(tan(atan2(100vw, 390px)), tan(atan2(100svh, 800px))), 1.35);
+    }
+  }
+}
+
+/* Celulares y tabletas en vertical: el título arriba y la escena debajo. */
+@custom-variant tall {
+  @media (max-width: 760px), (max-width: 1024px) and (orientation: portrait) {
+    @slot;
+  }
+}
+
+/* Medidas de diseño que escalan con la pantalla: `mt-u-22` son 22 px a escala 1. */
+@utility text-u-* {
+  font-size: calc(--value(number) * 1px * var(--u));
+}
+@utility mt-u-* {
+  margin-top: calc(--value(number) * 1px * var(--u));
+}
+@utility pt-u-* {
+  padding-top: calc(--value(number) * 1px * var(--u));
+}
+@utility w-u-* {
+  width: calc(--value(number) * 1px * var(--u));
+}
+@utility max-w-u-* {
+  max-width: calc(--value(number) * 1px * var(--u));
+}
+/* Distancia desde el centro vertical de la pantalla hacia arriba (pt) o hacia abajo (pb). */
+@utility pt-mid-* {
+  padding-top: calc(50svh - --value(number) * 1px * var(--u));
+}
+@utility pb-mid-* {
+  padding-bottom: calc(50svh - --value(number) * 1px * var(--u));
+}
+
+@utility icon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    line-height: normal;
+  }
+  body {
+    background: #fff;
+    color: var(--color-foreground);
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-foreground);
+    outline-offset: 3px;
+  }
+  h1,
+  h2 {
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    line-height: 1;
+    text-wrap: balance;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --color-muted-foreground: #48484a;
+    --color-statement: #48484a;
+    --color-border: #c7c7cc;
+  }
+}

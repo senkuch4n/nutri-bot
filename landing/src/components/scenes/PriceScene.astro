@@ -1,0 +1,20 @@
+---
+import { links, monthlyPrice } from "../../config/site.ts";
+import LinkButton from "../shared/LinkButton.astro";
+import Lead from "./Lead.astro";
+import Scene from "./Scene.astro";
+import Words from "./Words.astro";
+---
+
+<Scene id="precio" class="flex flex-col items-center pt-[max(4.5rem,calc(50svh-372px*var(--u)))] text-center tall:pt-u-84">
+  <h2 class="text-u-44 tracking-[-0.035em] tall:text-u-30">
+    <Words phrase="Todo Numa." />
+    <strong class="block text-u-196 leading-[0.96] font-bold tracking-[-0.06em] tall:text-u-90"><Words phrase={monthlyPrice} /></strong>
+    <span class="text-statement"><Words phrase="por mes" /></span>
+  </h2>
+  <Lead class="mt-u-10 text-u-26 tracking-[-0.022em] tall:text-u-19" text="WhatsApp, turnos, pagos, pacientes, planes, asistente y avisos." />
+  <div class="mt-u-18 flex items-center justify-center gap-2" data-word>
+    <LinkButton href={links.signUp} variant="primary" size="large">Creá tu cuenta</LinkButton>
+    <LinkButton href={links.logIn} variant="plain" size="large">Ingresar</LinkButton>
+  </div>
+</Scene>

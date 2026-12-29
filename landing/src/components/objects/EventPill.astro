@@ -1,0 +1,37 @@
+---
+import type { CalendarEvent, Service } from "../../data/calendar.ts";
+import { people } from "../../data/people.ts";
+import Icon from "../shared/Icon.astro";
+
+interface Props {
+  event: CalendarEvent;
+  part?: string;
+  class?: string;
+  /** El horario es el que se elige en el chat. */
+  live?: boolean;
+}
+
+const { event, part, class: className, live = false } = Astro.props;
+const serviceColor: Record<Service, string> = { checkup: "#1E7A34", first: "#0066CC", followUp: "#8944AB" };
+const tones = {
+  booked: "bg-mint text-mint-ink",
+  done: "bg-white text-bezel shadow-[0_1px_2px_rgb(0_0_0/0.06)]",
+  missed: "bg-missed text-missed-ink",
+};
+---
+
+<div
+  data-part={part}
+  style={`--service:${serviceColor[event.service]}`}
+  class:list={["flex h-[28px] items-center gap-[6px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap", tones[event.status], className]}
+>
+  {
+    event.status === "booked" ? (
+      <i class="mx-[2px] size-[8px] flex-none rounded-full bg-(--service)" />
+    ) : (
+      <Icon name={event.status === "done" ? "check" : "cross"} class="text-[12px] text-(--service) [stroke-width:3]" />
+    )
+  }
+  <span class="overflow-hidden text-ellipsis">{people[event.person].name}</span>
+  <time class="ml-auto font-normal tabular-nums opacity-80" data-time={live || undefined}>{event.time}</time>
+</div>

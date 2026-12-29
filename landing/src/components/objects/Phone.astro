@@ -1,0 +1,32 @@
+---
+import Mark from "../shared/Mark.astro";
+import ChatScreen from "./ChatScreen.astro";
+import DepositScreen from "./DepositScreen.astro";
+import PortalScreen from "./PortalScreen.astro";
+
+// El canto metálico: capas finas apiladas hacia atrás. Cada una es otra pantalla entera para la placa de
+// video: de frente alcanzan cuatro, y las demás se prenden solo cuando el celular pasa de costado.
+const edges = Array.from({ length: 12 }, (_, i) => ({ z: ((12 - i) * -1.6).toFixed(1), always: i === 11 || i % 4 === 0 }));
+---
+
+<div
+  data-part="phone"
+  data-static
+  class="object pointer-events-auto mt-[-400px] ml-[-195px] h-[800px] w-[390px] rounded-[62px] [transform:translate3d(calc(405px*var(--u)),calc(38px*var(--u)),calc(150px*var(--u)))_rotateX(5deg)_rotateY(-21deg)_rotateZ(3deg)_scale(calc(.93*var(--u)))] tall:[transform:translate3d(calc(0px*var(--u)),calc(449px*var(--u)-max(0px,422px*var(--u)-50svh)),calc(60px*var(--u)))_rotateX(6deg)_rotateY(-9deg)_rotateZ(1.5deg)_scale(calc(.86*var(--u)))]"
+>
+  {edges.map(({ z, always }) => <i class="phone-edge" data-side={!always || undefined} style={`transform:translateZ(${z}px)`} />)}
+  <div class="phone-back" aria-hidden="true">
+    <Mark size={96} class="opacity-90" />
+    <i class="phone-lens"></i>
+    <i class="phone-lens"></i>
+  </div>
+  <div class="phone-front">
+    <div class="relative isolate h-full overflow-hidden rounded-[59px] border-8 border-bezel bg-white">
+      <ChatScreen />
+      <DepositScreen />
+      <PortalScreen />
+      <i class="absolute top-[11px] left-1/2 z-5 ml-[-56px] h-[32px] w-[112px] rounded-full bg-bezel"></i>
+      <i class="phone-glass" data-part="glass"></i>
+    </div>
+  </div>
+</div>

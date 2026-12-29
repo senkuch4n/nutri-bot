@@ -1,0 +1,45 @@
+---
+import { templates } from "../../data/panel.ts";
+import Icon from "../shared/Icon.astro";
+import PanelShell from "../shared/PanelShell.astro";
+import Pill from "../shared/Pill.astro";
+import Plate from "../shared/Plate.astro";
+
+const columns = "grid grid-cols-[1fr_1.5fr] items-center px-[24px]";
+---
+
+<Plate part="templates" class="mt-[-450px] ml-[-450px] h-[900px] w-[900px] tall:mt-[-430px] tall:ml-[-215px] tall:h-[860px] tall:w-[430px]">
+  <PanelShell class="px-[30px] py-[26px] tall:px-[16px] tall:py-[18px]">
+    <div class="mb-[18px] flex h-[44px] items-center justify-between text-[14px] tall:mb-[14px]">
+      <p class="text-[28px] font-medium tracking-[-0.021em]">Plantillas</p>
+      <Pill tone="ink" class="h-[40px] px-[16px] tall:w-[40px] tall:justify-center tall:px-0">
+        <Icon name="plus" class="text-[16px]" /><span class="tall:hidden">Nueva plantilla</span>
+      </Pill>
+    </div>
+    <p class="mt-[-8px] mb-[20px] text-[15px] text-muted-foreground tall:mt-[-4px] tall:text-[14px]">{templates.description}</p>
+    <div class="mb-[22px] inline-grid auto-cols-fr grid-flow-col rounded-full bg-secondary p-[2px] text-center text-[13px]">
+      {
+        templates.tabs.map((tab, i) => (
+          <span class:list={["rounded-full px-[20px] py-[9px]", i === 0 ? "bg-white font-semibold shadow-[0_3px_8px_rgb(0_0_0/0.12)]" : "font-medium"]}>{tab}</span>
+        ))
+      }
+    </div>
+    <div class="overflow-hidden rounded-[16px] text-[15px] shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.04)]">
+      <div class={`${columns} h-[44px] bg-panel text-[13px] font-medium text-muted-foreground tall:hidden`}><span>Plantilla</span><span>Notas</span></div>
+      {
+        templates.rows.map(({ name, notes, selected }) => (
+          <div
+            class:list={[
+              columns,
+              "h-[80px] border-t border-border tall:h-[72px] tall:grid-cols-1 tall:content-center tall:gap-[2px] tall:px-[18px]",
+              selected && "bg-[oklch(0.97_0.015_var(--hue))]",
+            ]}
+          >
+            <span class="font-medium">{name}</span>
+            <span class="text-muted-foreground tall:text-[13px]">{notes}</span>
+          </div>
+        ))
+      }
+    </div>
+  </PanelShell>
+</Plate>

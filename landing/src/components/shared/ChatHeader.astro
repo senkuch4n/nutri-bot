@@ -1,0 +1,14 @@
+---
+import { office } from "../../data/messages.ts";
+import Avatar from "./Avatar.astro";
+import Icon from "./Icon.astro";
+---
+
+<div class="flex flex-none items-center gap-[10px] border-b border-border px-[16px] pt-[4px] pb-[10px] tall:pb-[8px]">
+  <Icon name="chevronLeft" class="ml-[-6px] text-[22px]" />
+  <Avatar person="lucia" class="size-[38px]" />
+  <div>
+    <p class="text-[16px] font-semibold tracking-[-0.01em]">{office.name}</p>
+    <p class="text-[12.5px] text-muted-foreground">{office.owner}</p>
+  </div>
+</div>

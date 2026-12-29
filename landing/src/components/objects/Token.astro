@@ -1,0 +1,34 @@
+---
+/** La píldora que viaja por toda la película, y la moneda de la seña. 100 px de alto por diseño. */
+import { DEPOSIT } from "../../data/people.ts";
+import { CHAT_SLOTS, DEFAULT_SLOT, PATIENT } from "../../scripts/slot.ts";
+import Avatar from "../shared/Avatar.astro";
+import Icon from "../shared/Icon.astro";
+
+const slot = CHAT_SLOTS[DEFAULT_SLOT]!;
+const label = "absolute top-[-30px] right-0 flex items-center gap-[10px] leading-[60px] whitespace-nowrap tabular-nums";
+---
+
+<div class="object size-0 text-[42px] font-medium tracking-[-0.02em] text-mint-ink" data-part="token" aria-hidden="true">
+  <i data-part="token-shadow" class="absolute top-[-50px] left-[-50px] size-[100px] rounded-full bg-[oklch(0.36_0.09_var(--hue))] opacity-0 blur-[22px]"></i>
+  <i data-part="cap-left" class="token-skin left-[-1px] w-[51px] rounded-l-[50px]"></i>
+  <i data-part="cap-middle" class="token-skin left-[-50px] w-[100px]"></i>
+  <i data-part="cap-right" class="token-skin right-[-1px] w-[51px] rounded-r-[50px]"></i>
+  <span data-part="token-number" class="absolute top-[-30px] left-[-40px] w-[80px] text-center leading-[60px]" data-number>{slot.number}</span>
+  <span data-part="token-lead" class="absolute top-[-37px] left-[-37px] size-[74px]">
+    <i data-part="token-dot" class="absolute inset-0 rounded-full bg-success"></i>
+    <Avatar person="sofia" class="size-[74px]" part="token-avatar" />
+  </span>
+  <span data-part="token-name" class="absolute top-[-30px] left-0 origin-left leading-[60px] whitespace-nowrap">{PATIENT}</span>
+  <!-- El orden es el de LABELS en scripts/token-path.ts. -->
+  <span data-part="token-label" class={`${label} font-normal`} data-time>{slot.time}</span>
+  <span data-part="token-label" class={`${label} font-normal`}>Esperando pago</span>
+  <span data-part="token-label" class={`${label} font-semibold`}><Icon name="check" class="[stroke-width:3.2]" />Seña cobrada</span>
+  <span data-part="token-label" class={`${label} font-normal`}>Su plan</span>
+  <span data-part="token-label" class={`${label} font-normal`}>{DEPOSIT}</span>
+  <span data-part="token-label" class={`${label} font-normal`}>En proceso</span>
+</div>
+
+<div class="object size-0" data-part="coin" aria-hidden="true">
+  <span class="coin px-[30px] py-[16px] text-[34px] font-semibold tracking-[-0.02em] tabular-nums">{DEPOSIT}</span>
+</div>
