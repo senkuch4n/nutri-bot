@@ -7,7 +7,10 @@ import {
   type AppointmentListInput,
   appointmentPaymentText,
   buildAppointmentListRows,
-  countAppointmentCards,
+  countAppointmentsByStatus,
+  appointmentPageForToday,
+  groupAppointmentRowsByDay,
+  paginateAppointmentDays,
   DEFAULT_APPOINTMENT_LIST_FILTERS,
   matchesAppointmentFilters,
   parseAppointmentListFilters,
@@ -277,21 +280,67 @@ describe("buildAppointmentListRows", () => {
   });
 });
 
-describe("countAppointmentCards", () => {
-  it("counts the HU scenario with the default filters", () => {
-    const shown = rows.filter((r) => matchesAppointmentFilters(r, DEFAULT_APPOINTMENT_LIST_FILTERS));
-    expect(countAppointmentCards(shown)).toEqual({ total: 4, pending: 1, completed: 1, cancelled: 1, unclosed: 1 });
+describe("countAppointmentsByStatus", () => {
+  it("matches what the list shows for each status", () => {
+    const counts = countAppointmentsByStatus(rows, DEFAULT_APPOINTMENT_LIST_FILTERS);
+    for (const status of Object.keys(counts) as (keyof typeof counts)[]) {
+      const shown = rows.filter((r) => matchesAppointmentFilters(r, { ...DEFAULT_APPOINTMENT_LIST_FILTERS, status }));
+      expect(counts[status], status).toBe(shown.length);
+    }
+    expect(counts).toMatchObject({ all: 6, upcoming: 1, unclosed: 1, completed: 1 });
   });
 
-  it("never counts automatic deposit cancellations as cancelled", () => {
-    const shown = rows.filter((r) =>
-      matchesAppointmentFilters(r, { ...DEFAULT_APPOINTMENT_LIST_FILTERS, status: "cancelled" }),
+  it("ignores the chosen status but respects the other filters", () => {
+    const base = countAppointmentsByStatus(rows, DEFAULT_APPOINTMENT_LIST_FILTERS);
+    expect(countAppointmentsByStatus(rows, { ...DEFAULT_APPOINTMENT_LIST_FILTERS, status: "completed" })).toEqual(base);
+    expect(countAppointmentsByStatus(rows, { ...DEFAULT_APPOINTMENT_LIST_FILTERS, query: "ana" }).all).toBe(1);
+  });
+});
+
+describe("groupAppointmentRowsByDay", () => {
+  it("groups consecutive rows by the professional's local day", () => {
+    const at = (id: string, iso: string) => ({ ...rows[0]!, id, startsAt: new Date(iso) });
+    const days = groupAppointmentRowsByDay(
+      // 01:30Z del 25 todavía es 24 en Argentina.
+      [at("a", "2026-12-24T12:00:00Z"), at("b", "2026-12-25T01:30:00Z"), at("c", "2026-12-28T12:00:00Z")],
+      "America/Argentina/Buenos_Aires",
+      "2026-12-24",
     );
-    expect(countAppointmentCards(shown)).toEqual({ total: 0, pending: 0, completed: 0, cancelled: 1, unclosed: 0 });
+    expect(days.map((d) => [d.dayKey, d.day, d.weekday, d.label, d.isToday, d.rows.map((r) => r.id)])).toEqual([
+      ["2026-12-24", "24", "Jue", "Jueves, 24 de diciembre", true, ["a", "b"]],
+      ["2026-12-28", "28", "Lun", "Lunes, 28 de diciembre", false, ["c"]],
+    ]);
   });
 
-  it("returns zeros for an empty month", () => {
-    expect(countAppointmentCards([])).toEqual({ total: 0, pending: 0, completed: 0, cancelled: 0, unclosed: 0 });
+  it("returns no days without rows", () => {
+    expect(groupAppointmentRowsByDay([], "America/Argentina/Buenos_Aires", "2026-12-24")).toEqual([]);
+  });
+});
+
+describe("paginateAppointmentDays", () => {
+  const day = (dayKey: string, count: number) => ({
+    dayKey, day: "", weekday: "", label: "", isToday: false,
+    rows: Array.from({ length: count }, (_, i) => ({ ...rows[0]!, id: `${dayKey}-${i}` })),
+  });
+  const keys = (pages: ReturnType<typeof paginateAppointmentDays>) => pages.map((p) => p.map((d) => d.dayKey));
+
+  it("fills each page with whole days up to the size", () => {
+    const pages = paginateAppointmentDays([day("2026-12-01", 8), day("2026-12-02", 12), day("2026-12-03", 1)], 20);
+    expect(keys(pages)).toEqual([["2026-12-01", "2026-12-02"], ["2026-12-03"]]);
+  });
+
+  it("never splits a day, even when it exceeds the size on its own", () => {
+    const pages = paginateAppointmentDays([day("2026-12-01", 5), day("2026-12-02", 25), day("2026-12-03", 5)], 20);
+    expect(keys(pages)).toEqual([["2026-12-01"], ["2026-12-02"], ["2026-12-03"]]);
+    expect(pages[1]![0]!.rows).toHaveLength(25);
+  });
+
+  it("opens on today, or the next day with appointments, or the most recent one", () => {
+    const pages = paginateAppointmentDays([day("2026-12-01", 20), day("2026-12-10", 20), day("2026-12-20", 20)], 20);
+    expect(appointmentPageForToday(pages, "2026-12-10")).toBe(2);
+    expect(appointmentPageForToday(pages, "2026-12-11")).toBe(3);
+    expect(appointmentPageForToday(pages, "2026-12-31")).toBe(3);
+    expect(appointmentPageForToday([], "2026-12-10")).toBe(1);
   });
 });
 
@@ -386,7 +435,6 @@ describe("filters in the URL", () => {
 
 describe("APPOINTMENT_LIST_TEXT helpers", () => {
   it("formats the small parametrized texts", () => {
-    expect(APPOINTMENT_LIST_TEXT.cards.unclosed(2)).toBe("2 sin cerrar");
     expect(APPOINTMENT_LIST_TEXT.emptyMonth("diciembre")).toBe("No hay turnos en diciembre");
     expect(APPOINTMENT_LIST_TEXT.toast.completed("Carla")).toBe("Turno de Carla marcado como completado");
     expect(APPOINTMENT_LIST_TEXT.filtersLabel(0)).toBe("Filtros");

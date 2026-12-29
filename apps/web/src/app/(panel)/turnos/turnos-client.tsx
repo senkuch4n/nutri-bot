@@ -1,44 +1,53 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarX, ChevronLeft, ChevronRight, Plus, SearchX } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarX, Plus, SearchX } from "lucide-react";
 import {
   APPOINTMENT_LIST_TEXT,
+  PAGINATION_TEXT,
   DEFAULT_APPOINTMENT_LIST_FILTERS,
   activeAppointmentFilterCount,
   appointmentListQuery,
+  appointmentPageForToday,
   buildAppointmentListRows,
-  countAppointmentCards,
+  countAppointmentsByStatus,
+  groupAppointmentRowsByDay,
   matchesAppointmentFilters,
   monthName,
   monthTitle,
+  paginateAppointmentDays,
   parseAppointmentListFilters,
   shiftMonthKey,
   type AppointmentListFilters,
-  type AppointmentListRow,
 } from "@nutri-bot/core";
-import { StatCard } from "@/components/stat-card";
+import { Pagination } from "@/components/pagination";
 import { Button, EmptyState } from "@/components/ui";
 import { usePendingDeletions } from "@/lib/deferred-delete";
 import { replaceUrlInRouter } from "@/lib/patient-tab-route";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
 import { appointmentCancelKey, useScheduleAppointmentCancel } from "../appointment-cancel";
 import type { SelectedAppointment } from "../appointment-detail-sheet";
 import { NewAppointmentModal, type ServiceOption } from "../new-appointment-modal";
 import type { TurnosAppointment } from "./data";
 import { toListInput, toSelectedAppointment } from "./appointment-dto";
 import { AppointmentDetailDialog } from "./appointment-detail-dialog";
-import { AppointmentsMobileList } from "./appointments-mobile-list";
-import { AppointmentsTable, type AppointmentRowActions } from "./appointments-table";
-import { TurnosFilters } from "./turnos-filters";
+import { AppointmentStatusCards } from "./appointment-status-cards";
+import { AppointmentsList } from "./appointments-list";
+import { STATUS_OPTIONS, TurnosFilters } from "./turnos-filters";
 
 const T = APPOINTMENT_LIST_TEXT;
 
-/** ‹ › del selector de mes: chico y discreto (44 px de objetivo táctil con puntero grueso). */
+/** ← → del mes, como los del calendario: la flecha se corre hacia donde va. */
 const monthNavButton =
-  "relative inline-flex size-8 items-center justify-center rounded-full text-muted-foreground press-none touch-target transition-colors duration-hover hover:bg-overlay-hover hover:text-foreground pressed:bg-overlay-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+  "group relative inline-flex size-10 items-center justify-center rounded-full bg-secondary press-sm touch-target transition-colors duration-hover hover:bg-secondary/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const NUDGE = "size-4 transition-transform duration-200 ease-out-soft motion-reduce:transform-none";
+/** Lo que dura la entrada escalonada de la primera carga (globals.css, .home-enter). */
+const INTRO_MS = 1300;
+/** Turnos por página, en días completos. Los totales, los filtros y la búsqueda son siempre sobre todo el mes. */
+const PAGE_SIZE = 20;
 
 /** T15: mientras la cancelación con "Deshacer" está pendiente, el turno se ve como cancelado. */
 function withPendingCancel(a: TurnosAppointment, pending: ReadonlySet<string>): TurnosAppointment {
@@ -51,8 +60,8 @@ function turnosHref(month: string, currentMonth: string, filters: AppointmentLis
   return q ? `/turnos?${q}` : "/turnos";
 }
 
-/** HU-021 (SDD 7.1 + V1). Pantalla "Turnos": encabezado con mes y «Filtros», tarjetas y lista del mes. Toda
- *  la derivación es de core. */
+/** HU-021. Pantalla "Turnos": encabezado con mes y «Filtros», tarjetas que filtran por estado y los turnos del
+ *  mes por día. Toda la derivación es de core. */
 export function TurnosClient({
   appointments,
   month,
@@ -83,6 +92,13 @@ export function TurnosClient({
   const searchParams = useSearchParams();
   const wide = useMediaQuery("(min-width: 640px)", true);
   const [creating, setCreating] = useState(false);
+  const [createOrigin, setCreateOrigin] = useState<HTMLElement | null>(null);
+  // La entrada escalonada es solo de la primera carga; después la lista entra desde un lado.
+  const [intro, setIntro] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setIntro(false), INTRO_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // T10: estado, pago y servicio salen de la URL (fuente de verdad). El buscador usa estado local (para
   // no mover el cursor) y escribe la URL en cada cambio.
@@ -114,8 +130,51 @@ export function TurnosClient({
   );
   const filters: AppointmentListFilters = { ...urlFilters, query };
   const filtered = rows.filter((r) => matchesAppointmentFilters(r, filters));
-  const cards = countAppointmentCards(filtered);
+  const counts = countAppointmentsByStatus(rows, filters);
+  const pages = paginateAppointmentDays(groupAppointmentRowsByDay(filtered, tz, todayKey), PAGE_SIZE);
+  // La página elegida vale para esta lista: con otro mes, filtro o búsqueda se vuelve a la inicial.
+  const listKey = turnosHref(month, currentMonth, filters);
+  const [chosenPage, setChosenPage] = useState<{ listKey: string; page: number } | null>(null);
+  const page =
+    chosenPage?.listKey === listKey ? Math.min(chosenPage.page, Math.max(1, pages.length))
+    : month === currentMonth ? appointmentPageForToday(pages, todayKey)
+    : 1;
+  const days = pages[page - 1] ?? [];
+  const listRef = useRef<HTMLDivElement>(null);
+  const scrollToList = useRef(false);
+  // Las páginas están al pie: la nueva se lee desde arriba.
+  useEffect(() => {
+    if (!scrollToList.current) return;
+    scrollToList.current = false;
+    const list = listRef.current;
+    if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: "start" });
+  }, [page]);
   const filtering = activeAppointmentFilterCount(filters) > 0 || query.trim() !== "";
+
+  // De qué lado entra la lista al cambiar de mes o de estado (nulo hasta el primer cambio), y el título, solo con el mes.
+  const status = filters.status;
+  const [seen, setSeen] = useState<{ month: string; status: typeof status; from: string | null; titleFrom: string | null }>({
+    month,
+    status,
+    from: null,
+    titleFrom: null,
+  });
+  if (seen.month !== month || seen.status !== status) {
+    const monthChanged = seen.month !== month;
+    const forward = monthChanged ? month > seen.month : STATUS_OPTIONS.indexOf(status) > STATUS_OPTIONS.indexOf(seen.status);
+    setSeen({
+      month,
+      status,
+      from: forward ? "2rem" : "-2rem",
+      titleFrom: monthChanged ? (forward ? "1.25rem" : "-1.25rem") : seen.titleFrom,
+    });
+  }
+
+  function goToPage(next: number) {
+    scrollToList.current = true;
+    setSeen((s) => ({ ...s, from: next > page ? "2rem" : "-2rem" }));
+    setChosenPage({ listKey, page: next });
+  }
 
   function writeFilters(next: AppointmentListFilters) {
     replaceUrlInRouter(turnosHref(month, currentMonth, next));
@@ -146,9 +205,6 @@ export function TurnosClient({
     setSelectedId(id);
   }
 
-  // Vino / No vino / Registrar pago se hacen desde el detalle (2026-10-31); la fila solo lo abre.
-  const rowActions: AppointmentRowActions = { onOpen: openDetail };
-
   const title = monthTitle(month);
   const prevMonth = shiftMonthKey(month, -1);
   const nextMonth = shiftMonthKey(month, 1);
@@ -156,7 +212,10 @@ export function TurnosClient({
   const newAppointmentButton = (
     <Button
       className="rounded-full bg-foreground text-background hover:bg-foreground/85 pressed:bg-foreground/75"
-      onClick={() => setCreating(true)}
+      onClick={(e) => {
+        setCreateOrigin(e.currentTarget);
+        setCreating(true);
+      }}
     >
       <Plus aria-hidden />
       {T.newAppointment}
@@ -168,17 +227,23 @@ export function TurnosClient({
       <header className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
           <h1 className="text-title-1 font-medium">{T.title}</h1>
-          <nav aria-label={T.monthNav.label} className="flex items-center">
+          <nav aria-label={T.monthNav.label} className="flex items-center gap-1">
             <Link
               href={turnosHref(prevMonth, currentMonth, filters)}
               className={monthNavButton}
               aria-label={T.monthNav.prev(monthTitle(prevMonth))}
               title="Mes anterior"
             >
-              <ChevronLeft className="size-4" strokeWidth={2} aria-hidden />
+              <ArrowLeft className={cn(NUDGE, "group-hover:-translate-x-0.5 group-active:-translate-x-1")} aria-hidden />
             </Link>
-            <h2 className="min-w-32 text-center text-subheadline tabular-nums text-muted-foreground" aria-live="polite">
-              {title}
+            <h2 className="min-w-36 text-center text-callout font-medium tabular-nums" aria-live="polite">
+              <span
+                key={month}
+                className={cn("inline-block", seen.titleFrom && "home-swap")}
+                style={{ "--from": seen.titleFrom } as CSSProperties}
+              >
+                {title}
+              </span>
             </h2>
             <Link
               href={turnosHref(nextMonth, currentMonth, filters)}
@@ -186,7 +251,7 @@ export function TurnosClient({
               aria-label={T.monthNav.next(monthTitle(nextMonth))}
               title="Mes siguiente"
             >
-              <ChevronRight className="size-4" strokeWidth={2} aria-hidden />
+              <ArrowRight className={cn(NUDGE, "group-hover:translate-x-0.5 group-active:translate-x-1")} aria-hidden />
             </Link>
           </nav>
         </div>
@@ -203,45 +268,43 @@ export function TurnosClient({
         </div>
       </header>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard
-          label={T.cards.total}
-          value={cards.total}
-          caption={cards.unclosed > 0 ? T.cards.unclosed(cards.unclosed) : undefined}
-          primary
-        />
-        <StatCard label={T.cards.pending} value={cards.pending} />
-        <StatCard label={T.cards.completed} value={cards.completed} />
-        <StatCard label={T.cards.cancelled} value={cards.cancelled} />
-      </div>
+      <AppointmentStatusCards
+        counts={counts}
+        status={status}
+        onChange={(next) => writeFilters({ ...filters, status: next })}
+      />
 
       <section aria-label={T.tableCaption(title)}>
         {/* El contador ya no se ve en la pantalla (vive en el pie de «Filtros»), pero se sigue anunciando. */}
         <p className="sr-only" aria-live="polite">
           {T.count(filtered.length)}
+          {pages.length > 1 ? ` · ${PAGINATION_TEXT.status(page, pages.length)}` : null}
         </p>
 
-        {filtered.length === 0 ? (
-          <div className="border-t border-border/60">
-            {filtering ? (
-              <EmptyState
-                icon={SearchX}
-                title={T.noMatches}
-                action={
-                  <Button variant="tinted" size="lg" onClick={showAll}>
-                    {T.seeAll}
-                  </Button>
-                }
-              />
-            ) : (
-              <EmptyState icon={CalendarX} title={T.emptyMonth(monthName(month))} action={newAppointmentButton} />
-            )}
-          </div>
-        ) : wide ? (
-          <AppointmentsTable rows={filtered} caption={T.tableCaption(title)} actions={rowActions} />
-        ) : (
-          <AppointmentsMobileList rows={filtered} onOpen={openDetail} />
-        )}
+        <div
+          // Otro mes, otro estado u otra página es otra lista: entra entera desde su lado.
+          key={`${month}:${status}:${page}`}
+          ref={listRef}
+          className={cn("scroll-mt-6", seen.from && "home-swap")}
+          style={{ "--from": seen.from } as CSSProperties}
+        >
+          {days.length > 0 ? (
+            <AppointmentsList days={days} intro={intro && seen.from === null} onOpen={openDetail} />
+          ) : filtering ? (
+            <EmptyState
+              icon={SearchX}
+              title={T.noMatches}
+              action={
+                <Button variant="secondary" onClick={showAll}>
+                  {T.seeAll}
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState icon={CalendarX} title={T.emptyMonth(monthName(month))} action={newAppointmentButton} />
+          )}
+        </div>
+        <Pagination page={page} pages={pages.length} onChange={goToPage} className="mt-6" />
       </section>
 
       <NewAppointmentModal
@@ -251,6 +314,7 @@ export function TurnosClient({
         services={services}
         tz={tz}
         todayKey={todayKey}
+        origin={createOrigin}
       />
 
       <AppointmentDetailDialog

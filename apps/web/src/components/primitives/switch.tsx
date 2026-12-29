@@ -17,8 +17,11 @@ const THUMB_TRAVEL = 18
  */
 const Switch = React.forwardRef<
   React.ElementRef<typeof SwitchPrimitives.Root>,
-  React.ComponentPropsWithoutRef<typeof SwitchPrimitives.Root>
->(({ className, checked: checkedProp, defaultChecked, onCheckedChange, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof SwitchPrimitives.Root> & {
+    /** "brand": prendido en el verde de la marca en vez del color de acción. */
+    tone?: "primary" | "brand"
+  }
+>(({ className, tone = "primary", checked: checkedProp, defaultChecked, onCheckedChange, ...props }, ref) => {
   const [checked, setChecked] = useControllableState({
     prop: checkedProp,
     defaultProp: defaultChecked ?? false,
@@ -29,7 +32,8 @@ const Switch = React.forwardRef<
   return (
     <SwitchPrimitives.Root
       className={cn(
-        "group/switch peer relative inline-flex h-[1.625rem] w-[2.75rem] shrink-0 cursor-pointer items-center rounded-full p-0.5 touch-target transition-colors duration-content ease-out-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input",
+        "group/switch peer relative inline-flex h-[1.625rem] w-[2.75rem] shrink-0 cursor-pointer items-center rounded-full p-0.5 touch-target transition-colors duration-content ease-out-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40 data-[state=unchecked]:bg-input",
+        tone === "brand" ? "data-[state=checked]:bg-[var(--brand)]" : "data-[state=checked]:bg-primary",
         className
       )}
       checked={checked}

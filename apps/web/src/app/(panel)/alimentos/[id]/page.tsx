@@ -1,13 +1,16 @@
+import type { CSSProperties } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ChevronLeft } from "lucide-react";
 import { formatKcalOneDecimal, atwaterKcal, kcalDiffersFromAtwater, readFoodNutrients } from "@nutri-bot/core";
 import { getFood, getFoodUsage, listFoodMeasures } from "@nutri-bot/db/domain";
-import { Alert, Badge, Card, PageHeader } from "@/components/ui";
+import { Alert, Card } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { FoodMeasuresCard } from "@/components/food-measures/food-measures-card";
 import { foodGroupLabel } from "@/lib/food-groups";
 import { requirePageContext } from "@/lib/tenant-context";
-import { FoodEnergyCard } from "../food-energy-card";
-import { FoodMainNutrientsCard, FoodMoreNutrients } from "../food-nutrients";
+import { FoodFacts } from "../food-facts";
+import { FoodMainNutrientsCard, FoodMoreNutrients, foodPanelClass } from "../food-nutrients";
 import { OwnFoodForm } from "../own-food-form";
 import { applyAtwaterKcalAction, setFoodActiveAction, updateOwnFoodAction } from "../actions";
 
@@ -47,34 +50,40 @@ export default async function AlimentoPage({ params }: { params: Promise<{ id: s
     "use server";
     await setFoodActiveAction(food.id, !food.active);
   };
-  const description = [foodGroupLabel(food.group), isSara ? "SARA 2" : "Propio", !isSara ? food.reference : null]
-    .filter(Boolean)
-    .join(" · ");
+  const origin = isSara
+    ? "Dato oficial de SARA 2 (Ministerio de Salud, 2022): no se puede editar."
+    : ["Alimento propio", food.reference].filter(Boolean).join(" · ");
 
   return (
-    <div>
-      <PageHeader
-        title={food.name}
-        description={description}
-        back={{ href: "/alimentos", label: "Volver a alimentos" }}
-        action={
-          <div className="flex flex-wrap items-center gap-3">
-            <Badge tone={food.active ? "success" : "neutral"}>{food.active ? "Activo" : "Inactivo"}</Badge>
-            <form action={toggleActive}>
-              <SubmitButton variant="secondary" size="sm" pendingLabel={food.active ? "Desactivando…" : "Activando…"}>
-                {food.active ? "Desactivar" : "Activar"}
-              </SubmitButton>
-            </form>
-          </div>
-        }
-      />
+    <div className="ink-accent">
+      <Link
+        href={isSara ? `/alimentos?alimento=${food.id}` : "/alimentos"}
+        className="-ml-1 mb-3 inline-flex min-h-11 items-center gap-0.5 rounded-md pr-2 text-callout text-[var(--brand)] press-none pressed:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <ChevronLeft className="size-4" strokeWidth={2} aria-hidden />
+        Alimentos
+      </Link>
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0 max-w-3xl">
+          <p className="text-callout text-muted-foreground">{foodGroupLabel(food.group)}</p>
+          <h1 className="mt-0.5 text-balance text-title-1 font-medium">{food.name}</h1>
+          <p className="mt-1.5 text-subheadline text-muted-foreground">
+            {origin}
+            {inUse ? ` ${usageText(usage)}.` : null}
+          </p>
+        </div>
+        <form action={toggleActive}>
+          <SubmitButton
+            variant="secondary"
+            className="rounded-full"
+            pendingLabel={food.active ? "Desactivando…" : "Activando…"}
+          >
+            {food.active ? "Desactivar" : "Activar"}
+          </SubmitButton>
+        </form>
+      </header>
 
-      <div className="mb-6 max-w-3xl space-y-3">
-        {isSara ? (
-          <Alert tone="info">
-            Dato oficial de SARA 2 (Ministerio de Salud, 2022). No se puede editar.
-          </Alert>
-        ) : null}
+      <div className="mb-6 max-w-3xl space-y-3 empty:hidden">
         {kcalDiffers ? (
           <Alert
             tone="warning"
@@ -97,36 +106,45 @@ export default async function AlimentoPage({ params }: { params: Promise<{ id: s
         {food.active ? null : (
           <Alert tone="info">Este alimento está inactivo: no aparece al armar planes ni plantillas.</Alert>
         )}
-        {inUse ? <p className="text-sm text-muted-foreground">{usageText(usage)}</p> : null}
       </div>
 
-      {/* HU-018d: medidas caseras, arriba de Energía (editable también en SARA 2). */}
-      <FoodMeasuresCard
-        food={{ id: food.id, name: food.name, kcalPer100 }}
-        measures={measures}
-        isSara={isSara}
-        unitHint={food.unitHint}
-      />
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <FoodEnergyCard
-          protein={macros.protein}
-          carbs={macros.carbs}
-          fat={macros.fat}
-          alcohol={macros.alcohol}
-          kcalPer100={kcalPer100}
-          kcalPublished={nutrients?.kcalPublicada ?? null}
-        />
-        <FoodMainNutrientsCard
-          n={{
-            ...macros,
-            saturatedFat: num(food.saturatedFatPer100),
-            fiber: num(food.fiberPer100),
-            addedSugar: num(food.addedSugarPer100),
-            sodiumMg: num(food.sodiumMgPer100),
-            cholesterolMg: num(food.cholesterolMgPer100),
-          }}
-        />
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <section aria-label="Energía" className={`home-enter p-6 sm:p-8 ${foodPanelClass}`}>
+          <FoodFacts
+            breakdown
+            kcalPublished={nutrients?.kcalPublicada ?? null}
+            food={{
+              id: food.id,
+              kcalPer100,
+              proteinPer100: macros.protein,
+              carbsPer100: macros.carbs,
+              fatPer100: macros.fat,
+              alcoholPer100: macros.alcohol,
+              fiberPer100: num(food.fiberPer100),
+              sodiumMgPer100: num(food.sodiumMgPer100),
+            }}
+          />
+        </section>
+        <div className="home-enter space-y-6" style={{ "--i": 1 } as CSSProperties}>
+          {/* HU-018d: medidas caseras (editable también en SARA 2). */}
+          <FoodMeasuresCard
+            food={{ id: food.id, name: food.name, kcalPer100 }}
+            measures={measures}
+            isSara={isSara}
+            unitHint={food.unitHint}
+            className={foodPanelClass}
+          />
+          <FoodMainNutrientsCard
+            n={{
+              ...macros,
+              saturatedFat: num(food.saturatedFatPer100),
+              fiber: num(food.fiberPer100),
+              addedSugar: num(food.addedSugarPer100),
+              sodiumMg: num(food.sodiumMgPer100),
+              cholesterolMg: num(food.cholesterolMgPer100),
+            }}
+          />
+        </div>
       </div>
 
       {nutrients ? (
@@ -136,7 +154,7 @@ export default async function AlimentoPage({ params }: { params: Promise<{ id: s
       ) : null}
 
       {isSara ? null : (
-        <Card title="Editar alimento" className="mt-6 max-w-3xl">
+        <Card title="Editar alimento" className={`mt-6 max-w-3xl ${foodPanelClass}`}>
           <OwnFoodForm
             action={updateOwnFoodAction.bind(null, food.id)}
             submitLabel="Guardar cambios"

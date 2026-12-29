@@ -3,15 +3,16 @@ import {
   MERCADOPAGO_TEXT as MP,
   formatPrice,
   parseServiceReminders,
-  serviceSummaryLine,
+  serviceBotSteps,
   shouldWarnDepositWithoutMercadoPago,
 } from "@nutri-bot/core";
 import { getMercadoPagoConnectionView, getTenantProfessional } from "@nutri-bot/db/domain";
 import { Alert, ButtonLink, EmptyState } from "@/components/ui";
+import { BrandSurface } from "@/components/brand-surface";
 import { listServices } from "@/lib/services";
 import { requirePageContext } from "@/lib/tenant-context";
 import { NewServiceButton } from "./new-service-button";
-import { ServiceSections, type ServiceView } from "./service-card";
+import { ServicesView, type ServiceView } from "./services-view";
 
 export const dynamic = "force-dynamic";
 
@@ -25,22 +26,26 @@ export default async function ServiciosPage() {
   // HU-023: sin cuenta de Mercado Pago "conectada", los servicios con seña no se pueden reservar por WhatsApp.
   const mercadoPagoReady = mp.status === "connected";
 
+  const now = new Date();
   // Solo datos planos al cliente (T9a): textos ya armados, nada de funciones ni componentes.
   const views: ServiceView[] = services.map((s) => {
     const reminders = parseServiceReminders(s.reminders);
     const depositValue = s.depositValue?.toString() ?? null;
     return {
       priceLabel: formatPrice(s.price.toString(), pro.currency),
-      summary: serviceSummaryLine(
+      steps: serviceBotSteps(
         {
+          name: s.name,
+          price: Number(s.price.toString()),
           requiresDeposit: s.requiresDeposit,
           depositKind: s.depositKind,
           depositValue: depositValue === null ? null : Number(depositValue),
           prepInstructions: s.prepInstructions,
+          prepLeadHours: s.prepLeadHours,
           asksReason: s.asksReason,
           reminders,
         },
-        pro.currency,
+        { currency: pro.currency, tz: pro.timezone, now },
       ),
       service: {
         id: s.id,
@@ -63,7 +68,9 @@ export default async function ServiciosPage() {
 
   return (
     // Acento en negro, como la ficha y el resumen (globals.css, .ink-accent).
-    <div className="ink-accent">
+    // Desde lg la pantalla mide lo que el workspace (sidebar-layout.css: su margen y el py-8 de <main>): scrollea la
+    // lista y el detalle queda siempre a la vista.
+    <div className="ink-accent lg:flex lg:h-[calc(100dvh-5.25rem)] lg:min-h-[46rem] lg:flex-col xl:min-h-[38rem]">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <h1 className="text-title-1 font-medium">Servicios</h1>
@@ -84,7 +91,7 @@ export default async function ServiciosPage() {
       ) : null}
 
       {views.length === 0 ? (
-        <div className="rounded-[1.75rem] bg-[#f6f5f8]">
+        <BrandSurface className="home-enter rounded-[1.75rem]">
           <EmptyState
             icon={Tag}
             title="Todavía no hay servicios"
@@ -98,9 +105,9 @@ export default async function ServiciosPage() {
               />
             }
           />
-        </div>
+        </BrandSurface>
       ) : (
-        <ServiceSections services={views} currency={pro.currency} mercadoPagoReady={mercadoPagoReady} />
+        <ServicesView services={views} currency={pro.currency} mercadoPagoReady={mercadoPagoReady} />
       )}
     </div>
   );

@@ -1,18 +1,20 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import AvisosPage from "./page";
 
-const { db, resolveScope, professional } = vi.hoisted(() => ({
+const { db, resolveScope, professional, botStatus } = vi.hoisted(() => ({
   db: {
     patient: { findMany: vi.fn() },
     outboundMessage: { findMany: vi.fn(), groupBy: vi.fn() },
   },
   resolveScope: vi.fn(),
   professional: vi.fn(),
+  botStatus: vi.fn(),
 }));
 vi.mock("@nutri-bot/db", () => ({ prisma: db }));
 vi.mock("@/lib/tenant-context", () => ({ requirePageContext: resolveScope }));
 vi.mock("@nutri-bot/db/domain", () => ({ getTenantProfessional: professional }));
-vi.mock("@/components/ui", () => ({ PageHeader: () => null }));
+vi.mock("@/lib/shell", () => ({ getBotShellStatus: botStatus }));
+vi.mock("./connection-notice", () => ({ ConnectionNotice: () => null }));
 vi.mock("./avisos-view", () => ({ AvisosView: () => null }));
 vi.mock("./broadcast-form", () => ({ BroadcastForm: () => null }));
 
@@ -20,6 +22,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   resolveScope.mockResolvedValue({ userId: "u", tenantId: "legacy-tenant", agendaId: "legacy-agenda", professionalId: 1 });
   professional.mockResolvedValue({ timezone: "UTC", phoneJid: null });
+  botStatus.mockResolvedValue("connected");
 });
 
 it("scopes message rows and totals together and resolves names only among original patients", async () => {
@@ -28,9 +31,13 @@ it("scopes message rows and totals together and resolves names only among origin
   db.outboundMessage.findMany.mockResolvedValue([
     { id: "legacy", toJid, status: "SENT", kind: "REMINDER", body: "Recordatorio", lastError: null, createdAt: new Date() },
   ]);
-  db.outboundMessage.groupBy.mockResolvedValue([{ status: "SENT", _count: { _all: 1 } }]);
-  db.patient.findMany.mockResolvedValueOnce([{ whatsappJid: toJid, archivedAt: null }]);
-  db.patient.findMany.mockResolvedValueOnce([{ whatsappJid: toJid, name: "Paciente original" }]);
+  db.outboundMessage.groupBy.mockResolvedValueOnce([{ status: "SENT", _count: { _all: 3 } }]);
+  const sentAt = new Date("2020-01-01T10:00:00Z");
+  db.outboundMessage.groupBy.mockResolvedValueOnce([
+    { createdAt: sentAt, body: "Vacaciones", status: "SENT", _count: { _all: 2 }, _min: { id: "aviso", toJid, lastError: null } },
+  ]);
+  db.patient.findMany.mockResolvedValueOnce([{ id: "p1", name: "Paciente original", whatsappJid: toJid, archivedAt: null }]);
+  db.patient.findMany.mockResolvedValueOnce([{ id: "p1", whatsappJid: toJid, name: "Paciente original" }]);
 
   const page = await AvisosPage();
   const where = { OR: [
@@ -42,14 +49,26 @@ it("scopes message rows and totals together and resolves names only among origin
       { OR: [{ anthropometricReportId: null }, { anthropometricReport: { tenantId } }] },
     ] },
   ] };
-  expect(db.outboundMessage.findMany.mock.calls).toEqual([[{ where, orderBy: { createdAt: "desc" }, take: 100 }]]);
-  expect(db.outboundMessage.groupBy.mock.calls).toEqual([[{ where, by: ["status"], _count: { _all: true } }]]);
+  expect(db.outboundMessage.findMany.mock.calls).toEqual([[{ where: { ...where, kind: { not: "AD_HOC" } }, orderBy: { createdAt: "desc" }, take: 100 }]]);
+  expect(db.outboundMessage.groupBy.mock.calls).toEqual([
+    [{ where, by: ["status"], _count: { _all: true } }],
+    [expect.objectContaining({ where: { ...where, kind: "AD_HOC" }, by: ["createdAt", "body", "status"] })],
+  ]);
   expect(db.patient.findMany.mock.calls.map(([args]) => args.where)).toEqual([
     { tenantId, archivedAt: null }, { tenantId, whatsappJid: { in: [toJid] } },
   ]);
-  expect(page.props.children[1].props.children[1].props.patientCount).toBe(1);
-  expect(page.props.children[2].props).toMatchObject({
-    rows: [{ id: "legacy", to: "Paciente original" }], counts: { PENDING: 0, SENT: 1, FAILED: 0 }, intervalSeconds: 8,
+  const [, form, notice, view] = page.props.children;
+  // Al cliente no va ningún número de teléfono.
+  expect(form.props).toEqual({ patientCount: 1, crowd: [{ id: "p1", initials: "PO" }], connected: true });
+  expect(notice).toBeNull();
+  // El aviso a dos pacientes es una sola fila.
+  expect(view.props).toMatchObject({
+    rows: [
+      { id: "legacy", to: "Paciente original", broadcast: false, avatar: { seed: "p1", initials: "PO" } },
+      { id: "aviso", to: "2 pacientes", broadcast: true, statusLabel: "Enviado", counts: { SENT: 2 } },
+    ],
+    counts: { PENDING: 0, SENT: 3, FAILED: 0 },
+    intervalSeconds: 8,
   });
 });
 
@@ -62,4 +81,15 @@ it("does not query messages or patients if the legacy scope cannot be resolved",
   expect(db.outboundMessage.findMany).not.toHaveBeenCalled();
   expect(db.outboundMessage.groupBy).not.toHaveBeenCalled();
   expect(db.patient.findMany).not.toHaveBeenCalled();
+});
+
+it("con WhatsApp desconectado dice cuántos mensajes esperan", async () => {
+  botStatus.mockResolvedValue("disconnected");
+  db.outboundMessage.findMany.mockResolvedValue([]);
+  db.outboundMessage.groupBy.mockResolvedValueOnce([{ status: "PENDING", _count: { _all: 11 } }]).mockResolvedValueOnce([]);
+  db.patient.findMany.mockResolvedValue([]);
+  const page = await AvisosPage();
+  const [, form, notice] = page.props.children;
+  expect(form.props.connected).toBe(false);
+  expect(notice.props).toEqual({ pending: 11 });
 });

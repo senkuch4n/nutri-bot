@@ -6,19 +6,20 @@ const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
   createMany: vi.fn(),
   updateMany: vi.fn(),
+  findMessage: vi.fn(),
   resolveScope: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@nutri-bot/db", () => ({
   prisma: {
     patient: { findMany: mocks.findMany },
-    outboundMessage: { createMany: mocks.createMany, updateMany: mocks.updateMany },
+    outboundMessage: { createMany: mocks.createMany, updateMany: mocks.updateMany, findFirst: mocks.findMessage },
   },
 }));
 
 vi.mock("@/lib/tenant-context", () => ({ requireTenantContext: mocks.resolveScope }));
 
-import { broadcastMessageAction, retryAllFailedAction, retryMessageAction } from "./actions";
+import { broadcastMessageAction, retryAllFailedAction, retryBroadcastAction, retryMessageAction } from "./actions";
 
 const tenantId = "legacy-tenant";
 const outboxWhere = { OR: [
@@ -144,6 +145,29 @@ describe("retryMessageAction", () => {
   });
 });
 
+describe("retryBroadcastAction", () => {
+  it("reintenta solo lo que falló de ese aviso", async () => {
+    const createdAt = new Date("2026-12-24T13:00:00Z");
+    mocks.findMessage.mockResolvedValue({ body: "Vacaciones", createdAt });
+    await retryBroadcastAction("m1");
+    expect(mocks.findMessage).toHaveBeenCalledWith({
+      where: { ...outboxWhere, id: "m1", kind: "AD_HOC" },
+      select: { body: true, createdAt: true },
+    });
+    expect(mocks.updateMany.mock.calls).toEqual([[{
+      where: { ...outboxWhere, kind: "AD_HOC", status: "FAILED", body: "Vacaciones", createdAt },
+      data: { status: "PENDING", lastError: null },
+    }]]);
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/avisos");
+  });
+
+  it("un id de otro consultorio no toca nada", async () => {
+    mocks.findMessage.mockResolvedValue(null);
+    await retryBroadcastAction("ajeno");
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+});
+
 it("reintenta en lote solo los FAILED visibles y mantiene la revalidación", async () => {
   mocks.updateMany.mockResolvedValue({ count: 0 });
   await expect(retryAllFailedAction()).resolves.toBeUndefined();
@@ -164,10 +188,12 @@ it("sin contexto de consultorio el comunicado devuelve el error genérico sin le
 
 it.each([
   ["reintento individual", () => retryMessageAction("m1")],
+  ["reintento de un aviso", () => retryBroadcastAction("m1")],
   ["reintento en lote", () => retryAllFailedAction()],
 ] as const)("no consulta ni escribe sin alcance: %s", async (_name, act) => {
   mocks.resolveScope.mockRejectedValue(new Error("missing scope"));
   await expect(act()).rejects.toThrow("missing scope");
+  expect(mocks.findMessage).not.toHaveBeenCalled();
   expect(mocks.findMany).not.toHaveBeenCalled();
   expect(mocks.createMany).not.toHaveBeenCalled();
   expect(mocks.updateMany).not.toHaveBeenCalled();
