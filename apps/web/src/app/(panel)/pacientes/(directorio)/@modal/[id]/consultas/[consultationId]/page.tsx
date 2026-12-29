@@ -3,7 +3,7 @@ import { ConsultationDetail } from "@/app/(panel)/pacientes/[id]/consultas/[cons
 
 export const dynamic = "force-dynamic";
 
-/** La consulta dentro del modal de la ficha (mismo diálogo y tamaño; lo pone el layout de `(.)[id]`). */
+/** La consulta dentro del modal de la ficha (mismo diálogo y tamaño; lo pone el layout de `[id]`). */
 export default async function ConsultationModalPage({
   params,
   searchParams,
@@ -15,7 +15,7 @@ export default async function ConsultationModalPage({
   return (
     <>
       <MorphDialogContentReady />
-      <ConsultationDetail id={id} consultationId={consultationId} isak={isak} aviso={aviso} variant="modal" />
+      <ConsultationDetail id={id} consultationId={consultationId} isak={isak} aviso={aviso} />
     </>
   );
 }

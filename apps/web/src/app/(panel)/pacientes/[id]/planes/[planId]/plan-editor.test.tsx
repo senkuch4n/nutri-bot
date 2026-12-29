@@ -46,7 +46,7 @@ function html(meals: MealView[], extra: Partial<PlanEditorProps> = {}, initialDa
         meals={meals} foods={[]} measures={{}} sections={[{ id: "s", title: "Recomendaciones", body: "Usá hierbas" }]}
         target={null} targetMissingHref="/pacientes/p1/consultas/c1" initialDay={initialDay}
         pdf={{ hasPdf: false, generatedAtLabel: null, patientPhone: "x", design: { current: { name: "Verde" }, lastName: null, status: "none" } }}
-        micronutrients={<p>Tabla de micronutrientes</p>} variant="modal" {...extra}
+        micronutrients={<p>Tabla de micronutrientes</p>} {...extra}
       />
     </TooltipProvider>,
   );
@@ -98,6 +98,12 @@ describe("PlanEditor", () => {
     expect(monday).not.toContain("Pollo");
     expect(monday).toContain("Copiar este día a…");
     expect(monday).toContain("Ver la semana");
+  });
+
+  it("con un PDF generado se puede descargar; sin PDF, no", () => {
+    const design = { current: null, lastName: null, status: "none" as const };
+    expect(text(html(DAY, { pdf: { hasPdf: true, generatedAtLabel: "24/12", patientPhone: "x", design } }))).toContain("Descargar");
+    expect(text(html(DAY))).not.toContain("Descargar");
   });
 
   it("avisa que el diseño del PDF cambió", () => {

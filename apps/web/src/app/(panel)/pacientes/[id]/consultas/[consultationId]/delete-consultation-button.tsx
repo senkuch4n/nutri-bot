@@ -50,6 +50,8 @@ export function ConsultationMoreMenu({
 
   return (
     <MoreActionsMenu
+      label="Más opciones de la consulta"
+      className="ml-auto shrink-0 rounded-full"
       actions={[
         {
           key: "borrar",

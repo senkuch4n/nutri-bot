@@ -1,7 +1,5 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { es } from "date-fns/locale";
-import { ChevronLeft } from "lucide-react";
 import { prisma } from "@nutri-bot/db";
 import {
   HIDDEN_NUMBER_TEXT,
@@ -62,12 +60,8 @@ import { SummarySection } from "./summary-section";
 /** null si se borró mientras se cargaba la ficha. */
 const glanceOf = (plan: Awaited<ReturnType<typeof getPlan>> | undefined) => (plan ? planGlance(plan, templateMeals(plan.meals)) : null);
 
-export type PatientRecordVariant = "page" | "modal";
-
-/** Ficha completa del paciente (server). La usan la página `/pacientes/[id]` y el modal que la abre
- *  sobre la lista (ruta interceptada en `pacientes/(directorio)/@modal`). Con `variant="modal"` no
- *  muestra el link "← Pacientes" y el encabezado se pega arriba del diálogo, no de la página. */
-export async function PatientRecord({ id, variant }: { id: string; variant: PatientRecordVariant }) {
+/** Ficha completa del paciente (server), dentro del modal que se abre sobre la lista (`(directorio)/@modal/[id]`). */
+export async function PatientRecord({ id }: { id: string }) {
   const ctx = await requirePageContext();
   const [pro, patient, plans, diaryEntries, measurements, consultations, prescriptions, services] =
     await Promise.all([
@@ -209,7 +203,7 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
           services: services.map((sv) => ({ id: sv.id, name: sv.name, durationMin: sv.durationMin })),
           tz,
           todayKey,
-          patient: row,
+          patient: { ...row, ageYears },
         }
       : null;
 
@@ -225,16 +219,6 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
   return (
     <EditPatientProvider patient={editable} todayKey={todayKey}>
       <ScheduleAppointmentProvider setup={appointmentSetup}>
-      {variant === "page" ? (
-        <Link
-          href="/pacientes"
-          className="-ml-1 inline-flex min-h-11 items-center gap-0.5 rounded-md text-callout text-primary press-none pressed:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <ChevronLeft className="size-4" strokeWidth={2} aria-hidden />
-          Pacientes
-        </Link>
-      ) : null}
-
       <PatientTabs
         header={
           <>
@@ -251,8 +235,7 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
               contactLabel={(isPhone ? row?.phoneLabel : null) ?? HIDDEN_NUMBER_TEXT}
               riskBackground={riskBackground}
               archived={patient.archivedAt !== null}
-              className={variant === "modal" ? undefined : "mt-2"}
-              inDialog={variant === "modal"}
+              inDialog
               actions={{
                 pendingBlockedText,
                 chatUrl: whatsappChatUrl({
@@ -265,7 +248,6 @@ export async function PatientRecord({ id, variant }: { id: string; variant: Pati
             />
           </>
         }
-        variant={variant}
         actions={{ planes: plans.length > 0 ? <NewPlan patientId={patient.id} templates={planTemplates} /> : null }}
         consultationCount={consultations.length}
         diaryHasRecent={diaryHasRecent}

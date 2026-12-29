@@ -8,9 +8,27 @@ import { modalNavKeyframes, nextModalHistoryDepth } from "@/lib/modal-history";
 import { takePatientModalOrigin } from "@/lib/patient-modal-origin";
 import { PatientModalPreviewContext } from "./patient-modal-skeleton";
 
-/** La ficha abierta desde la lista: MorphDialog que crece desde la tarjeta tocada. Adentro también se abre
- *  el plan (ruta `(.)[id]/planes/[planId]`), en el mismo diálogo. Cerrar (Escape, la X, tocar afuera)
- *  anima la vuelta y recién después retrocede todos los pasos dados adentro, hasta `/pacientes`.
+/** Si el modal reemplaza, en este mismo cambio de pantalla, a la lista sin nada abierto. */
+let openedFromList = false;
+
+/** Lo que ocupa el slot cuando no hay nada abierto: al salir, avisa que la lista queda un paso atrás. */
+export function PatientListOnTop() {
+  useLayoutEffect(
+    () => () => {
+      openedFromList = true;
+      // Solo para el modal que se monta ahora: si se fue a otra pantalla, no vale para el próximo.
+      window.setTimeout(() => {
+        openedFromList = false;
+      });
+    },
+    [],
+  );
+  return null;
+}
+
+/** La ficha: MorphDialog que crece desde la tarjeta tocada en la lista. Adentro también se abren las consultas y los
+ *  planes, en el mismo diálogo. Cerrar (Escape, la X, tocar afuera) anima la vuelta y recién después deshace todos los
+ *  pasos dados adentro, hasta `/pacientes`; si no se vino de la lista, va a ella.
  *  Como en el video de referencia: la fila se levanta (`lift`), el avatar, el nombre y la etapa
  *  viajan al encabezado (`data-morph-id`) y el cuerpo aparece de arriba hacia abajo (`cascade`).
  *  "Atrás" del navegador desmonta el slot directo: Radix y el MorphDialog limpian solos el origen. */
@@ -35,6 +53,10 @@ export function PatientRecordModal({ children }: { children: ReactNode }) {
   const depth = useRef(1);
   const lastPath = useRef(pathname);
   const popping = useRef(false);
+  const fromList = useRef(false);
+  useLayoutEffect(() => {
+    if (openedFromList) fromList.current = true;
+  }, []);
   useEffect(() => {
     const onPop = () => {
       popping.current = true;
@@ -76,7 +98,8 @@ export function PatientRecordModal({ children }: { children: ReactNode }) {
         if (next || !open) return;
         setOpen(false);
         backTimer.current = window.setTimeout(() => {
-          if (depth.current > 1) window.history.go(-depth.current);
+          if (!fromList.current) router.push("/pacientes", { scroll: false });
+          else if (depth.current > 1) window.history.go(-depth.current);
           else router.back();
         }, MORPH_LIFT_CLOSE_MS);
       }}
@@ -84,7 +107,17 @@ export function PatientRecordModal({ children }: { children: ReactNode }) {
       {/* ink-accent (globals.css): en el modal de la ficha, el azul de acción pasa a negro y los avisos a gris.
           Alto fijo (el máximo, el del Resumen) en todas las pestañas y en el plan: el diálogo no cambia de
           tamaño al pasar de una a otra; lo que no entra se scrollea adentro. */}
-      <MorphDialogContent size="xl" aria-describedby={undefined} className="ink-accent h-[85dvh]">
+      <MorphDialogContent
+        size="xl"
+        closeStays
+        aria-describedby={undefined}
+        // El foco va al diálogo: en el primer botón, al recargar, abría su tooltip solo.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
+        className="ink-accent h-[85dvh]"
+      >
         <PatientModalPreviewContext.Provider value={preview}>
           <div ref={screenRef}>{children}</div>
         </PatientModalPreviewContext.Provider>

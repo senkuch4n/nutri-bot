@@ -1,4 +1,4 @@
-// El modal de la ficha (ruta interceptada `pacientes/(directorio)/@modal/(.)[id]`) se monta después de
+// El modal de la ficha (slot `pacientes/(directorio)/@modal/[id]`) se monta después de
 // navegar: el elemento tocado en la lista no le llega por props. La lista lo deja acá antes de
 // `router.push` y el modal lo toma una sola vez al montarse. También deja lo que la fila ya sabe del
 // paciente (id, iniciales, nombre, etapa): mientras carga la ficha, el modal muestra ese encabezado y los

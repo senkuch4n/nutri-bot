@@ -1,6 +1,5 @@
-/** Lista de pacientes + el slot `@modal`: tocar un paciente navega a `/pacientes/<id>` y la ficha se
- *  abre en un modal encima de la lista (ruta interceptada). Recargar esa URL, o llegar desde otra
- *  pantalla, muestra la página completa (`pacientes/[id]`). */
+/** Lista de pacientes + el slot `@modal`: `/pacientes/<id>`, sus consultas y sus planes solo existen en ese slot, así que
+ *  siempre se abren en un modal encima de la lista, también al recargar o al llegar desde otra pantalla (`default.tsx`). */
 export default function PatientDirectoryLayout({
   children,
   modal,

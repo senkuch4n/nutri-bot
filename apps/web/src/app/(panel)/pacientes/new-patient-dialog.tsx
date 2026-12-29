@@ -83,7 +83,7 @@ function NewPatientForm({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (state.ok && state.id) {
       notify.saved(T.setNameDone(state.name ?? ""));
-      // La ficha se abre en el modal de la lista (ruta interceptada): este diálogo se cierra antes.
+      // La ficha se abre en el modal de la lista (slot `@modal`): este diálogo se cierra antes.
       onClose();
       router.push(`/pacientes/${state.id}`);
     } else if (state.fieldErrors?.name) nameRef.current?.focus();

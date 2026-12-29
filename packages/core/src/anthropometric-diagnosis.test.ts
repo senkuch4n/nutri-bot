@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIAGNOSIS_TEXT, buildAnthropometricDiagnosis, type DiagnosisInput } from "./anthropometric-diagnosis";
+import { DIAGNOSIS_TEXT, buildAnthropometricDiagnosis, missingIndicatorsText, type DiagnosisInput } from "./anthropometric-diagnosis";
 
 const ana: DiagnosisInput = {
   sex: "FEMALE",
@@ -222,5 +222,26 @@ describe("HU-008: diagnóstico pediátrico", () => {
       note: "Falta fecha de nacimiento",
     });
     expect(d.pediatric!.footer).toBe("Referencia: OMS 2007.");
+  });
+});
+
+describe("missingIndicatorsText", () => {
+  it("junta los índices por lo que les falta, sin nombrar dos veces el dato", () => {
+    expect(
+      missingIndicatorsText([
+        { label: "Cintura", note: DIAGNOSIS_TEXT.missingWaist },
+        { label: "Índice cintura/cadera", note: DIAGNOSIS_TEXT.missingWaist },
+        { label: "Cintura/talla", note: DIAGNOSIS_TEXT.missingWaist },
+        { label: "Índice de conicidad", note: DIAGNOSIS_TEXT.missingWaist },
+        { label: "% de grasa estimado", note: DIAGNOSIS_TEXT.missingBirthDate },
+      ]),
+    ).toEqual([
+      "Falta cintura para calcular índice cintura/cadera, cintura/talla e índice de conicidad.",
+      "Falta fecha de nacimiento para calcular % de grasa estimado.",
+    ]);
+  });
+  it("solo el dato: sin 'para calcular'; sin faltantes, nada", () => {
+    expect(missingIndicatorsText([{ label: "Cintura", note: DIAGNOSIS_TEXT.missingWaist }])).toEqual(["Falta cintura."]);
+    expect(missingIndicatorsText([])).toEqual([]);
   });
 });

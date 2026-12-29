@@ -12,6 +12,7 @@ import {
   dayKeyInTz,
   formatConsultationDay,
   formatDateTime,
+  formatDecimalEs,
   formatInTimeZone,
   getRequirementBlockingMissing,
   initialRequirementDraft,
@@ -29,17 +30,18 @@ import {
   toIsakMeasures,
   toPrescriptionSnapshot,
 } from "@nutri-bot/db/domain";
-import { Alert, Button, ButtonLink, Card, PageHeader } from "@/components/ui";
+import { Alert, Button, ButtonLink } from "@/components/ui";
 import { toEvolutionRow } from "@/lib/evolution-rows";
 import { MorphDialogTitle } from "@/components/primitives/morph-dialog";
 import { requirePageContext } from "@/lib/tenant-context";
 import { ConsultationDateSheet } from "../../consultation-date-sheet";
-import { AnthropometricDiagnosisCard, type DiagnosisSourceKey } from "./anthropometric-diagnosis";
+import { AnthropometricDiagnosisBlock, type DiagnosisSourceKey } from "./anthropometric-diagnosis";
+import { ConsultationCloud } from "./consultation-cloud";
 import { ConsultationMeasurements } from "./consultation-measurements";
 import { ConsultationNotes } from "./consultation-notes";
 import { ConsultationPlan, type PlanOption } from "./consultation-plan";
 import { ConsultationMoreMenu } from "./delete-consultation-button";
-import { IsakCard } from "./isak-card";
+import { IsakBlock } from "./isak-card";
 import type { CalculatorProps } from "./requirement-calculator";
 import { RequirementSection } from "./requirement-section";
 import { StickyAside } from "./sticky-aside";
@@ -48,15 +50,13 @@ const planStatusRank = { ACTIVE: 0, DRAFT: 1, ARCHIVED: 2 } as const;
 
 /**
  * Detalle de una consulta (HU-003): mediciones, diagnóstico y requerimiento (HU-004), plan indicado y notas.
- * Lo usan la página (`/pacientes/<id>/consultas/<consultationId>`) y el modal de la ficha
- * (`(directorio)/@modal/(.)[id]/consultas/[consultationId]`), donde reemplaza a la ficha en el mismo diálogo.
+ * Se abre dentro del modal de la ficha (`(directorio)/@modal/[id]/consultas/[consultationId]`): la reemplaza en el mismo diálogo.
  */
 export async function ConsultationDetail({
   id,
   consultationId,
   isak,
   aviso,
-  variant,
 }: {
   id: string;
   consultationId: string;
@@ -64,7 +64,6 @@ export async function ConsultationDetail({
   isak?: string | string[];
   /** ?aviso=sin-isak: se quiso abrir un informe sin estudio. */
   aviso?: string | string[];
-  variant: "page" | "modal";
 }) {
   // HU-025: consulta del consultorio de la sesión; de otro consultorio → notFound(), como inexistente.
   const tenant = await requirePageContext();
@@ -79,7 +78,6 @@ export async function ConsultationDetail({
   const { patient, appointment } = consultation;
   const patientName = patient.name ?? patient.phone;
   const age = patient.birthDate ? computeAgeYears(patient.birthDate, consultation.consultedAt, tz) : null;
-  const description = [patientName, age !== null ? `${age} años` : null].filter(Boolean).join(" · ");
   const now = new Date();
   const todayKey = dayKeyInTz(now, tz);
   // "Consulta del miércoles 24/09": el día de la semana va en minúscula, en medio de la frase.
@@ -166,7 +164,7 @@ export async function ConsultationDetail({
 
   // ── HU-006: estudio antropométrico ISAK de la consulta (una fila de EvolutionEntry con study) ──
   const isakEntry = consultation.evolutionEntries.find((e) => e.study === "ISAK") ?? null;
-  let isakStudy: Parameters<typeof IsakCard>[0]["study"] = null;
+  let isakStudy: Parameters<typeof IsakBlock>[0]["study"] = null;
   if (isakEntry) {
     const values = toIsakMeasures(isakEntry);
     const result = buildIsakStudy({
@@ -217,54 +215,63 @@ export async function ConsultationDetail({
     .sort((a, b) => planStatusRank[a.status] - planStatusRank[b.status])
     .map((p) => ({ id: p.id, title: p.title, status: p.status }));
 
+  const weight = m.weightKg
+    ? {
+        kg: m.weightKg.value,
+        dateLabel: otherDates.weightKg ?? null,
+        bmi:
+          diagnosis.bmi.status === "missing"
+            ? null
+            : `IMC ${formatDecimalEs(diagnosis.bmi.value, 1)}${diagnosis.bmi.status === "classified" ? `, ${diagnosis.bmi.classLabel.toLowerCase()}` : ""}`,
+      }
+    : null;
+
   return (
     // Acento en negro, como la ficha y el plan: globals.css, .ink-accent.
     <div className="ink-accent">
-      {/* El diálogo necesita su título (Radix); el visible es el del encabezado. */}
-      {variant === "modal" ? <MorphDialogTitle className="sr-only">{title}</MorphDialogTitle> : null}
+      {/* El diálogo necesita su título (Radix); el visible es el de la nube. */}
+      <MorphDialogTitle className="sr-only">{title}</MorphDialogTitle>
 
-      {/* En el modal, el encabezado deja lugar a la ✕. */}
-      <div className={variant === "modal" ? "pr-10" : undefined}>
-        <PageHeader
-          title={title}
-          description={description}
-          back={{ href: `/pacientes/${id}?tab=consultas`, label: `Volver a ${patientName}` }}
-          action={
-            <>
-              {appointment ? null : (
-                <ConsultationDateSheet
-                  mode="edit"
-                  patientId={id}
-                  consultationId={consultation.id}
-                  todayKey={todayKey}
-                  currentDayKey={dayKeyInTz(consultation.consultedAt, tz)}
-                  trigger={
-                    <Button type="button" variant="secondary" size="lg">
-                      <CalendarDays aria-hidden />
-                      Cambiar fecha
-                    </Button>
-                  }
-                />
-              )}
-              <ConsultationMoreMenu
-                patientId={id}
-                consultationId={consultation.id}
-                canDelete={canDelete}
-                dayLabel={formatInTimeZone(consultation.consultedAt, tz, "dd/MM")}
-              />
-            </>
-          }
-        />
-      </div>
-
-      <p className="-mt-6 mb-6 text-callout tabular-nums text-muted-foreground">{originText}</p>
+      <ConsultationCloud
+        back={{ href: `/pacientes/${id}?tab=consultas`, name: patientName }}
+        title={title}
+        about={[patientName, age !== null ? `${age} años` : null].filter(Boolean).join(", ")}
+        origin={originText}
+        reason={appointment?.reason || null}
+        weight={weight}
+        dateAction={
+          appointment ? null : (
+            <ConsultationDateSheet
+              mode="edit"
+              patientId={id}
+              consultationId={consultation.id}
+              todayKey={todayKey}
+              currentDayKey={dayKeyInTz(consultation.consultedAt, tz)}
+              trigger={
+                <Button type="button" variant="ghost" size="sm" className="rounded-full bg-white/75 px-3.5 font-medium text-foreground hover:bg-white pressed:bg-white/70 max-md:h-11">
+                  <CalendarDays aria-hidden />
+                  Cambiar fecha
+                </Button>
+              }
+            />
+          )
+        }
+        menu={
+          <ConsultationMoreMenu
+            patientId={id}
+            consultationId={consultation.id}
+            canDelete={canDelete}
+            dayLabel={formatInTimeZone(consultation.consultedAt, tz, "dd/MM")}
+          />
+        }
+      />
 
       {/* Un solo aviso amarillo, con la acción para resolverlo (HU-017c-3). */}
       {appointment && appointment.status !== "COMPLETED" ? (
-        <Alert tone="warning" className="mb-6">
+        <Alert tone="warning" className="mt-4 rounded-2xl">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <span>{CONSULTATION_TEXT.appointmentNotCompleted}</span>
-            <ButtonLink href={`/?fecha=${dayKeyInTz(appointment.startsAt, tz)}`} variant="secondary" size="sm">
+            <ButtonLink href={`/?fecha=${dayKeyInTz(appointment.startsAt, tz)}`} variant="secondary" size="sm" className="rounded-full">
               <CalendarSearch aria-hidden />
               Abrir el turno
             </ButtonLink>
@@ -273,22 +280,15 @@ export async function ConsultationDetail({
       ) : null}
 
       {aviso === "sin-isak" ? (
-        <Alert tone="info" className="mb-6">
+        <Alert tone="info" className="mt-4 rounded-2xl">
           {ISAK_REPORT_TEXT.noStudyNotice}
         </Alert>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start xl:gap-8">
-        <div className="min-w-0 space-y-6">
+      <div className="mt-8 grid gap-x-12 gap-y-7 px-1 sm:px-3 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
+        <div className="min-w-0">
           <ConsultationMeasurements patientId={id} consultationId={consultation.id} entries={entries} />
-          <IsakCard
-            patientId={id}
-            consultationId={consultation.id}
-            study={isakStudy}
-            prefill={isakPrefill}
-            startEditing={isak === "editar"}
-          />
-          <AnthropometricDiagnosisCard
+          <AnthropometricDiagnosisBlock
             diagnosis={diagnosis}
             consultationDateLabel={dateLabel(consultation.consultedAt)}
             otherDates={otherDates}
@@ -317,20 +317,21 @@ export async function ConsultationDetail({
               }
             />
           )}
+          <IsakBlock
+            patientId={id}
+            consultationId={consultation.id}
+            study={isakStudy}
+            prefill={isakPrefill}
+            startEditing={isak === "editar"}
+          />
         </div>
-        <StickyAside label="Plan, motivo y notas">
+        <StickyAside label="Plan y notas">
           <ConsultationPlan
             patientId={id}
             consultationId={consultation.id}
             plan={consultation.plan}
             options={planOptions}
           />
-          {/* HU-013 (D8): motivo del turno, de solo lectura (no se copia a las notas). */}
-          {appointment?.reason ? (
-            <Card title="Motivo de la reserva" description="Se edita desde el turno en el calendario.">
-              <p className="whitespace-pre-wrap break-words text-body">{appointment.reason}</p>
-            </Card>
-          ) : null}
           <ConsultationNotes patientId={id} consultationId={consultation.id} notes={consultation.notes} />
         </StickyAside>
       </div>

@@ -10,7 +10,7 @@ export default async function PatientModalPage({ params }: { params: Promise<{ i
   return (
     <>
       <MorphDialogContentReady />
-      <PatientRecord id={id} variant="modal" />
+      <PatientRecord id={id} />
     </>
   );
 }

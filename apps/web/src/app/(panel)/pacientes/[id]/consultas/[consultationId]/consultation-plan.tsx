@@ -1,9 +1,11 @@
 "use client";
 
-import { useActionState, useTransition } from "react";
-import { ClipboardList, LoaderCircle, Plus, Unlink } from "lucide-react";
+import { startTransition, useActionState, useState, useTransition } from "react";
+import Link from "next/link";
+import { ChevronDown, ChevronRight, LoaderCircle, Plus, Unlink } from "lucide-react";
 import { MoreActionsMenu } from "@/components/more-actions-menu";
-import { Badge, Button, ButtonLink, Card, Field, FormError, Select, cn } from "@/components/ui";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/primitives/dropdown-menu";
+import { Button, FormError, cn } from "@/components/ui";
 import { UNDO_TEXT } from "@/lib/deferred-delete";
 import { notify, useActionToast } from "@/lib/notify";
 import type { ActionState } from "../../clinical-actions";
@@ -12,11 +14,11 @@ import {
   createPlanForConsultationAction,
   setConsultationPlanAction,
 } from "../../consultation-actions";
+import { ConsultationBlock, QUIET_PILL } from "./consultation-block";
 
 type PlanStatus = "DRAFT" | "ACTIVE" | "ARCHIVED";
 
-// Mismos tonos y textos que plans-section.tsx.
-const statusTone = { DRAFT: "neutral", ACTIVE: "success", ARCHIVED: "neutral" } as const;
+// Mismos textos que plans-section.tsx.
 const statusLabel = { DRAFT: "Borrador", ACTIVE: "Activo", ARCHIVED: "Archivado" } as const;
 
 export interface PlanOption {
@@ -46,6 +48,20 @@ export function ConsultationPlan({
   const [state, action, setting] = useActionState(setConsultationPlanAction, initial);
   useActionToast(state, { success: "Plan indicado en la consulta" });
 
+  const [choosing, setChoosing] = useState(false);
+
+  function planData(planId: string) {
+    const data = new FormData();
+    data.set("patientId", patientId);
+    data.set("consultationId", consultationId);
+    data.set("planId", planId);
+    return data;
+  }
+
+  function choose(planId: string) {
+    startTransition(() => action(planData(planId)));
+  }
+
   function removePlan(planId: string) {
     startClear(async () => {
       const res = await clearConsultationPlanAction(patientId, consultationId);
@@ -54,11 +70,7 @@ export function ConsultationPlan({
         return;
       }
       notify.undo(UNDO_TEXT.plan.removed, async () => {
-        const data = new FormData();
-        data.set("patientId", patientId);
-        data.set("consultationId", consultationId);
-        data.set("planId", planId);
-        const undone = await setConsultationPlanAction({ ok: false }, data).catch(() => ({ ok: false }));
+        const undone = await setConsultationPlanAction({ ok: false }, planData(planId)).catch(() => ({ ok: false }));
         if (undone.ok) notify.saved(UNDO_TEXT.plan.undone);
         else notify.error(UNDO_TEXT.undoError);
       });
@@ -67,16 +79,19 @@ export function ConsultationPlan({
 
   if (plan) {
     return (
-      <Card title="Plan indicado">
-        <div className={cn("flex flex-wrap items-center gap-2 transition-opacity", clearing && "opacity-60")}>
-          <span className="min-w-0 break-words font-medium">{plan.title}</span>
-          <Badge tone={statusTone[plan.status]}>{statusLabel[plan.status]}</Badge>
-        </div>
-        <div className="mt-4 flex items-center gap-2">
-          <ButtonLink variant="secondary" size="lg" className="flex-1" href={`/pacientes/${patientId}/planes/${plan.id}`}>
-            <ClipboardList aria-hidden />
-            Ver plan
-          </ButtonLink>
+      <ConsultationBlock title="Plan indicado">
+        <div className={cn("flex items-center rounded-[1.5rem] bg-secondary/60 pr-2 transition-opacity", clearing && "opacity-60")}>
+          <Link
+            href={`/pacientes/${patientId}/planes/${plan.id}`}
+            aria-label={`Ver plan ${plan.title}`}
+            className="press-sm flex min-w-0 flex-1 items-center gap-2 rounded-[1.5rem] py-4 pl-5 pr-2 transition-colors duration-hover hover:bg-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block break-words text-headline">{plan.title}</span>
+              <span className="mt-0.5 block text-callout text-muted-foreground">{statusLabel[plan.status]}</span>
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-tertiary" strokeWidth={2} aria-hidden />
+          </Link>
           <MoreActionsMenu
             label="Más opciones del plan"
             actions={[
@@ -99,50 +114,47 @@ export function ConsultationPlan({
             </>
           ) : null}
         </p>
-      </Card>
+      </ConsultationBlock>
     );
   }
 
   return (
-    <Card title="Plan indicado">
-      <Button
-        type="button"
-        size="lg"
-        className="w-full"
-        loading={creating}
-        onClick={() =>
-          startCreate(async () => {
-            await createPlanForConsultationAction(patientId, consultationId);
-          })
-        }
-      >
-        {creating ? null : <Plus aria-hidden />}
-        {creating ? "Creando…" : "Crear plan"}
-      </Button>
-
-      <div className="mt-6">
-        {options.length === 0 ? (
-          <p className="text-sm text-muted-foreground">El paciente todavía no tiene planes.</p>
-        ) : (
-          <form action={action} className="space-y-3">
-            <input type="hidden" name="patientId" value={patientId} />
-            <input type="hidden" name="consultationId" value={consultationId} />
-            <Field label="Indicar un plan existente">
-              <Select name="planId" defaultValue={options[0]?.id} required>
-                {options.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {`${p.title} · ${statusLabel[p.status]}`}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Button type="submit" variant="secondary" size="lg" loading={setting} className="w-full">
-              {setting ? "Indicando…" : "Indicar"}
-            </Button>
-            <FormError message={state.error} />
-          </form>
-        )}
+    <ConsultationBlock title="Plan indicado" description={options.length === 0 ? "El paciente todavía no tiene planes." : undefined}>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          className="rounded-full px-4 max-md:h-11"
+          loading={creating}
+          disabled={setting}
+          onClick={() =>
+            startCreate(async () => {
+              await createPlanForConsultationAction(patientId, consultationId);
+            })
+          }
+        >
+          {creating ? null : <Plus aria-hidden />}
+          {creating ? "Creando…" : "Crear plan"}
+        </Button>
+        {options.length > 0 ? (
+          <DropdownMenu open={choosing} onOpenChange={setChoosing}>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" className={QUIET_PILL} loading={setting} disabled={creating}>
+                {setting ? "Indicando…" : "Usar uno existente"}
+                {setting ? null : <ChevronDown aria-hidden strokeWidth={2} className="!size-3.5 opacity-60" />}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-80 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto">
+              {options.map((p) => (
+                <DropdownMenuItem key={p.id} onSelect={() => choose(p.id)}>
+                  <span className="min-w-0 flex-1 break-words">{p.title}</span>
+                  <span className="shrink-0 text-muted-foreground">{statusLabel[p.status]}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
       </div>
-    </Card>
+      <FormError message={state.error} />
+    </ConsultationBlock>
   );
 }

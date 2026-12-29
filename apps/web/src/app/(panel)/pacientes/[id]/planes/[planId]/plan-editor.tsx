@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { unstable_rethrow, useRouter } from "next/navigation";
-import { ChevronLeft, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import {
   PLAN_IMPORT_TEXT, WEEKDAY_LABELS, computeWeeklyTotals, formatMacrosLine, summarizeDayStatus, type PlanMeasure, type Weekday,
 } from "@nutri-bot/core";
@@ -21,7 +21,6 @@ import { MoreActionsMenu } from "@/components/more-actions-menu";
 import { PlanSectionsEditor } from "@/components/plan-sections/plan-sections-editor";
 import type { PlanSectionView } from "@/components/plan-sections/types";
 import { RecipePickerSheet } from "@/components/recipe-picker/recipe-picker-sheet";
-import { useScrollEdge } from "@/components/shell/use-scroll-edge";
 import { QUIET_BUTTON } from "@/components/template-editor/add-food";
 import { AddMeal } from "@/components/template-editor/add-meal";
 import { EditMeal } from "@/components/template-editor/edit-meal";
@@ -38,7 +37,7 @@ import { copiedDayMessage } from "@/components/weekly-menu/labels";
 import { useMenuUndo } from "@/components/weekly-menu/use-menu-undo";
 import { notify } from "@/lib/notify";
 import { SaveScopeContext } from "@/lib/track-save";
-import { useMediaQuery } from "@/lib/use-media-query";
+import { RecordBar, usePassed } from "../../record-bar";
 import {
   addPlanMealAction, addPlanMealItemAction, deletePlanAction, deletePlanMealAction, deletePlanMealItemAction,
 } from "./actions";
@@ -68,7 +67,6 @@ export interface PlanEditorProps {
   initialDay: DaySelection;
   pdf: PlanPdfView;
   micronutrients: ReactNode;
-  variant: "page" | "modal";
 }
 
 /**
@@ -91,7 +89,7 @@ export function PlanEditor(props: PlanEditorProps) {
   );
 }
 
-function Editor({ plan, patient, meals: stored, foods, measures, sections, target, targetMissingHref, initialDay, pdf: pdfView, micronutrients, variant }: PlanEditorProps) {
+function Editor({ plan, patient, meals: stored, foods, measures, sections, target, targetMissingHref, initialDay, pdf: pdfView, micronutrients }: PlanEditorProps) {
   const { id, title, notes } = plan;
   const router = useRouter();
   const heading = usePlanHeading(plan, () => router.push(`/pacientes/${patient.id}/planes/${id}`));
@@ -127,7 +125,7 @@ function Editor({ plan, patient, meals: stored, foods, measures, sections, targe
   const [picker, setPicker] = useState<{ mealId: string; day: Weekday | null } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
 
-  const pdf = usePlanPdf(id, pdfView, () => new Promise((resolve) => saves.finish(id, resolve)));
+  const pdf = usePlanPdf(id, patient.id, pdfView, () => new Promise((resolve) => saves.finish(id, resolve)));
   const { deleting, remove } = useDeletePlan(id, patient.id);
 
   const cloud = useRef<HTMLDivElement>(null);
@@ -138,8 +136,7 @@ function Editor({ plan, patient, meals: stored, foods, measures, sections, targe
     <FoodCatalogProvider foods={foods} measures={measures} usedIds={usedIds}>
       <div className="plan-enter">
         <h1 className="sr-only">{`Plan de ${patient.name}: ${title}`}</h1>
-        <PlanBar
-          variant={variant}
+        <RecordBar
           back={{ href: `/pacientes/${patient.id}?tab=planes`, name: patient.name }}
           passed={passed}
           summary={measure.macros ? `${formatMacrosLine(measure.macros)}${target ? `, de ${integer.format(target.kcal)} kcal` : ""}` : title}
@@ -154,7 +151,7 @@ function Editor({ plan, patient, meals: stored, foods, measures, sections, targe
               { key: "delete", label: deleting ? "Borrando…" : "Borrar plan", icon: <Trash2 />, destructive: true, onSelect: remove },
             ]}
           />
-        </PlanBar>
+        </RecordBar>
 
         <PlanPdfNotices pdf={pdf} design={pdfView.design} />
         <PlanCloud
@@ -183,7 +180,7 @@ function Editor({ plan, patient, meals: stored, foods, measures, sections, targe
               </>
             ) : null}
           </p>
-          <PlanPdfAbout {...pdfView} />
+          <PlanPdfAbout pdf={pdf} {...pdfView} />
         </div>
         {shape.missing === "QUANTITIES" ? <p className="mt-3 max-w-[38rem] text-pretty px-1 text-body text-muted-foreground">{PLAN_IMPORT_TEXT.noQuantities("plan")}</p> : null}
 
@@ -284,60 +281,6 @@ function Editor({ plan, patient, meals: stored, foods, measures, sections, targe
       ) : null}
     </FoodCatalogProvider>
   );
-}
-
-/** Volver, los totales cuando la nube ya pasó, y lo que se hace con el plan entero. Queda siempre a mano. */
-function PlanBar({ variant, back, passed, summary, children }: {
-  variant: PlanEditorProps["variant"];
-  back: { href: string; name: string };
-  passed: boolean;
-  summary: string;
-  children: ReactNode;
-}) {
-  const desktop = useMediaQuery("(min-width: 1024px)");
-  const { sentinelRef, scrolled } = useScrollEdge(desktop ? 0 : 56);
-  return (
-    <>
-      <div ref={sentinelRef} aria-hidden className={cn("pointer-events-none h-px", variant === "modal" && "-mt-6")} />
-      <div
-        data-scrolled={scrolled}
-        data-titled={passed ? "" : undefined}
-        className={cn(
-          "material-chrome sticky z-20 mb-2 flex items-center gap-1 py-2",
-          // En el modal se pega al borde del diálogo (su cuerpo tiene 24 px de aire) y, sin scroll, deja ver y tocar la ✕.
-          variant === "modal"
-            ? "pointer-events-none -top-6 -mx-6 py-3 pl-6 pr-16 *:pointer-events-auto data-[scrolled=false]:bg-transparent data-[scrolled=false]:[-webkit-backdrop-filter:none] data-[scrolled=false]:[backdrop-filter:none]"
-            : "top-14 -mx-6 px-6 lg:top-0 lg:-mx-10 lg:px-10",
-        )}
-      >
-        <Link
-          href={back.href}
-          aria-label={`Volver a ${back.name}`}
-          className="press-none -ml-2 flex h-11 min-w-0 shrink items-center gap-0.5 rounded-full pl-1 pr-3 text-callout transition-colors duration-hover hover:bg-black/[0.05] pressed:opacity-60 md:h-10"
-        >
-          <ChevronLeft className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
-          <span className="truncate max-sm:hidden">{back.name}</span>
-        </Link>
-        <p aria-hidden className="menu-bar-title mr-auto min-w-0 flex-1 truncate px-2 text-callout tabular-nums text-muted-foreground max-md:invisible">{summary}</p>
-        {children}
-      </div>
-    </>
-  );
-}
-
-/** Si ya se scrolleó más allá de `ref`. Sin root: vale para la página y para el modal de la ficha. */
-function usePassed(ref: React.RefObject<HTMLElement | null>) {
-  const [passed, setPassed] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver(([entry]) => {
-      if (entry) setPassed(!entry.isIntersecting && entry.boundingClientRect.bottom < window.innerHeight / 2);
-    });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [ref]);
-  return passed;
 }
 
 function scrollToMeal(id: string) {

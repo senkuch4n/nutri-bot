@@ -18,21 +18,18 @@ import { planPdfDesignView } from "./plan-pdf-design-view";
 const fmtKg = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
 
 /**
- * Detalle del plan: lo usan la página (`/pacientes/<id>/planes/<planId>`) y el modal de la ficha
- * (`(directorio)/@modal/(.)[id]/planes/[planId]`), donde reemplaza a la ficha en el mismo diálogo.
- * En el modal, volver a la ficha también queda adentro (Next intercepta el link a la ficha).
+ * Detalle del plan, dentro del modal de la ficha (`(directorio)/@modal/[id]/planes/[planId]`): reemplaza a la ficha en el
+ * mismo diálogo, y volver a ella también queda adentro.
  */
 export async function PlanDetail({
   id,
   planId,
   dia,
-  variant,
 }: {
   id: string;
   planId: string;
   /** ?dia= (día del menú semanal). */
   dia: string | string[] | undefined;
-  variant: "page" | "modal";
 }) {
   // HU-025: plan del consultorio de la sesión; uno de otro consultorio → notFound(), como inexistente.
   const ctx = await requirePageContext();
@@ -87,7 +84,7 @@ export async function PlanDetail({
     // Acento en negro en todo el plan (botones, links, avisos): globals.css, .ink-accent.
     <div className="ink-accent">
       {/* El diálogo necesita su título (Radix); el visible es el de la nube. */}
-      {variant === "modal" ? <MorphDialogTitle className="sr-only">{plan.title}</MorphDialogTitle> : null}
+      <MorphDialogTitle className="sr-only">{plan.title}</MorphDialogTitle>
       <PlanEditor
         // Otro plan es otra pantalla: nada de lo que se estaba editando pasa de uno a otro.
         key={plan.id}
@@ -107,7 +104,6 @@ export async function PlanDetail({
           design: planPdfDesignView(Boolean(plan.pdfGeneratedAt), pdfDesignInfo),
         }}
         micronutrients={<PlanMicronutrientsSection result={micronutrients} />}
-        variant={variant}
       />
     </div>
   );

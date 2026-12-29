@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const XL = "(min-width: 1280px)";
-/** `top-6` del sticky + el mismo margen abajo. */
+const WIDE = "(min-width: 1024px)";
+/** La barra pegada arriba (64 px, 24 de ellos sobre el aire del diálogo) y un respiro. */
+const TOP_PX = 56;
 const GAP_PX = 24;
 
 /**
- * Columna lateral de la consulta (HU-017c-3): desde 1280 px acompaña al scroll (sticky) **solo si** su
+ * Columna lateral de la consulta (HU-017c-3): desde 1024 px acompaña al scroll (sticky) **solo si** su
  * alto entra en la ventana (o en el modal); si no, queda estática (un sticky más alto que la ventana esconde su final).
  * Se mide con `ResizeObserver` (cambia al abrir el formulario de plan o escribir notas) e `innerHeight`.
  */
@@ -19,11 +20,11 @@ export function StickyAside({ label, children }: { label: string; children: Reac
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const mql = window.matchMedia(XL);
+    const mql = window.matchMedia(WIDE);
     // En el modal de la ficha, lo que scrollea es el cuerpo del diálogo, más bajo que la ventana.
     const scroller = el.closest<HTMLElement>("[data-morph-scroll-body]");
     const check = () =>
-      setSticky(mql.matches && el.offsetHeight + GAP_PX * 2 <= (scroller?.clientHeight ?? window.innerHeight));
+      setSticky(mql.matches && el.offsetHeight + TOP_PX + GAP_PX <= (scroller?.clientHeight ?? window.innerHeight));
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
@@ -37,7 +38,7 @@ export function StickyAside({ label, children }: { label: string; children: Reac
   }, []);
 
   return (
-    <aside ref={ref} aria-label={label} data-sticky={sticky || undefined} className={cn("space-y-6", sticky && "sticky top-6")}>
+    <aside ref={ref} aria-label={label} data-sticky={sticky || undefined} className={cn("min-w-0 max-lg:border-t max-lg:border-border/60 max-lg:pt-7", sticky && "sticky top-14")}>
       {children}
     </aside>
   );

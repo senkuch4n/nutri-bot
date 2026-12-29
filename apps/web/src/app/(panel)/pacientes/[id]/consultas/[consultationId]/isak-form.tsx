@@ -163,7 +163,7 @@ export function IsakForm({
   }
 
   return (
-    <form ref={formRef} noValidate onSubmit={handleSubmit} onChange={handleChange} className="space-y-6">
+    <form ref={formRef} noValidate onSubmit={handleSubmit} onChange={handleChange} className="grid gap-6">
       <input type="hidden" name="patientId" value={patientId} />
       <input type="hidden" name="consultationId" value={consultationId} />
       <input type="hidden" name="entryId" value={entryId ?? ""} />
@@ -204,10 +204,10 @@ export function IsakForm({
 
       <div className="space-y-2">
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" size="lg" loading={pending}>
+          <Button type="submit" className="rounded-full px-5 max-md:h-11" loading={pending}>
             {pending ? ISAK_TEXT.saving : ISAK_TEXT.save}
           </Button>
-          <Button variant="secondary" size="lg" type="button" onClick={handleCancel} disabled={pending}>
+          <Button variant="ghost" className="rounded-full max-md:h-11" type="button" onClick={handleCancel} disabled={pending}>
             Cancelar
           </Button>
         </div>

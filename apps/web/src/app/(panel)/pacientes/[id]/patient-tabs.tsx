@@ -25,7 +25,6 @@ import {
   type HistoryView,
   type PatientTab,
 } from "@/lib/patient-tab-route";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 const TAB_LABELS: Record<PatientTab, string> = {
@@ -84,7 +83,6 @@ export function PatientTabs({
   consultationCount,
   diaryHasRecent,
   actions,
-  variant = "page",
 }: {
   header: ReactNode;
   panels: Record<PatientTab, ReactNode>;
@@ -93,7 +91,6 @@ export function PatientTabs({
   /** Lo que se puede hacer en una pestaña, en la misma fila; en el teléfono no entra y lo muestra el panel. */
   actions?: Partial<Record<PatientTab, ReactNode>>;
   /** "modal": las pestañas se pegan arriba del cuerpo del diálogo (con su padding de 24 px). */
-  variant?: "page" | "modal";
 }) {
   const params = useSearchParams();
   const tabParam = params.get("tab");
@@ -140,8 +137,7 @@ export function PatientTabs({
 
   // Scroll edge: la línea inferior aparece cuando el contenido pasa por debajo del chrome. El
   // encabezado se pega a 56 px (debajo de la barra móvil) o a 0 desde 1024 px.
-  const desktop = useMediaQuery("(min-width: 1024px)");
-  const { sentinelRef, scrolled } = useScrollEdge(desktop ? 0 : 56);
+  const { sentinelRef, scrolled } = useScrollEdge(0);
 
   // Último estado confirmado, para que los handlers calculen el siguiente sin escribir la URL dentro
   // de un updater de setState (React puede llamarlo en el render y dos veces en StrictMode).
@@ -178,7 +174,7 @@ export function PatientTabs({
     <PatientTabsContext.Provider value={{ tab: state.tab, view: state.view, go, setView }}>
       <div
         ref={rootRef}
-        className={variant === "modal" ? undefined : "scroll-mt-14 lg:scroll-mt-0"}
+        
         style={{ "--patient-chrome-h": "12rem" } as CSSProperties}
       >
         <Tabs value={state.tab} onValueChange={(v) => setTab(v as PatientTab)}>
@@ -186,7 +182,7 @@ export function PatientTabs({
           <div
             ref={tabsStartRef}
             aria-hidden
-            className={variant === "modal" ? undefined : "scroll-mt-14 lg:scroll-mt-0"}
+            
           />
           <div ref={sentinelRef} aria-hidden className="pointer-events-none h-px" />
           <div
@@ -195,7 +191,9 @@ export function PatientTabs({
             className={cn(
               "material-chrome sticky z-20 mt-4 flex items-center justify-between gap-4",
               // En el modal, pegadas al borde del diálogo: su cuerpo tiene 24 px de aire arriba.
-              variant === "modal" ? "-top-6 -mx-6 px-6 pt-2" : "top-14 -mx-6 px-6 lg:top-0 lg:-mx-10 lg:px-10 lg:pt-2",
+              "-top-6 -mx-6 px-6 pt-2",
+              // Ya pegadas, le dejan lugar a la ✕; en el teléfono, donde ocupan todo el ancho, la tapan.
+              "transition-[padding] duration-release ease-out-soft max-sm:z-40 sm:data-[scrolled=true]:pr-16 motion-reduce:transition-none",
             )}
           >
             {/* Pestañas en píldora (referencia 2026-10-31): el indicador compartido se vuelve un fondo gris que

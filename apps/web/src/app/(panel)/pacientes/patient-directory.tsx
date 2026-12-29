@@ -178,7 +178,7 @@ export function PatientDirectory({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [focusSearch]);
 
-  // La ficha se abre en el modal de la ruta interceptada (`(directorio)/@modal`); el elemento tocado
+  // La ficha se abre en el modal de la lista (`(directorio)/@modal`); el elemento tocado
   // queda guardado para que el diálogo crezca desde ahí.
   const openPatient = useCallback(
     (row: PatientDirectoryRow, origin: HTMLElement | null) => {

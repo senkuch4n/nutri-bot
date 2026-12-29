@@ -3,7 +3,7 @@ import { PlanDetail } from "@/app/(panel)/pacientes/[id]/planes/[planId]/plan-de
 
 export const dynamic = "force-dynamic";
 
-/** El plan dentro del modal de la ficha (mismo diálogo y tamaño; lo pone el layout de `(.)[id]`). */
+/** El plan dentro del modal de la ficha (mismo diálogo y tamaño; lo pone el layout de `[id]`). */
 export default async function PlanModalPage({
   params,
   searchParams,
@@ -16,7 +16,7 @@ export default async function PlanModalPage({
   return (
     <>
       <MorphDialogContentReady />
-      <PlanDetail id={id} planId={planId} dia={query.dia} variant="modal" />
+      <PlanDetail id={id} planId={planId} dia={query.dia} />
     </>
   );
 }

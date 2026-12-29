@@ -2,11 +2,13 @@
 
 import { useActionState, useId, useState } from "react";
 import Link from "next/link";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
+import { m } from "motion/react";
 import { ISAK_TEXT, computeBmi, computeWaistHipRatio, measurementKinds } from "@nutri-bot/core";
 import { useConfirm } from "@/components/confirm";
 import { MoreActionsMenu } from "@/components/more-actions-menu";
-import { Button, Card, EmptyState, FormError, Quantity } from "@/components/ui";
+import { useOpenHeight } from "@/components/template-editor/use-open-height";
+import { Button, FormError, Quantity } from "@/components/ui";
 import { UNDO_TEXT, useDeferredDelete, usePendingDeletions } from "@/lib/deferred-delete";
 import { useActionToast } from "@/lib/notify";
 import type { ActionState } from "../../clinical-actions";
@@ -21,6 +23,8 @@ import {
   type EvolutionRow,
 } from "../../evolution-types";
 import { MeasurementFields } from "../../measurement-fields";
+import "../../ficha.css";
+import { ConsultationBlock, QUIET_PILL, SOFT_PANEL } from "./consultation-block";
 
 type Item = { label: string; value: number | null; unit?: string; decimals?: number };
 
@@ -60,6 +64,7 @@ export function ConsultationMeasurements({
 }) {
   const [showForm, setShowForm] = useState(false);
   const formId = useId();
+  const height = useOpenHeight();
   // HU-017c-3: las mediciones (y el estudio ISAK) con borrado pendiente no se muestran.
   const pending = usePendingDeletions();
   const visible = entries.filter((e) => !pending.has(`measurement:${e.id}`) && !pending.has(`isak:${e.id}`));
@@ -69,32 +74,33 @@ export function ConsultationMeasurements({
   const bioimpedance = grouped.filter((g) => g.kinds.bioimpedance && g.entry.study !== "ISAK");
 
   return (
-    <Card
+    <ConsultationBlock
       title="Mediciones"
+      description={visible.length === 0 ? "Sin mediciones en esta consulta." : undefined}
       actions={
         <Button
           type="button"
-          variant="secondary"
-          size="lg"
+          variant={visible.length === 0 && !showForm ? "primary" : "ghost"}
+          className={visible.length === 0 && !showForm ? "rounded-full px-4 max-md:h-11" : QUIET_PILL}
           aria-expanded={showForm}
           aria-controls={formId}
           onClick={() => setShowForm((v) => !v)}
         >
-          <Plus aria-hidden />
-          Agregar medición
+          {showForm ? <X aria-hidden /> : <Plus aria-hidden />}
+          {showForm ? "Cerrar" : "Agregar medición"}
         </Button>
       }
     >
-      {showForm ? (
-        <div id={formId} className="mb-6 rounded-lg border p-4">
-          <ConsultationMeasurementForm patientId={patientId} consultationId={consultationId} />
+      <m.div id={formId} inert={!showForm} initial={false} animate={showForm ? height.open : height.shut} transition={height.transition} className="-mt-4">
+        <div className={visible.length > 0 ? "pb-6 pt-4" : "pt-4"}>
+          <div className={`soft-fields ${SOFT_PANEL}`}>
+            <ConsultationMeasurementForm patientId={patientId} consultationId={consultationId} />
+          </div>
         </div>
-      ) : null}
+      </m.div>
 
-      {visible.length === 0 ? (
-        <EmptyState title="Sin mediciones en esta consulta." />
-      ) : (
-        <div className="space-y-8">
+      {visible.length === 0 ? null : (
+        <div className="space-y-6 pt-4">
           {anthropometry.length > 0 ? (
             <MeasurementGroup
               title="Antropometría"
@@ -117,7 +123,7 @@ export function ConsultationMeasurements({
           ) : null}
         </div>
       )}
-    </Card>
+    </ConsultationBlock>
   );
 }
 
@@ -134,12 +140,12 @@ function MeasurementGroup({
 }) {
   return (
     <section aria-label={title}>
-      <h3 className="mb-3 text-sm font-semibold text-foreground">{title}</h3>
+      <h3 className="mb-2.5 text-callout text-muted-foreground">{title}</h3>
       <div className="space-y-3">
         {blocks.map(({ entry, items }) => {
           if (entry.study === "ISAK") {
             return (
-              <div key={entry.id} className="rounded-lg border p-4 text-sm">
+              <div key={entry.id} className={`${SOFT_PANEL} text-callout`}>
                 <span className="font-medium">{ISAK_TEXT.measurementRow}</span>
                 <span className="text-muted-foreground"> · </span>
                 <Link
@@ -153,15 +159,15 @@ function MeasurementGroup({
           }
           const shown = items.filter((i) => i.value !== null);
           return (
-            <div key={entry.id} className="rounded-lg border p-4">
+            <div key={entry.id} className={SOFT_PANEL}>
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   {shown.length > 0 ? (
-                    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4">
                       {shown.map((i) => (
                         <div key={i.label} className="min-w-0">
-                          <dt className="text-xs text-muted-foreground">{i.label}</dt>
-                          <dd className="text-sm font-medium">
+                          <dt className="text-subheadline text-muted-foreground">{i.label}</dt>
+                          <dd className="text-title-3">
                             <Quantity value={i.value} unit={i.unit} decimals={i.decimals} />
                           </dd>
                         </div>
@@ -172,8 +178,8 @@ function MeasurementGroup({
                     <p
                       className={
                         shown.length > 0
-                          ? "mt-3 break-words text-sm text-muted-foreground"
-                          : "break-words text-sm text-muted-foreground"
+                          ? "mt-4 break-words text-callout text-foreground/80"
+                          : "break-words text-callout text-foreground/80"
                       }
                     >
                       {entry.note}
@@ -265,12 +271,12 @@ export function ConsultationMeasurementForm({
   }
 
   return (
-    <form key={formKey} action={action} className="space-y-4">
+    <form key={formKey} action={action} className="grid gap-4">
       <input type="hidden" name="patientId" value={patientId} />
       <input type="hidden" name="consultationId" value={consultationId} />
       <MeasurementFields
         submit={
-          <Button type="submit" loading={pending}>
+          <Button type="submit" loading={pending} className="rounded-full px-5 max-md:h-11">
             {pending ? "Agregando…" : "Agregar"}
           </Button>
         }

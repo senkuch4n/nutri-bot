@@ -296,3 +296,20 @@ export function buildAnthropometricDiagnosis(input: DiagnosisInput): Anthropomet
     pediatric: null,
   };
 }
+
+/**
+ * Los índices que no se pueden calcular, juntos por lo que les falta: "Falta cintura para calcular índice cintura/cadera y
+ * cintura/talla." Los avisos son los de DIAGNOSIS_TEXT. Un dato que falta para mostrarse a sí mismo no se nombra dos veces.
+ */
+export function missingIndicatorsText(rows: readonly { label: string; note: string }[]): string[] {
+  const byMissing = new Map<string, string[]>();
+  for (const { label, note } of rows) {
+    const what = /falta ([^)]+)\)?$/i.exec(note)?.[1] ?? note;
+    const labels = byMissing.get(what) ?? [];
+    if (label.toLowerCase() !== what.toLowerCase()) labels.push(label === "IMC" || label.startsWith("%") ? label : label.charAt(0).toLowerCase() + label.slice(1));
+    byMissing.set(what, labels);
+  }
+  return [...byMissing].map(([what, labels]) =>
+    labels.length === 0 ? `Falta ${what}.` : `Falta ${what} para calcular ${new Intl.ListFormat("es", { type: "conjunction" }).format(labels).replace(/ y (?=[ií])/, " e ")}.`,
+  );
+}

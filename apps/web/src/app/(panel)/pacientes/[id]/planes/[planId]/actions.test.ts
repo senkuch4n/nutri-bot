@@ -1,4 +1,4 @@
-// HU-032a (SDD 13.4): "Enviar por WhatsApp" solo encola si el PDF se generó; "Generar con Clásico"
+// HU-032a (SDD 13.4): "Enviar por WhatsApp" solo encola si el PDF se generó; "Generar con el de Numa"
 // repite la acción con el legacy. Todo mockeado: sin base y sin WhatsApp.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,15 +30,15 @@ describe("acciones del PDF del plan", () => {
   it("sendPlanWhatsAppAction no encola si falla el diseño", async () => {
     m.generatePlanPdf.mockResolvedValue(FAILED);
     await expect(sendPlanWhatsAppAction("plan-1")).resolves.toEqual(FAILED);
-    expect(m.generatePlanPdf).toHaveBeenCalledWith(TENANT_CTX, "plan-1", { useLegacy: false });
+    expect(m.generatePlanPdf).toHaveBeenCalledWith(TENANT_CTX, "plan-1", { useSystem: false });
     expect(m.enqueuePlanPdfMessage).not.toHaveBeenCalled();
   });
 
-  it("con { useLegacy: true } genera legacy y encola", async () => {
+  it("con { useSystem: true } genera con el de Numa y encola", async () => {
     m.generatePlanPdf.mockResolvedValue({ ok: true, designName: null, patient: PATIENT });
-    await expect(sendPlanWhatsAppAction("plan-1", { useLegacy: true })).resolves.toEqual({ ok: true, designName: null });
+    await expect(sendPlanWhatsAppAction("plan-1", { useSystem: true })).resolves.toEqual({ ok: true, designName: null });
     expect(requireTenantContext).toHaveBeenCalledWith("write");
-    expect(m.generatePlanPdf).toHaveBeenCalledWith(TENANT_CTX, "plan-1", { useLegacy: true });
+    expect(m.generatePlanPdf).toHaveBeenCalledWith(TENANT_CTX, "plan-1", { useSystem: true });
     expect(m.enqueuePlanPdfMessage).toHaveBeenCalledWith(TENANT_CTX, {
       planId: "plan-1",
       toJid: PATIENT.whatsappJid,
@@ -46,10 +46,10 @@ describe("acciones del PDF del plan", () => {
     });
   });
 
-  it("generatePlanPdfAction devuelve el resultado sin datos de la paciente; useLegacy solo si es true", async () => {
+  it("generatePlanPdfAction devuelve el resultado sin datos de la paciente; useSystem solo si es true", async () => {
     m.generatePlanPdf.mockResolvedValue({ ok: true, designName: "Plan verde", patient: PATIENT });
-    await expect(generatePlanPdfAction("plan-1", { useLegacy: "si" as never })).resolves.toEqual({ ok: true, designName: "Plan verde" });
-    expect(m.generatePlanPdf).toHaveBeenCalledWith(TENANT_CTX, "plan-1", { useLegacy: false });
+    await expect(generatePlanPdfAction("plan-1", { useSystem: "si" as never })).resolves.toEqual({ ok: true, designName: "Plan verde" });
+    expect(m.generatePlanPdf).toHaveBeenCalledWith(TENANT_CTX, "plan-1", { useSystem: false });
     m.generatePlanPdf.mockResolvedValue(FAILED);
     await expect(generatePlanPdfAction("plan-1")).resolves.toEqual(FAILED);
   });
