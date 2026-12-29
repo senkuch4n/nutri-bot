@@ -1,12 +1,14 @@
 # Producción en el VPS
 
-Desde 2026-11-12 producción corre en un VPS propio (Ubuntu 24.04) en vez de Vercel + Neon: Postgres, web, bot
-y Caddy en Docker Compose. URL: https://numa.arzium.com.ar (desde 2026-11-17).
+Desde 2026-11-12 producción usa un VPS propio en vez de Vercel + Neon: Postgres, web, bot y Caddy en Docker Compose.
+URL: https://numa.arzium.com.ar (desde 2026-11-17).
 
-**El VPS original (`169.58.151.56`) dejó de responder** (verificado el 2026-12-22) y se está reemplazando por uno
-nuevo con la base vacía: ver [Instalar en un VPS nuevo](#instalar-en-un-vps-nuevo-base-vacía). La URL vieja
-`169-58-151-56.sslip.io` apuntaba a esa IP y ya no sirve.
+**El VPS original (`169.58.151.56`) dejó de responder** (verificado el 2026-12-22). El servidor nuevo es de DonWeb, con
+Ubuntu 26.04, y **Numa todavía no está instalado ahí** (al 2026-12-29). Arranca con la base vacía: ver
+[Instalar en un VPS nuevo](#instalar-en-un-vps-nuevo-base-vacía). La URL vieja `169-58-151-56.sslip.io` apuntaba a la IP
+anterior y ya no sirve.
 
+- Cada bloque de comandos se corre **en el servidor**, como `root`, salvo que diga **En tu computadora**.
 - Código en `/opt/nutribot` (en `main`, lo maneja `deploy.sh`); este directorio es `/opt/nutribot/deploy`.
 - Secretos en `/opt/nutribot/deploy/.env` (no versionado, `chmod 600`; plantilla en `.env.example`).
 - Respaldos: `deploy.sh` deja un dump en el VPS antes de cada deploy y `backup.sh` sube uno cifrado a otro lugar todos los
@@ -25,8 +27,88 @@ Ensayado el 2026-12-22 contra un `postgres:16-alpine` descartable: las 51 migrac
 base vacía. **Sin ensayar:** el build de las imágenes Docker, Caddy/HTTPS, el arranque del bot y la carga de SARA 2
 del paso 6.
 
+**Antes de empezar:** `main` tiene que tener ya la versión a publicar, porque el paso 1 la clona. El deploy automático
+que dispara ese merge **va a fallar, y es esperable** hasta el paso 9: los secrets todavía apuntan al servidor anterior,
+que no responde, así que no cambia nada.
+
+**0. Acceso por SSH, antes de instalar nada.** Se entra como `root`, solo con clave y por el puerto 22. La clave es la
+personal de quien administra el servidor, no la del deploy (esa se crea en el paso 9).
+
+Si el VPS es de DonWeb (el actual), primero en su panel:
+
+- **Firewall:** DonWeb pone uno delante del servidor que bloquea todo lo que entra. Tienen que estar abiertos, para
+  **cualquier IP**, TCP 22, 80 y 443, y UDP 443. Al instalar el sistema operativo se crean las reglas de 80, 443 y el
+  puerto SSH propio del servidor: **falta la de TCP 22**
+  ([ayuda](https://soporte.donweb.com/es/articles/16129648-cloud-iaas-configurar-el-firewall-del-cloud-server)).
+- **No limitar el 22 a tu IP**, aunque la ayuda de DonWeb lo recomiende: el deploy automático entra desde los servidores
+  de GitHub, que cambian de dirección, y dejaría de andar.
+- **Puerto SSH propio:** DonWeb le da uno a cada servidor; se ve en Mis Servicios → Cloud & IaaS → Gestionar → Software y
+  accesos → SSH ([ayuda](https://soporte.donweb.com/es/articles/16097993-cloud-iaas-acceder-a-tu-cloud-server-y-gestionar-las-credenciales)).
+  La imagen actual escucha además en el 22, y esta guía usa ese: es el del deploy automático, y algunas redes de casa u
+  oficina bloquean los puertos poco comunes.
+- **La clave se puede cargar desde el panel**, al instalar el sistema operativo. En ese caso `root` no tiene contraseña y
+  no se usa `ssh-copy-id`. Crear la clave (si no hay una) y mostrarla **en tu computadora**:
+
+  ```bash
+  [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519; cat ~/.ssh/id_ed25519.pub
+  ```
+
+  En el panel se pega el contenido del archivo `.pub`: el renglón entero que empieza con `ssh-ed25519`. **No** la huella
+  `SHA256:...` que muestra `ssh-keygen` al crear la clave. Después, en lugar del bloque que sigue, entrar con
+  `ssh root@IP_DEL_VPS` (con la IP del VPS).
+
+**Si la clave no se cargó en el panel**, **en tu computadora**: crearla (si no hay una), copiarla al VPS y entrar. Pide la
+contraseña de `root` del servidor.
+
+```bash
+IP=
+( : "${IP:?falta la IP del VPS}"
+  [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519
+  ssh-copy-id -i ~/.ssh/id_ed25519.pub "root@$IP" && ssh "root@$IP" )
+```
+
+**En el servidor**, en esa sesión: dejar el ingreso solo con clave. El `00-` del nombre importa: sshd se queda con el
+primer valor que lee.
+
+```bash
+printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' \
+  'PermitRootLogin prohibit-password' > /etc/ssh/sshd_config.d/00-numa.conf
+sshd -t && systemctl restart ssh
+sshd -T | grep -E '^(passwordauthentication|kbdinteractive|permitrootlogin)'
+```
+
+Tienen que salir estas tres líneas:
+
+```text
+permitrootlogin prohibit-password
+passwordauthentication no
+kbdinteractiveauthentication no
+```
+
+Si `permitrootlogin` sale como `without-password`, es lo mismo que `prohibit-password`.
+
+**Sin cerrar esa sesión**, confirmar **en tu computadora**, desde otra terminal, que se puede entrar de nuevo (con la IP
+del VPS en lugar de `IP_DEL_VPS`):
+
+```bash
+ssh root@IP_DEL_VPS
+```
+
+Si no entra, deshacer el cambio **en el servidor**, en la sesión que quedó abierta:
+
+```bash
+rm /etc/ssh/sshd_config.d/00-numa.conf && systemctl restart ssh
+```
+
 **1. Requisitos** (Ubuntu, como `root`). El build de la web usa hasta 3 GB de heap de Node: el VPS necesita más
-memoria que eso.
+memoria que eso. El servidor actual tiene 7,2 GiB de RAM, sin swap, y un disco de 26 GB (24 GB libres antes de instalar
+nada). **26 GB es justo:** por eso los logs de los contenedores y la caché de build tienen tope. El de la caché lo aplica
+`deploy.sh`, así que lo que deja el build a mano del paso 4 no se recorta hasta el primer deploy automático.
+
+**Antes de pegar este bloque, tiene que andar el ingreso por el puerto 22** (paso 0). Desde que se activa, `ufw` bloquea
+cualquier otro puerto SSH: quien entre por el puerto propio del proveedor se queda afuera.
+
+En el servidor:
 
 ```bash
 apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git curl openssl ufw
@@ -36,7 +118,7 @@ ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443 && ufw --force enable
 git clone --branch main https://github.com/senkuch4n/nutri-bot.git /opt/nutribot
 ```
 
-**2. `deploy/.env`**, a partir de la plantilla:
+**2. `deploy/.env`**, a partir de la plantilla. En el servidor:
 
 ```bash
 cd /opt/nutribot/deploy && { [ -e .env ] || install -m 600 .env.example .env; }      # si ya existe no lo pisa
@@ -69,7 +151,7 @@ nano /opt/nutribot/deploy/.env
 el certificado). Confirmar con `getent ahostsv4 numa.arzium.com.ar`. El dominio no cambia, así que las URLs
 registradas en Google OAuth y en Mercado Pago siguen siendo las mismas.
 
-**4. Primer arranque, a mano y en este orden.** Si algo falla se corta ahí: corregir y volver a pegar.
+**4. Primer arranque, a mano y en este orden.** En el servidor. Si algo falla se corta ahí: corregir y volver a pegar.
 
 ```bash
 cd /opt/nutribot/deploy &&
@@ -82,9 +164,10 @@ cd /opt/nutribot/deploy &&
 **No correr el seed** (`packages/db/prisma/seed.ts`): crea la profesional, la agenda y tres servicios de ejemplo en
 `legacy-tenant`, y el registro normal no los necesita.
 
-**5. Verificar:**
+**5. Verificar**, en el servidor:
 
 ```bash
+cd /opt/nutribot/deploy
 docker compose ps                                                   # db, web, bot y caddy corriendo
 curl -fsS -o /dev/null -w '%{http_code}\n' https://numa.arzium.com.ar/login   # 200
 docker compose exec -T db psql -U nutri -d nutribot -c 'SELECT id, name FROM "Tenant";'
@@ -98,9 +181,10 @@ docker compose logs --tail 50 bot
   `legacy-tenant` no tiene agenda. No frena las sesiones de los demás consultorios.
 
 **6. Alimentos SARA 2.** La base nueva arranca **sin alimentos** (ni las migraciones ni el registro los cargan). La
-carga es idempotente y no toca los alimentos propios:
+carga es idempotente y no toca los alimentos propios. En el servidor:
 
 ```bash
+cd /opt/nutribot/deploy
 docker compose run --rm migrate npm run sara2:load:prod --workspace packages/db -- --dry-run
 docker compose run --rm migrate npm run sara2:load:prod --workspace packages/db
 ```
@@ -123,7 +207,7 @@ vuelve a escanear el QR.
    de vida del bucket en "Keep only the last version of the file": lo que borra la retención queda oculto y se sigue pagando.
 2. **Monitor (heartbeat):** en [healthchecks.io](https://healthchecks.io), un check con período de 1 día y 2 horas de gracia.
    `backup.sh` llama a su URL solo si todo salió bien; si la llamada no llega, healthchecks.io manda un mail.
-3. **Configuración:**
+3. **Configuración:** en el servidor.
 
    ```bash
    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends restic cron
@@ -147,7 +231,7 @@ vuelve a escanear el QR.
    **`RESTIC_PASSWORD` va al gestor de contraseñas. Sin ella los respaldos no sirven: nadie los puede descifrar, tampoco
    el proveedor.** Guardar también `RESTIC_REPOSITORY` y el acceso a la cuenta del proveedor; las claves del bucket, en
    cambio, se pueden volver a crear.
-4. **Crear el repositorio y primer respaldo:**
+4. **Crear el repositorio y primer respaldo**, en el servidor:
 
    ```bash
    /opt/nutribot/deploy/backup.sh init      # una sola vez; si la URL, el bucket o la clave están mal, falla acá
@@ -155,7 +239,7 @@ vuelve a escanear el QR.
    /opt/nutribot/deploy/backup.sh restic snapshots
    ```
 
-5. **Todos los días** a las 03:30 de Argentina (06:30 UTC; confirmar con `date` que el VPS esté en UTC):
+5. **Todos los días** a las 03:30 de Argentina (06:30 UTC; confirmar con `date` que el VPS esté en UTC). En el servidor:
 
    ```bash
    echo '30 6 * * * root /opt/nutribot/deploy/backup.sh >> /var/log/nutribot-backup.log 2>&1' > /etc/cron.d/nutribot-backup
@@ -178,12 +262,12 @@ vuelve a escanear el QR.
    de `legacy-tenant`).
 
 `NUTRIBOT_PUBLIC_ONBOARDING_ENABLED` es global: mientras esté en `true`, cualquier cuenta de Google puede crear un
-consultorio. Para cerrar el registro, ponerla en `false` y correr `docker compose up -d`; los consultorios ya creados
-siguen entrando.
+consultorio. Para cerrar el registro, ponerla en `false` y correr `docker compose up -d` desde `/opt/nutribot/deploy`;
+los consultorios ya creados siguen entrando.
 
 **9. Deploy automático:** cargar los secrets `VPS_HOST`, `VPS_KNOWN_HOSTS` y `VPS_SSH_KEY` del environment
-`production` con los comandos de "Puesta en marcha" (sección siguiente) y la IP nueva. Desde ahí, cada push a `main`
-despliega solo.
+`production` con los comandos de "Puesta en marcha" (sección siguiente; se corren en tu computadora) y la IP nueva. Desde
+ahí, cada push a `main` despliega solo.
 
 ## Deploy automático (push a `main`)
 
@@ -196,12 +280,14 @@ pasa, entra por SSH al VPS y ejecuta `deploy/deploy.sh <sha>`:
    contenedores viejos siguen corriendo.
 4. Chequea que `https://$DOMAIN/login` responda y que todos los servicios activos del compose estén
    corriendo (db, web, bot y, si no está apagado, caddy).
+5. Si todo salió bien, borra las imágenes sueltas y recorta la caché de build de Docker a 5 GB: las capas recientes
+   quedan y el build siguiente sigue siendo rápido. Si falla alguna de las dos limpiezas, solo avisa: el deploy queda OK.
 
 Las variables nuevas de `.env` se cargan en el VPS **antes** de mergear a `main`: el deploy no las
 agrega. También se puede relanzar desde Actions → Deploy → "Run workflow".
 
-Puesta en marcha, una sola vez por VPS: en tu máquina, dentro del repo y con la IP del VPS en `IP`. Crea una clave
-exclusiva para el deploy, la autoriza en el VPS para ejecutar solo `deploy.sh`, carga los secrets del environment
+Puesta en marcha, una sola vez por VPS. **En tu computadora**, dentro del repo y con la IP del VPS en `IP`. Crea una
+clave exclusiva para el deploy, la autoriza en el VPS para ejecutar solo `deploy.sh`, carga los secrets del environment
 `production` y borra la clave. Si algo falla se corta ahí: corregir y volver a pegar.
 
 ```bash
@@ -239,9 +325,9 @@ mismo bloque.
 
 ### En un VPS nuevo
 
-Antes: los pasos 1 (requisitos) y 3 (DNS) de la instalación, y `/etc/nutribot/backup.conf` (paso 7.3) con la misma
-contraseña y el mismo repositorio; la clave del bucket puede ser nueva. **No** correr `backup.sh init`. Se pierde lo
-cargado después del último respaldo (hasta un día).
+Antes: los pasos 0 (acceso), 1 (requisitos) y 3 (DNS) de la instalación, y `/etc/nutribot/backup.conf` (paso 7.3) con la
+misma contraseña y el mismo repositorio; la clave del bucket puede ser nueva. **No** correr `backup.sh init`. Se pierde
+lo cargado después del último respaldo (hasta un día).
 
 1. Bajar el último respaldo y levantar la base. Para usar uno anterior, su ID en lugar de `latest` (los lista
    `backup.sh restic snapshots`). Si el repositorio está bloqueado (`already locked`): `backup.sh restic unlock`.
@@ -376,6 +462,9 @@ aunque falle:
 contenedores descartables: también sin poner el archivo, con un dump cortado y dos veces. Salen de este archivo, no hay
 copias. Reemplaza lo que no entra ahí: las imágenes de la web y del bot (y con ellas Prisma), el editor y el bucket.
 Pasó el 2026-12-24. **Sin ensayar:** un bucket real, healthchecks.io, el cron en el VPS y los demás pasos.
+
+`bash deploy/test-deploy-cleanup.sh` prueba la limpieza final de `deploy.sh` con un `docker` de mentira: que recorte la
+caché de build a 5 GB y que, si falla, el deploy igual termine bien.
 
 ## Acceso al panel por membresía (HU-025)
 
@@ -609,9 +698,13 @@ El bot revisa avisos cada dos minutos sin depender de WhatsApp. Envía solo avis
 
 ## Útiles
 
+En el servidor. El segundo comando sigue los logs de la web, el bot y Caddy juntos (`Ctrl+C` para salir); para ver uno
+solo, dejar solo su nombre. Cada contenedor guarda hasta 5 archivos de log de 10 MB (`logging` en `compose.yml`); lo
+más viejo se descarta.
+
 ```bash
-docker compose ps
-docker compose logs -f web | bot | caddy
+cd /opt/nutribot/deploy && docker compose ps
+docker compose logs -f web bot caddy
 ```
 
 ## VPS compartido con Factum
