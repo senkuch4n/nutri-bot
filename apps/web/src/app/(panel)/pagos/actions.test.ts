@@ -66,3 +66,12 @@ describe("registerManualPaymentAction", () => {
     expect(mocks.registerManualPayment).not.toHaveBeenCalled();
   });
 });
+
+describe("registerManualPaymentAction con el turno cancelado", () => {
+  it("lo dice, marca el caso y refresca las listas", async () => {
+    mocks.registerManualPayment.mockRejectedValue(Object.assign(new Error("El turno está cancelado."), { code: "APPOINTMENT_CANCELLED" }));
+    const res = await registerManualPaymentAction({ ok: false }, form({ appointmentId: "appt-1", kind: "DEPOSIT", amount: "5000" }));
+    expect(res).toEqual({ ok: false, cancelled: true, error: "El turno está cancelado: no se registró el pago." });
+    for (const path of ["/pagos", "/", "/turnos"]) expect(mocks.revalidatePath).toHaveBeenCalledWith(path);
+  });
+});

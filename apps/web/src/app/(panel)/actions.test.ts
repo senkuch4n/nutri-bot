@@ -468,3 +468,24 @@ describe("HU-025: el consultorio sale del contexto, nunca del formulario", () =>
     expect(mocks.groupBy.mock.calls[0]![0].where).toMatchObject({ tenantId: "legacy-tenant", patient: { tenantId: "legacy-tenant" } });
   });
 });
+
+describe("cancelAppointmentAction cuando no se canceló nada", () => {
+  const refused = (status: string) =>
+    Object.assign(new Error("El turno cambió y no se canceló."), { code: "APPOINTMENT_NOT_CANCELLED", status });
+
+  it("ya estaba cancelado: lo dice y refresca", async () => {
+    mocks.cancelAppointment.mockRejectedValue(refused("CANCELLED"));
+    await expect(cancelAppointmentAction("appt-1")).resolves.toEqual({
+      ok: false, alreadyCancelled: true, error: "El turno ya estaba cancelado. No se mandó otro aviso.",
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/turnos");
+  });
+
+  it("se confirmó mientras tanto: mantiene el texto de siempre", async () => {
+    mocks.cancelAppointment.mockRejectedValue(refused("CONFIRMED"));
+    await expect(cancelAppointmentAction("appt-1", undefined, "AWAITING_PAYMENT")).resolves.toEqual({
+      ok: false, error: "El turno cambió mientras tanto y no se canceló.",
+    });
+  });
+});

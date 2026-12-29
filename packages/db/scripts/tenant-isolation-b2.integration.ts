@@ -6,16 +6,17 @@
 // positivos de lectura y de escritura para C. M8 (asistente) vive en apps/web: lo cubren sus tests con mocks
 // (cada `where` lleva el tenant del contexto).
 import assert from "node:assert/strict";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, mock, test } from "node:test";
+import { Payment as MercadoPagoPayment } from "mercadopago";
 import { prisma } from "../index";
 import {
-  collectAppointmentBalances, countInquiriesByStatus, countPendingInquiries, createDepositCheckout, createFoodMeasure, deleteFoodMeasure,
+  cancelAppointment, collectAppointmentBalances, countInquiriesByStatus, countPendingInquiries, createDepositCheckout, createFoodMeasure, deleteFoodMeasure,
   disconnectMercadoPagoAccount, enqueueAfterHoursDigest, enqueueMessage, expireStalePendingPayments, findFoodNameConflicts,
   getFood, getFoodUsage, getMercadoPagoConnectionView, getMercadoPagoCredentials, getProfessionalPdfAssets,
   getProfessionalSignatureImage, listApprovedPaymentsInRange, listFoodMeasures, listFoods, listInquiries,
   listMeasuresForPicker, listPendingPayments, markInquiryAnswered, recipesForTenant, markMercadoPagoAccountError, moveFoodMeasure,
   notifyMercadoPagoMissingForBooking, reconcilePendingPayments, recordInquiryMessage, registerManualPayment,
-  removeProfessionalLogo, removeProfessionalSignature, resolveMeasureItem, setFoodActive, updateFoodMeasure,
+  removeProfessionalLogo, removeProfessionalSignature, resolveMeasureItem, setFoodActive, syncMercadoPagoPayment, updateFoodMeasure,
   updateOwnFood, updateProfessionalLogo, updateProfessionalSignature, voidManualPayments,
 } from "../domain";
 
@@ -230,6 +231,68 @@ describe("M4 pagos y Mercado Pago", () => {
       } else {
         assert.equal((paid.reason as { code?: string }).code, "APPOINTMENT_CANCELLED");
         assert.deepEqual(final, { status: "CANCELLED", booked: false, paid: 0, link: "EXPIRED", messages: ["CANCELLATION"] });
+      }
+      await drop(id);
+    }
+  });
+
+  /** La aprobación de Mercado Pago del cobro `${id}-mp`, sin red: solo se simula la respuesta del SDK. */
+  async function approve(id: string) {
+    const get = mock.method(MercadoPagoPayment.prototype, "get", async ({ id: remote }: { id: string }) =>
+      ({ id: remote, status: "approved", external_reference: remote.replace(/^remote-/, "") }) as never);
+    try {
+      await syncMercadoPagoPayment(C, `remote-${id}-mp`, undefined, { accessToken: "disposable", sellerUserId: null, source: "env_fallback" });
+    } finally {
+      get.mock.restore();
+    }
+  }
+  const cancelAwaiting = (id: string) => cancelAppointment(C, { id, by: "PROFESSIONAL", expectedStatus: "AWAITING_PAYMENT" });
+  const settled = async (id: string) => {
+    const final = await outcome(id);
+    return { ...final, messages: final.messages.sort() };
+  };
+  const cancelledThenPaid = { status: "CANCELLED", booked: false, paid: 0, link: "APPROVED", messages: ["CANCELLATION"] };
+  const paidThenKept = { status: "CONFIRMED", booked: true, paid: 0, link: "APPROVED", messages: ["CONFIRMATION", "PROFESSIONAL_ALERT"] };
+
+  test("cancelar un turno que espera la seña lo libera, cierra el cobro y avisa una sola vez", async () => {
+    const id = "iso-c-cancel";
+    await staleReservation(id, 50);
+    const results = await Promise.allSettled([cancelAwaiting(id), cancelAwaiting(id)]);
+    assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+    assert.deepEqual(await settled(id), { status: "CANCELLED", booked: false, paid: 0, link: "CANCELLED", messages: ["CANCELLATION"] });
+    const row = await prisma.appointment.findUniqueOrThrow({ where: { id } });
+    assert.equal(row.cancelledBy, "PROFESSIONAL");
+    assert.equal(await prisma.appointment.count({
+      where: { agendaId: row.agendaId, startsAt: row.startsAt, status: { in: ["CONFIRMED", "AWAITING_PAYMENT"] } },
+    }), 0);
+    await approve(id); // el pago llega tarde: queda registrado y el turno sigue cancelado
+    assert.deepEqual(await settled(id), cancelledThenPaid);
+    await drop(id);
+  });
+
+  test("seña aprobada antes de cancelar: queda confirmado y la cancelación lo informa", async () => {
+    const id = "iso-c-paid-first";
+    await staleReservation(id, 51);
+    await approve(id);
+    await assert.rejects(cancelAwaiting(id), { code: "APPOINTMENT_NOT_CANCELLED" });
+    assert.deepEqual(await settled(id), paidThenKept);
+    await drop(id);
+  });
+
+  test("aprobación de Mercado Pago y cancelación a la vez: confirmado y sin cancelar, o cancelado y el pago queda registrado", async () => {
+    for (let i = 0; i < 12; i++) {
+      const id = `iso-c-cancel-race-${i}`;
+      await staleReservation(id, 60 + i);
+      const run = [() => approve(id), () => cancelAwaiting(id)];
+      if (i % 2) run.reverse();
+      const results = await Promise.allSettled(run.map((start) => start()));
+      const [paid, cancelled] = i % 2 ? results.reverse() : results;
+      assert.equal(paid!.status, "fulfilled");
+      if (cancelled!.status === "fulfilled") {
+        assert.deepEqual(await settled(id), cancelledThenPaid);
+      } else {
+        assert.equal((cancelled!.reason as { code?: string }).code, "APPOINTMENT_NOT_CANCELLED");
+        assert.deepEqual(await settled(id), paidThenKept);
       }
       await drop(id);
     }
