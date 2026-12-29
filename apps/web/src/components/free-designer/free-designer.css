@@ -1,0 +1,96 @@
+/* Lienzo libre: marco, manijas y guías. Miden siempre lo mismo, con cualquier zoom. */
+
+.free-element {
+  outline: none;
+}
+@media (hover: hover) {
+  .free-element:hover:not([data-selected]) {
+    outline: calc(1.5 * var(--px)) solid oklch(0.6 0.11 var(--brand-hue) / 0.6);
+  }
+}
+.free-element:focus-visible {
+  outline: calc(2 * var(--px)) solid oklch(0.6 0.13 var(--brand-hue));
+}
+
+.free-frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid oklch(0.6 0.13 var(--brand-hue));
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.55);
+}
+.free-frame[data-writing] {
+  border-color: oklch(0.6 0.13 var(--brand-hue) / 0.5);
+}
+
+/* Se agarra en 24 px, se ve más chica. */
+.free-handle {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: -0.75rem 0 0 -0.75rem;
+  pointer-events: auto;
+  touch-action: none;
+}
+.free-handle::before {
+  content: "";
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow:
+    0 0 0 1.5px oklch(0.6 0.13 var(--brand-hue)),
+    0 1px 4px rgb(0 0 0 / 0.2);
+  transition: transform var(--duration-hover) var(--ease-out);
+}
+.free-handle.is-wide::before {
+  width: 1.25rem;
+  height: 0.4375rem;
+}
+.free-handle.is-tall::before {
+  width: 0.4375rem;
+  height: 1.25rem;
+}
+.free-handle:hover::before {
+  transform: scale(1.18);
+}
+
+.free-rotate {
+  position: absolute;
+  left: 50%;
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-left: -0.875rem;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #1d1d1f;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.1),
+    0 2px 8px rgb(0 0 0 / 0.18);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  transition: transform var(--duration-hover) var(--ease-out);
+}
+.free-rotate:hover {
+  transform: scale(1.08);
+}
+
+.free-guide {
+  position: absolute;
+  background: #ff4d8d;
+}
+.free-marquee {
+  position: absolute;
+  border: 1px solid oklch(0.6 0.13 var(--brand-hue));
+  background: oklch(0.6 0.13 var(--brand-hue) / 0.1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .free-handle::before,
+  .free-rotate {
+    transition: none;
+  }
+}

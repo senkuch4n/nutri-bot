@@ -1,6 +1,6 @@
 // HU-032a-2 (SDD 8.2, 13.4): server actions de "Diseños de PDF". Dominio, render y sesión mockeados.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CLASSIC_PLAN_DESIGN, DESIGN_TEXT, blankPlanDesign, type DocumentDesignV1 } from "@nutri-bot/core/document-design";
+import { CLASSIC_PLAN_DESIGN, DESIGN_TEXT, blankFreeDesign, blankPlanDesign, type DocumentDesignV1, type FreeDesign } from "@nutri-bot/core/document-design";
 
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
@@ -19,9 +19,11 @@ const mocks = vi.hoisted(() => ({
   normalizeDesignImage: vi.fn(),
   loadDesignBranding: vi.fn(),
   renderDesignedPlanPdf: vi.fn(),
+  renderFreeDesignPdf: vi.fn(),
   runPdfRender: vi.fn(),
   revalidate: vi.fn(),
   getPlan: vi.fn(),
+  getTemplate: vi.fn(),
   patientAccess: vi.fn(),
 }));
 
@@ -44,7 +46,7 @@ vi.mock("@nutri-bot/db/domain/documentDesigns", () => {
       super(`document_design:${code}`);
     }
   }
-  const { access: _a, revalidate: _r, normalizeDesignImage: _n, loadDesignBranding: _l, renderDesignedPlanPdf: _p, runPdfRender: _q, getPlan: _g, patientAccess: _pa, ...domain } = mocks;
+  const { access: _a, revalidate: _r, normalizeDesignImage: _n, loadDesignBranding: _l, renderDesignedPlanPdf: _p, renderFreeDesignPdf: _f, runPdfRender: _q, getPlan: _g, getTemplate: _t, patientAccess: _pa, ...domain } = mocks;
   return { DocumentDesignError, ...domain };
 });
 vi.mock("@nutri-bot/db/media/design-image", () => {
@@ -52,10 +54,11 @@ vi.mock("@nutri-bot/db/media/design-image", () => {
   return { InvalidDesignImageError, normalizeDesignImage: mocks.normalizeDesignImage };
 });
 // La vista previa nunca lee planes ni pacientes: si algo los tocara, estos espías lo registran.
-vi.mock("@nutri-bot/db/domain", () => ({ getPlan: mocks.getPlan }));
+vi.mock("@nutri-bot/db/domain", () => ({ getPlan: mocks.getPlan, getTemplate: mocks.getTemplate }));
 vi.mock("@nutri-bot/db", () => ({ prisma: new Proxy({}, { get: (_t, key) => (mocks.patientAccess(key), {}) }) }));
 vi.mock("@/lib/document-design/design-branding", () => ({ loadDesignBranding: mocks.loadDesignBranding }));
 vi.mock("@/lib/document-design/render-plan-design", () => ({ renderDesignedPlanPdf: mocks.renderDesignedPlanPdf }));
+vi.mock("@/lib/free-design/free-pdf", () => ({ renderFreeDesignPdf: mocks.renderFreeDesignPdf }));
 vi.mock("@/lib/pdf-render-queue", () => {
   class PdfRenderBusyError extends Error {}
   return { PdfRenderBusyError, runPdfRender: mocks.runPdfRender };
@@ -155,6 +158,12 @@ describe("crear y duplicar", () => {
       name: "Plan verde", kind: "PLAN", origin: "BLANK", sourceDesignId: null, content: blankPlanDesign(),
     });
     expect(mocks.revalidate).toHaveBeenCalledWith("/plantillas/disenos");
+  });
+
+  it("free → blank free canvas with origin BLANK", async () => {
+    mocks.createDocumentDesign.mockResolvedValue({ id: "d1" });
+    await actions.createDocumentDesignAction({ name: "Ficha", start: "free" });
+    expect(mocks.createDocumentDesign).toHaveBeenCalledWith(CTX, expect.objectContaining({ content: blankFreeDesign(), origin: "BLANK" }));
   });
 
   it("classic → copy of Clásico with origin SYSTEM_COPY", async () => {
@@ -283,6 +292,32 @@ describe("vista previa sin pacientes", () => {
     expect(mocks.patientAccess).not.toHaveBeenCalled();
   });
 
+  const TEMPLATE = {
+    title: "Menú vegetariano",
+    notes: null,
+    sections: [{ id: "s1", title: "Agua", body: "2 litros" }],
+    meals: [{ id: "m1", name: "Desayuno", mode: "EVERY_DAY", isOptions: false, items: [{ id: "i1", foodId: null, food: null, customLabel: "Té", quantityGrams: null, notes: null, weekday: null }] }],
+  };
+
+  it("with a menu of the tenant → that menu, still with the sample patient", async () => {
+    mocks.getTemplate.mockResolvedValue(TEMPLATE);
+    expect(await actions.previewDocumentDesignAction({ content: blankPlanDesign(), menuId: "menu-1" })).toMatchObject({ ok: true });
+    expect(mocks.getTemplate).toHaveBeenCalledWith("menu-1", "tenant-a");
+    const input = mocks.renderDesignedPlanPdf.mock.calls[0]![1];
+    expect(input).toMatchObject({ planTitle: "Menú vegetariano", patientName: "Paciente de ejemplo", sections: [{ title: "Agua", body: "2 litros" }] });
+    expect(input.meals[0].items[0].customLabel).toBe("Té");
+    expect(mocks.patientAccess).not.toHaveBeenCalled();
+    const loaded = await actions.loadDesignMenuAction("menu-1");
+    expect(loaded).toMatchObject({ ok: true, input: { planTitle: "Menú vegetariano" } });
+  });
+
+  it("a menu that does not exist or is of another tenant → not_found without rendering", async () => {
+    mocks.getTemplate.mockResolvedValue(null);
+    expect(await actions.previewDocumentDesignAction({ content: blankPlanDesign(), menuId: "ajeno" })).toMatchObject({ ok: false, code: "not_found" });
+    expect(await actions.loadDesignMenuAction("ajeno")).toMatchObject({ ok: false, code: "not_found" });
+    expect(mocks.renderDesignedPlanPdf).not.toHaveBeenCalled();
+  });
+
   it("an image of another tenant (missing in the render map) → invalid without rendering", async () => {
     mocks.getDocumentAssetsForRender.mockResolvedValue(new Map());
     expect(await actions.previewDocumentDesignAction({ content: withImage() })).toEqual({ ok: false, code: "invalid", error: DESIGN_TEXT.invalidContent });
@@ -348,5 +383,37 @@ describe("imágenes", () => {
     mocks.deleteDocumentAsset.mockRejectedValue(derr("asset_in_use"));
     expect(await actions.deleteDocumentAssetAction("a1")).toEqual({ ok: false, code: "invalid", error: DESIGN_TEXT.assetInUse });
     expect(mocks.deleteDocumentAsset).toHaveBeenCalledWith(CTX, "a1");
+  });
+});
+
+describe("lienzo libre", () => {
+  const free = (assetId?: string): FreeDesign => {
+    const d = blankFreeDesign();
+    if (assetId) d.pages[0]!.elements.push({ id: "foto-de-prueba", type: "image", assetId, x: 0, y: 0, w: 100, h: 100, rotation: 0, opacity: 1, radius: 0, flip: false });
+    return d;
+  };
+
+  it("se guarda como lienzo libre", async () => {
+    mocks.saveDocumentDesign.mockResolvedValue({ status: "ok", revision: 2 });
+    await actions.saveDocumentDesignAction({ id: "d1", expectedRevision: 1, name: "Ficha", content: free() });
+    expect(mocks.saveDocumentDesign).toHaveBeenCalledWith(CTX, expect.objectContaining({ content: free() }));
+  });
+
+  it("la vista previa usa su propio render, con las imágenes del consultorio", async () => {
+    const assets = new Map([[ASSET, {}]]);
+    mocks.getDocumentAssetsForRender.mockResolvedValue(assets);
+    mocks.runPdfRender.mockImplementation((fn: () => unknown) => fn());
+    mocks.renderFreeDesignPdf.mockResolvedValue(Buffer.from("%PDF"));
+    const res = await actions.previewDocumentDesignAction({ content: free(ASSET) });
+    expect(res.ok).toBe(true);
+    expect(mocks.renderFreeDesignPdf).toHaveBeenCalledWith(free(ASSET), expect.any(String), assets);
+    expect(mocks.renderDesignedPlanPdf).not.toHaveBeenCalled();
+  });
+
+  it("una imagen de otro consultorio no se imprime", async () => {
+    mocks.getDocumentAssetsForRender.mockResolvedValue(new Map());
+    const res = await actions.previewDocumentDesignAction({ content: free(ASSET) });
+    expect(res).toMatchObject({ ok: false, code: "invalid" });
+    expect(mocks.renderFreeDesignPdf).not.toHaveBeenCalled();
   });
 });

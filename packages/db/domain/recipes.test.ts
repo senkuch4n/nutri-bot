@@ -138,6 +138,25 @@ describe("direct tenant recipe operations", () => {
     expect(p().recipe.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "foreign", tenantId } }));
   });
 
+  it("reads whole recipes of its own tenant, with what does not count towards the macros", async () => {
+    const food = { id: "f1", name: "Arroz", group: "CEREALES", source: "SARA2", active: true, kcalPer100: dec(100), proteinPer100: dec(10), carbsPer100: dec(20), fatPer100: dec(0), fiberPer100: null };
+    p().recipe.findMany.mockResolvedValue([
+      {
+        id: "own", name: "Bowl", status: "PUBLISHED", origin: "MANUAL", type: "SALAD", moments: ["LUNCH"], tags: [], yieldPortions: dec(2), portionHousehold: "1 bowl",
+        sourceName: null, importFile: null, importPage: null, updatedAt: new Date(0), preparation: "Mezclar.", tips: null, photo: { id: "ph", credit: "Ana" }, importImages: [],
+        ingredients: [
+          { label: null, grams: dec(200), noQuantity: false, household: "1 taza", food },
+          { label: "Suero", grams: dec(30), noQuantity: false, household: null, food: null },
+          { label: "Sal", grams: null, noQuantity: true, household: null, food: null },
+        ],
+      },
+    ]);
+    const [r] = await recipesForTenant(tenantId).readings("PUBLISHED");
+    expect(p().recipe.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId, status: "PUBLISHED" } }));
+    expect(r).toMatchObject({ yieldPortions: 2, preparation: "Mezclar.", photoId: "ph", photoCredit: "Ana", uncounted: ["Suero"], perPortion: { kcal: 100, protein: 10 } });
+    expect(r!.ingredients[0]).toEqual({ name: "Arroz", household: "1 taza", grams: 200, noQuantity: false });
+  });
+
   it("creates with the trusted owner and scopes the actual edit before replacing ingredients", async () => {
     p().recipe.create.mockResolvedValue({ id: "new" });
     p().recipe.findUnique.mockResolvedValue(own);

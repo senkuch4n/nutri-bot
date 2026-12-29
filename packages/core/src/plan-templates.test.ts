@@ -124,7 +124,7 @@ describe("PLAN_IMPORT_TEXT", () => {
     expect(PLAN_IMPORT_TEXT.publishBlocked(1)).toBe("Quedan 1 línea sin ubicar");
     expect(PLAN_IMPORT_TEXT.publishBlocked(3)).toBe("Quedan 3 líneas sin ubicar");
     expect(PLAN_IMPORT_TEXT.noQuantities("template")).toBe(
-      "Plantilla sin cantidades: los macros aparecen cuando agregás alimentos o recetas.",
+      "Menú sin cantidades: los macros aparecen cuando agregás alimentos o recetas.",
     );
     expect(PLAN_IMPORT_TEXT.noQuantities("plan")).toBe(
       "Plan sin cantidades: los macros aparecen cuando agregás alimentos o recetas.",

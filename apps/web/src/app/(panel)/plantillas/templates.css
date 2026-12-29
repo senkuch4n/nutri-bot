@@ -1,0 +1,337 @@
+/* Plantillas: la lista y, al lado, el menú que se lee. Ocupa todo el workspace; cada lado tiene su scroll. */
+#contenido:has(> .menus-screen) {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+/* Sin el fundido de entrada del panel (globals.css): queda aplicado para siempre y, sin placa de video, Chrome pinta de negro las
+   esquinas redondeadas del workspace. */
+#contenido > .menus-screen {
+  animation: none;
+}
+.menus-screen {
+  --bar: 4.5rem;
+  position: relative;
+  height: calc(100dvh - 3.5rem); /* menos la barra del panel */
+  overflow: clip;
+  background: hsl(var(--background));
+}
+@media (min-width: 768px) {
+  .menus-screen {
+    display: grid;
+    grid-template-columns: 22rem minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+@media (min-width: 1024px) {
+  #contenido:has(> .menus-screen) {
+    flex: 1;
+  }
+  .menus-screen {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+}
+@media (min-width: 1200px) {
+  .menus-screen {
+    grid-template-columns: 26rem minmax(0, 1fr);
+  }
+}
+
+/* En el teléfono el menú entra desde la derecha, sobre la lista (use-push.ts). Acá, solo cómo queda en cada extremo. */
+@media (max-width: 767px) {
+  .menus-screen {
+    --bar: 3.75rem;
+  }
+  .menus-list,
+  .menu-reader {
+    position: absolute;
+    inset: 0;
+  }
+  .menu-reader {
+    z-index: 3;
+    background: hsl(var(--background));
+  }
+  .menus-screen[data-open="false"] .menu-reader {
+    visibility: hidden;
+    transform: translateX(100%);
+  }
+  .menus-screen[data-open="true"] .menus-list {
+    visibility: hidden;
+  }
+}
+
+/* La columna que se lee: centrada, pero en una pantalla muy ancha se queda cerca de la lista. */
+.menu-column {
+  max-width: 42.5rem;
+  margin-inline: max(0px, min((100% - 42.5rem) / 2, 8rem)) auto;
+}
+
+/* Una comida: su nombre al costado y lo que se come al lado; en una columna angosta, arriba. */
+.menu-meals {
+  container-type: inline-size;
+}
+.menu-meal {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  column-gap: 1.5rem;
+  padding-block: 1.25rem;
+  border-top: 1px solid hsl(var(--border));
+}
+@container (max-width: 30rem) {
+  .menu-meal {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.375rem;
+  }
+  .menu-meal > header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .menu-meal > header > div {
+    flex-grow: 1; /* El mismo lugar con cualquier texto: el que se va al cambiar de día no salta. */
+    text-align: right;
+  }
+}
+
+/* La misma comida mientras se edita: los controles van en el margen, así lo que se lee queda en su lugar. Con fondo, porque al cambiar de
+   orden una pasa por encima de la otra. */
+.menu-meals-edit .menu-meal {
+  background: hsl(var(--background));
+}
+.menu-meals-edit .menu-meal > header {
+  position: relative;
+}
+.menu-meal-more {
+  position: absolute;
+  top: -0.375rem;
+  left: calc(100% - 0.625rem);
+  display: flex;
+}
+.menu-meal-more > button {
+  width: 1.875rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  color: hsl(var(--muted-foreground));
+}
+.menu-meal-more > button svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+@container (max-width: 30rem) {
+  .menu-meals-edit .menu-meal {
+    row-gap: 0.625rem;
+  }
+  .menu-meals-edit .menu-meal > header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 2.75rem;
+    align-items: baseline;
+    column-gap: 0.5rem;
+  }
+  .menu-meals-edit .menu-meal > header > .menu-meal-about {
+    grid-area: 2 / 1 / auto / 3;
+    text-align: left;
+  }
+  .menu-meal-more {
+    position: relative;
+    top: auto;
+    left: auto;
+    grid-area: 1 / 3;
+    align-self: center;
+    margin: -0.75rem -0.75rem -0.75rem 0;
+  }
+  .menu-meal-more > button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+/* Con el modal de agregar abierto, el aviso con «Deshacer» sigue respondiendo. */
+body:has([data-morph-modal]) [data-sonner-toast] {
+  pointer-events: auto;
+}
+
+/* Las recetas para sumar a una comida: la última que se ve se deshace en vez de cortarse, y al llegar al final se lee entera. */
+.recipe-choices {
+  padding-bottom: 1.25rem;
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 1.75rem);
+  mask-image: linear-gradient(to top, transparent, #000 1.75rem);
+}
+
+/* Un texto que se escribe donde se lee: la copia invisible le da el alto y el campo va encima, con la misma letra. */
+.inline-text {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+}
+.inline-text > [data-sizer],
+.inline-text > textarea {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.inline-text > textarea {
+  display: block;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: hidden;
+  background: none;
+  color: inherit;
+  outline: none;
+}
+/* En el teléfono se toca en 44 px: el campo sobresale de su texto sin correr nada de lugar. */
+@media (max-width: 767px) {
+  .inline-text > textarea {
+    height: calc(100% + 1.375rem);
+    margin-block: -0.6875rem;
+    padding-block: 0.6875rem;
+  }
+}
+@container (max-width: 30rem) {
+  /* El de una comida, hacia arriba: abajo empieza su primer alimento. */
+  .menu-meals-edit .menu-meal .inline-text > textarea {
+    height: calc(100% + 1.25rem);
+    margin-block: -1.25rem 0;
+    padding-block: 1.25rem 0;
+  }
+  .menu-meals-edit .menu-meal > header {
+    z-index: 1;
+    pointer-events: none;
+  }
+  .menu-meals-edit .menu-meal > header :is(button, textarea) {
+    pointer-events: auto;
+  }
+}
+.inline-text > textarea::placeholder {
+  color: hsl(var(--placeholder));
+}
+/* Safari agranda la página al enfocar un texto de menos de 16 px. Leyendo miden lo mismo (`menu-writable`), así no cambian de renglón. */
+@media (pointer: coarse) {
+  .menu-writable {
+    font-size: 1rem;
+  }
+  .inline-text > [data-sizer],
+  .inline-text > textarea {
+    font-size: max(1em, 16px);
+  }
+}
+.inline-plate {
+  position: absolute;
+  inset: -0.3125rem -0.625rem;
+  z-index: -1;
+  border-radius: 0.75rem;
+  background: hsl(var(--muted));
+  transition:
+    background-color var(--duration-hover) var(--ease-out),
+    box-shadow var(--duration-hover) var(--ease-out);
+}
+.inline-plate-quiet {
+  inset: -0.125rem -0.5rem;
+  background: transparent;
+}
+@media (hover: hover) {
+  .inline-text:hover > .inline-plate {
+    background: hsl(var(--secondary));
+  }
+}
+.inline-text:focus-within > .inline-plate {
+  background: hsl(var(--background));
+  box-shadow:
+    0 0 0 1.5px hsl(var(--ring)),
+    0 0.5rem 1.5rem rgb(0 0 0 / 0.08);
+}
+.inline-text:has([aria-invalid="true"]) > .inline-plate {
+  box-shadow: 0 0 0 1.5px hsl(var(--destructive));
+}
+@media (prefers-contrast: more) {
+  .inline-plate:not(.inline-plate-quiet) {
+    box-shadow: 0 0 0 1px hsl(var(--input));
+  }
+}
+
+/* «Guardado» toma el foco; «Guardando…» solo si tarda, para que no parpadee. */
+.save-note {
+  animation: new-menu-focus 280ms var(--ease-out) backwards;
+}
+.save-note-late {
+  animation-delay: 250ms;
+}
+
+/* El nombre en la barra se enfoca cuando el título grande ya pasó por debajo. */
+.menu-bar-title {
+  opacity: 0;
+  filter: blur(6px);
+  transform: translateY(0.5rem);
+  transition:
+    opacity 200ms ease-out,
+    filter 280ms var(--ease-out),
+    transform 280ms var(--ease-out);
+}
+[data-titled] > .menu-bar-title {
+  opacity: 1;
+  filter: none;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-bar-title {
+    filter: none;
+    transform: none;
+    transition: opacity var(--duration-fade) ease-out;
+  }
+}
+
+/* Al entrar, las filas toman foco una detrás de otra. Solo esa vez: templates-view.tsx saca `data-intro`, así una fila que vuelve al
+   borrar la búsqueda no la repite. */
+[data-intro] .menu-row {
+  animation: menu-row-focus 520ms var(--ease-out) calc(min(var(--i, 0), 12) * 28ms) backwards;
+}
+@keyframes menu-row-focus {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(0.625rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-intro] .menu-row {
+    animation: none;
+  }
+}
+
+/* Lo de atrás pierde el foco mientras un diálogo o un panel lo toma. Solo en esta pantalla: el scrim es el de todos. */
+:root:has(.menus-screen) [data-scrim] {
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.new-menu-dialog > :not(button) {
+  animation: new-menu-focus 280ms var(--ease-out) backwards;
+}
+@keyframes new-menu-focus {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .new-menu-dialog > :not(button),
+  .save-note {
+    animation: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root:has(.menus-screen) [data-scrim] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

@@ -12,7 +12,7 @@ import {
   type DocumentDesignV1,
 } from "@nutri-bot/core/document-design";
 import { pdfColors } from "@/lib/pdf-theme";
-import { A4_WIDTH_PT, BodyBlockView, ZoneBlockView, accentFor, colorOf, type DesignRenderContext } from "./pdf-blocks";
+import { A4_WIDTH_PT, BodyBlockView, LINE_HEIGHT, ZoneBlockView, accentFor, colorOf, type DesignRenderContext } from "./pdf-blocks";
 import { designFontFamily } from "./pdf-fonts";
 import { DesignRenderError } from "./design-render-error";
 import type { DesignAssets, DesignBranding, DesignedPlanPdfInput } from "./types";
@@ -127,8 +127,9 @@ export function DesignedPlanDocument({
         }}
       >
         <Header ctx={ctx} />
-        {/* lineHeight va en un View de contenido, nunca en <Page> (rompe el pie fixed, pdf-common.tsx). */}
-        <View style={{ lineHeight: 1.45 }}>
+        {/* lineHeight va en un View de contenido, nunca en <Page> (rompe el pie fixed, pdf-common.tsx), y con su
+            fontSize: react-pdf lo resuelve en pt en el nodo que lo declara (sin él, sobre 18 pt). */}
+        <View style={{ fontSize: design.theme.baseSizePt, lineHeight: LINE_HEIGHT }}>
           {design.body.blocks.map((b) => (
             <BodyBlockView key={b.id} ctx={ctx} block={b} />
           ))}
@@ -139,9 +140,9 @@ export function DesignedPlanDocument({
   );
 }
 
-/** Cada imagen del diseño tiene que estar en `assets` (del consultorio) y sus bytes coincidir con lo guardado. */
-function assertAssets(design: DocumentDesignV1, assets: DesignAssets): void {
-  for (const id of collectDesignAssetIds(design)) {
+/** Cada imagen de un diseño tiene que estar en `assets` (del consultorio) y sus bytes coincidir con lo guardado. */
+export function assertAssets(ids: readonly string[], assets: DesignAssets): void {
+  for (const id of ids) {
     const a = assets.get(id);
     if (!a) throw new DesignRenderError("asset_missing");
     if (!isPdfDrawableImageMime(a.mimeType) || detectSignatureImageMime(a.data) !== a.mimeType) {
@@ -161,7 +162,7 @@ export async function renderDesignedPlanPdf(
 ): Promise<Buffer> {
   const parsed = parseDocumentDesign(design);
   if (!parsed.ok) throw new DesignRenderError("content_invalid");
-  assertAssets(parsed.content, assets);
+  assertAssets(collectDesignAssetIds(parsed.content), assets);
   try {
     return await designPdfRenderer.renderToBuffer(
       <DesignedPlanDocument design={parsed.content} input={input} branding={branding} assets={assets} />,

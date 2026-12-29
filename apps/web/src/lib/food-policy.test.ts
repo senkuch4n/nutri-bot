@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
 
 const mocks = vi.hoisted(() => ({
-  access: vi.fn(), listTemplates: vi.fn().mockResolvedValue([]),
+  access: vi.fn(), listTemplates: vi.fn().mockResolvedValue([]), listTemplatesWithMeals: vi.fn().mockResolvedValue([]),
   TemplateContainsHistoricalFoodError: class TemplateContainsHistoricalFoodError extends Error {},
   TemplateApplicationUnavailableError: class TemplateApplicationUnavailableError extends Error {},
   listPatientPlans: vi.fn().mockResolvedValue([]), listDiaryEntries: vi.fn().mockResolvedValue([]),
@@ -73,8 +73,9 @@ vi.mock("@/lib/services", () => ({ listServices: vi.fn().mockResolvedValue([]) }
 import { PatientRecord } from "../app/(panel)/pacientes/[id]/patient-record";
 import PlanPage from "../app/(panel)/pacientes/[id]/planes/[planId]/page";
 import { PlanDetail } from "../app/(panel)/pacientes/[id]/planes/[planId]/plan-detail";
-import TemplatePage from "../app/(panel)/plantillas/[id]/page";
-import TemplatesPage from "../app/(panel)/plantillas/page";
+import TemplatePage from "../app/(panel)/plantillas/(menus)/[id]/page";
+import MenusLayout from "../app/(panel)/plantillas/(menus)/layout";
+import TemplatesPage from "../app/(panel)/plantillas/(menus)/page";
 import FoodsPage from "../app/(panel)/alimentos/page";
 import { generateAiPlanAction } from "../app/(panel)/pacientes/[id]/planes/[planId]/ai-actions";
 import { addPlanMealItemAction } from "../app/(panel)/pacientes/[id]/planes/[planId]/actions";
@@ -155,14 +156,17 @@ describe("patient record template picker", () => {
 
 describe("private template pages", () => {
   it("lists only the authorized tenant's templates", async () => {
-    await TemplatesPage();
-    expect(mocks.listTemplates).toHaveBeenCalledWith({ tenantId: "tenant" });
+    await MenusLayout({ children: null });
+    expect(mocks.listTemplatesWithMeals.mock.calls).toEqual([["tenant"]]);
+    expect(mocks.listTemplates).not.toHaveBeenCalled();
   });
 
   it("does not query templates without a tenant context (requirePageContext → /inicio)", async () => {
     mocks.access.mockResolvedValue(null);
+    await expect(MenusLayout({ children: null })).rejects.toThrow("no_context");
     await expect(TemplatesPage()).rejects.toThrow("no_context");
     await expect(TemplatePage({ params: Promise.resolve({ id: "other" }) })).rejects.toThrow("no_context");
+    expect(mocks.listTemplatesWithMeals).not.toHaveBeenCalled();
     expect(mocks.listTemplates).not.toHaveBeenCalled();
     expect(mocks.getTemplate).not.toHaveBeenCalled();
   });
@@ -203,8 +207,8 @@ describe("SARA2-only new food selections", () => {
     const page = await TemplatePage({ params: Promise.resolve({ id: "template" }) });
     expect(mocks.getTemplate).toHaveBeenCalledWith("template", "tenant");
     expect(mocks.listFoods).toHaveBeenCalledWith(ANY_TENANT, { activeOnly: true, source: "SARA2" });
-    expect(propsWith(page, "ownerField")[0]?.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100 }]);
-    expect(propsWith(page, "ownerField")[0]?.meals).toMatchObject([{ items: [{ foodId: "own", foodName: "Historical food" }] }]);
+    expect(propsWith(page, "foods")[0]?.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100 }]);
+    expect(propsWith(page, "foods")[0]?.meals).toMatchObject([{ items: [{ foodId: "own", foodName: "Historical food" }] }]);
   });
 
   it("limits the main food catalog to SARA2, including inactive records", async () => {

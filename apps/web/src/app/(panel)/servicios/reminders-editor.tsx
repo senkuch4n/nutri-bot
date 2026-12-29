@@ -177,6 +177,7 @@ export function RemindersEditor({
                   <div className="flex min-h-11 w-full items-center gap-3">
                     <Switch
                       id={confirmId}
+                      tone="brand"
                       checked={row.asksConfirmation}
                       onCheckedChange={(checked) => update(row.id, { asksConfirmation: checked })}
                     />

@@ -45,6 +45,8 @@ export type EditorAction =
   | { type: "addBlock"; zone: DesignZone; block: DesignBlock; index?: number }
   | { type: "moveBlock"; zone: DesignZone; from: number; to: number }
   | { type: "moveBlockBy"; id: string; delta: -1 | 1 }
+  /** Suelta un bloque en un hueco: `index` cuenta los bloques de la zona de destino tal como se ven (con el que se mueve). */
+  | { type: "placeBlock"; id: string; zone: DesignZone; index: number }
   | { type: "duplicateBlock"; id: string; newId: string }
   | { type: "removeBlock"; id: string }
   | { type: "updateBlock"; id: string; patch: Partial<DesignBlock>; coalesceKey?: string; now: number }
@@ -119,6 +121,9 @@ function arrayMove<T>(list: readonly T[], from: number, to: number): T[] {
   return next;
 }
 
+/** Clave de un gesto (agrandar con la manija): todo el gesto es una entrada, aunque se frene a mitad de camino. */
+export const gestureKey = (id: string) => `gesture:${id}`;
+
 /** Aplica un cambio que entra al historial. Con la misma clave dentro de 500 ms, se suma a la última entrada. */
 function commit(
   s: EditorState,
@@ -127,7 +132,7 @@ function commit(
 ): EditorState {
   const key = coalesce?.key ?? null;
   const now = coalesce?.now ?? 0;
-  const merge = key !== null && s.coalesceKey === key && now - s.coalesceAt <= EDITOR_COALESCE_MS && s.past.length > 0;
+  const merge = key !== null && s.coalesceKey === key && (key.startsWith("gesture:") || now - s.coalesceAt <= EDITOR_COALESCE_MS) && s.past.length > 0;
   const past = merge ? s.past : [...s.past, { doc: s.doc, name: s.name }].slice(-EDITOR_HISTORY_LIMIT);
   return {
     ...s,
@@ -169,6 +174,20 @@ export function editorReducer(s: EditorState, a: EditorAction): EditorState {
       const found = findBlock(s.doc, a.id);
       if (!found) return s;
       return editorReducer(s, { type: "moveBlock", zone: found.zone, from: found.index, to: found.index + a.delta });
+    }
+    case "placeBlock": {
+      const found = findBlock(s.doc, a.id);
+      if (!found || !canPlaceBlock(found.block.type, a.zone)) return s;
+      if (found.zone === a.zone) {
+        const to = a.index > found.index ? a.index - 1 : a.index;
+        return editorReducer(s, { type: "moveBlock", zone: a.zone, from: found.index, to });
+      }
+      const list = zoneBlocks(s.doc, a.zone);
+      if (list.length >= zoneLimit(a.zone)) return s;
+      const without = withZone(s.doc, found.zone, zoneBlocks(s.doc, found.zone).filter((b) => b.id !== a.id));
+      const blocks = [...list];
+      blocks.splice(Math.max(0, Math.min(a.index, list.length)), 0, found.block);
+      return commit(s, { doc: withZone(without, a.zone, blocks), selected: { zone: a.zone, id: a.id } });
     }
     case "duplicateBlock": {
       const found = findBlock(s.doc, a.id);
@@ -251,15 +270,15 @@ export function editorReducer(s: EditorState, a: EditorAction): EditorState {
   }
 }
 
-export type EditorShortcut = "undo" | "redo" | "delete";
+export type EditorShortcut = "undo" | "redo" | "delete" | "duplicate" | "deselect" | "moveUp" | "moveDown";
 
 /**
  * Atajos del editor. Con el foco en un input/textarea/contenteditable no hay atajo (rige el deshacer
- * nativo del campo). `canDelete` = hay un bloque seleccionado y el foco está en el lienzo.
+ * nativo del campo). `onBlock` = hay un bloque seleccionado y el foco está en el lienzo o en su barra.
  */
 export function editorShortcut(
-  e: { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; targetTag: string; targetEditable: boolean },
-  canDelete: boolean,
+  e: { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey?: boolean; targetTag: string; targetEditable: boolean },
+  onBlock: boolean,
 ): EditorShortcut | null {
   const tag = e.targetTag.toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select" || e.targetEditable) return null;
@@ -267,6 +286,11 @@ export function editorShortcut(
   const key = e.key.toLowerCase();
   if (mod && key === "z") return e.shiftKey ? "redo" : "undo";
   if (e.ctrlKey && !e.metaKey && key === "y") return "redo";
-  if (!mod && (e.key === "Delete" || e.key === "Backspace")) return canDelete ? "delete" : null;
+  if (!onBlock) return null;
+  if (mod) return key === "d" && !e.shiftKey && !e.altKey ? "duplicate" : null;
+  if (e.key === "Delete" || e.key === "Backspace") return "delete";
+  if (e.key === "Escape") return "deselect";
+  if (e.altKey && e.key === "ArrowUp") return "moveUp";
+  if (e.altKey && e.key === "ArrowDown") return "moveDown";
   return null;
 }

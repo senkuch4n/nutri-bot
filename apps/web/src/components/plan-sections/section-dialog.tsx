@@ -9,6 +9,7 @@ import {
   MorphDialogTitle,
 } from "@/components/primitives/morph-dialog";
 import { Button, FormError, cn } from "@/components/ui";
+import { useUnsent } from "@/lib/track-save";
 import type { PlanSectionActionResult, PlanSectionView } from "./types";
 
 /**
@@ -23,6 +24,7 @@ export function SectionDialog({
   section,
   origin,
   onSave,
+  unsentKey,
   description,
 }: {
   open: boolean;
@@ -32,6 +34,8 @@ export function SectionDialog({
   /** Desde dónde crece (el botón «Agregar texto»); null = aparece centrado. */
   origin: HTMLElement | null;
   onSave: (input: { title: string; body: string }) => Promise<PlanSectionActionResult>;
+  /** De quién es, para no perder lo escrito donde alguien lleva la cuenta (lib/track-save.ts). */
+  unsentKey: string;
   description: string;
 }) {
   const [title, setTitle] = useState("");
@@ -51,18 +55,31 @@ export function SectionDialog({
     setErrors({});
   }, [open, section]);
 
+  const unsent = (onResult?: (result: PlanSectionActionResult) => void) => ({
+    lost: `No se guardó el texto «${title.trim() || body.trim().slice(0, 60)}».`,
+    action: "Guardar",
+    async send() {
+      const result = await onSave({ title, body });
+      onResult?.(result);
+      return result;
+    },
+  });
+  const written = title !== (section?.title ?? "") || body !== (section?.body ?? "");
+  const send = useUnsent(unsentKey, () => (open && written ? unsent() : null), () => bodyRef.current?.focus());
+
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     startTransition(async () => {
-      const r = await onSave({ title, body });
+      let field: "title" | "body" | undefined;
+      const r = await send(unsent((result) => (field = result.ok ? undefined : result.field)));
       if (r.ok) {
         onOpenChange(false);
         return;
       }
-      setErrors(r.field ? { [r.field]: r.error } : { form: r.error });
+      setErrors(field ? { [field]: r.error } : { form: r.error });
       // El foco va al campo con error (el mensaje queda debajo, con role="alert").
-      if (r.field === "title") titleRef.current?.focus();
-      if (r.field === "body") bodyRef.current?.focus();
+      if (field === "title") titleRef.current?.focus();
+      if (field === "body") bodyRef.current?.focus();
     });
   }
 

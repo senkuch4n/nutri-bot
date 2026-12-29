@@ -1,103 +1,128 @@
 "use client";
 
-// HU-032a-2 (SDD 8.1 1c, frame 7:924): "Nuevo diseño": nombre + empezar "En blanco" / "Copia de Clásico".
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, m } from "motion/react";
 import { Plus } from "lucide-react";
 import { DESIGN_TEXT, validateDesignName } from "@nutri-bot/core/document-design";
-import { Modal } from "@/components/modal";
-import { Label } from "@/components/primitives/label";
+import { FreeStaticPage } from "@/components/free-designer/free-page";
+import { MorphModal } from "@/components/morph-modal";
 import { RadioGroup, RadioGroupItem } from "@/components/primitives/radio-group";
-import { Button, Field, FormError, Input } from "@/components/ui";
+import { useOpenHeight } from "@/components/template-editor/use-open-height";
+import { SegmentedControl } from "@/components/segmented-control";
+import { Button, Field, FormError, Input, cn } from "@/components/ui";
+import { FREE_COVER } from "@/lib/free-design/cover";
 import { createDocumentDesignAction } from "./actions";
+import { DesignSheet } from "./design-sheet";
 
-export function NewDesignDialog({ variant = "primary", className }: { variant?: "primary" | "secondary"; className?: string }) {
+const focusName = (content: HTMLElement) => content.querySelector<HTMLInputElement>("input[name=name]")?.focus({ preventScroll: true });
+
+/** El «+» de la lista: nombre y qué se va a hacer: un lienzo libre o el diseño de los planes. `classic`: la hoja de Clásico, para verla antes de elegir. */
+export function NewDesignDialog({ classic, className }: { classic: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
   return (
     <>
-      <Button variant={variant} onClick={() => setOpen(true)} className={className}>
+      <Button
+        ref={setButton}
+        size="icon"
+        aria-label={DESIGN_TEXT.newDesign}
+        title={DESIGN_TEXT.newDesign}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => {
+          // Safari no enfoca un botón al tocarlo: sin esto, al cerrar no hay a dónde devolver el foco.
+          button?.focus({ preventScroll: true });
+          setOpen(true);
+        }}
+        className={cn("size-11 shrink-0 rounded-full lg:size-9", className)}
+      >
         <Plus aria-hidden />
-        {DESIGN_TEXT.newDesign}
       </Button>
-      <Modal open={open} onClose={() => setOpen(false)} title={DESIGN_TEXT.newDesign}>
-        {open ? <NewDesignForm onCancel={() => setOpen(false)} /> : null}
-      </Modal>
+      <MorphModal open={open} onClose={() => setOpen(false)} origin={button} title={DESIGN_TEXT.newDesign} onOpenAutoFocus={focusName} className="w-[min(100%,32rem)] [--tall:31rem]">
+        <NewDesignForm classic={classic} />
+      </MorphModal>
     </>
   );
 }
 
-function NewDesignForm({ onCancel }: { onCancel: () => void }) {
+const PLAN_START = [
+  { value: "classic", label: "Copia de Clásico" },
+  { value: "blank", label: "En blanco" },
+] as const;
+
+function NewDesignForm({ classic }: { classic: ReactNode }) {
   const id = useId();
+  const { shut, open, transition } = useOpenHeight();
   const router = useRouter();
   const [name, setName] = useState("");
-  const [start, setStart] = useState<"blank" | "classic">("blank");
+  const [kind, setKind] = useState<"free" | "plan">("free");
+  const [plan, setPlan] = useState<"classic" | "blank">("classic");
   const [nameError, setNameError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   return (
     <form
-      className="space-y-5"
+      className="flex min-h-0 flex-1 flex-col pt-4"
       noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
+      onSubmit={(event) => {
+        event.preventDefault();
         const valid = validateDesignName(name);
-        if (!valid.ok) {
-          setNameError(DESIGN_TEXT.nameInvalid);
-          return;
-        }
-        setNameError(null);
+        setNameError(valid.ok ? null : DESIGN_TEXT.nameInvalid);
         setError(null);
+        if (!valid.ok) return;
         startTransition(async () => {
-          const res = await createDocumentDesignAction({ name: valid.name, start });
-          if (!res.ok) {
-            if (res.error === DESIGN_TEXT.nameInvalid) setNameError(res.error);
-            else setError(res.error);
-            return;
-          }
-          router.push(`/plantillas/disenos/${res.id}`);
+          const res = await createDocumentDesignAction({ name: valid.name, start: kind === "free" ? "free" : plan });
+          if (res.ok) router.push(`/plantillas/disenos/${res.id}`);
+          else if (res.error === DESIGN_TEXT.nameInvalid) setNameError(res.error);
+          else setError(res.error);
         });
       }}
     >
-      <Field label="Nombre" error={nameError ?? undefined}>
-        <Input
-          name="name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={120}
-          autoComplete="off"
-          autoFocus
-          placeholder="Por ejemplo: Plan verde…"
-          aria-invalid={nameError ? true : undefined}
-        />
-      </Field>
-      <fieldset>
-        <legend className="mb-2 text-subheadline font-medium">Empezar</legend>
-        <RadioGroup value={start} onValueChange={(v) => setStart(v as "blank" | "classic")} className="gap-3">
+      <div className="-mx-1 min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-1 pb-1">
+        <Field label="Nombre" error={nameError ?? undefined}>
+          <Input name="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} autoComplete="off" placeholder={kind === "free" ? "Por ejemplo: Receta de rollitos…" : "Por ejemplo: Plan verde…"} aria-invalid={nameError ? true : undefined} />
+        </Field>
+        <RadioGroup aria-label="Qué vas a hacer" value={kind} onValueChange={(value) => setKind(value as typeof kind)} className="grid-cols-2 gap-3">
           {(
             [
-              ["blank", "En blanco", "Hoja A4 vacía: agregás los bloques que quieras."],
-              ["classic", "Copia de Clásico", "Arranca igual al PDF de siempre y lo cambiás."],
+              ["free", "Lienzo libre", "Fichas, recetas y folletos: poné cada cosa donde quieras.", <FreeStaticPage key="free" page={FREE_COVER} />],
+              ["plan", "Plan automático", "Se llena solo con el plan de cada paciente.", plan === "classic" ? classic : null],
             ] as const
-          ).map(([value, label, hint]) => (
-            <div key={value} className="flex items-start gap-3">
-              <RadioGroupItem id={`${id}-${value}`} value={value} className="mt-0.5" />
-              <Label htmlFor={`${id}-${value}`} className="grid gap-0.5">
-                <span className="text-callout font-medium">{label}</span>
-                <span className="text-footnote font-normal text-muted-foreground">{hint}</span>
-              </Label>
-            </div>
+          ).map(([value, label, hint, sheet]) => (
+            <label
+              key={value}
+              htmlFor={`${id}-${value}`}
+              className="group/start flex cursor-default flex-col overflow-hidden rounded-2xl bg-muted ring-1 ring-inset ring-transparent transition-shadow duration-200 hover:ring-border has-[[data-state=checked]]:ring-2 has-[[data-state=checked]]:ring-foreground"
+            >
+              <span aria-hidden className="block h-48 overflow-hidden px-8 pt-6 [-webkit-mask-image:linear-gradient(#000_70%,transparent)] [mask-image:linear-gradient(#000_70%,transparent)]">
+                <DesignSheet className="rounded-md shadow-card">{sheet}</DesignSheet>
+              </span>
+              <span className="flex items-start gap-2.5 p-4 pt-3">
+                <RadioGroupItem id={`${id}-${value}`} value={value} aria-describedby={`${id}-${value}-hint`} className="mt-0.5" />
+                <span className="min-w-0">
+                  <span className="block text-body font-medium">{label}</span>
+                  <span id={`${id}-${value}-hint`} className="block text-pretty text-subheadline text-muted-foreground">{hint}</span>
+                </span>
+              </span>
+            </label>
           ))}
         </RadioGroup>
-      </fieldset>
-      <FormError message={error} />
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={onCancel}>
-          Cancelar
-        </Button>
-        <Button type="submit" loading={pending}>
-          Crear
-        </Button>
+        <AnimatePresence initial={false}>
+          {kind === "plan" ? (
+          <m.div initial={shut} animate={open} exit={shut} transition={transition}>
+          <div className="flex items-center justify-between gap-4 pb-1">
+            <span className="text-callout">Empezar con</span>
+            <SegmentedControl aria-label="Empezar con" value={plan} onValueChange={setPlan} options={PLAN_START} />
+          </div>
+          </m.div>
+          ) : null}
+        </AnimatePresence>
+        <FormError message={error} />
+      </div>
+      <div className="flex shrink-0 justify-end pt-3">
+        <Button type="submit" loading={pending} className="rounded-full px-4 max-md:h-11">{pending ? "Creando…" : "Crear diseño"}</Button>
       </div>
     </form>
   );

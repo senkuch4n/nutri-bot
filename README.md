@@ -229,6 +229,9 @@ la agenda, los servicios y los alimentos de ejemplo del consultorio original ya 
 Si alguno de los identificadores de WhatsApp de ejemplo ya está ocupado, el seed aborta sin
 modificar pacientes existentes ni duplicar turnos, evoluciones o planes.
 
+`npm run seed:plantillas --workspace packages/db` agrega 11 plantillas de plan ficticias (con
+`-- --borrar` las saca). Solo corre contra la base local y necesita los alimentos de SARA 2.
+
 ### Asistente con IA (DeepSeek)
 
 Usa `deepseek-chat` vía `API_KEY_IA_DEEPSEEK` (formato compatible con la API de OpenAI). Dos usos:

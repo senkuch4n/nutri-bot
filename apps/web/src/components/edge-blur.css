@@ -1,0 +1,134 @@
+/* Borde de un cromo flotante: lo que pasa por debajo se deshace en un blur que crece de a poco, sin línea.
+   Cinco capas apiladas, cada una con el doble de desenfoque que la siguiente y que termina antes: la suma es un degradado de foco.
+   `--edge` (0 a 1) lo escribe useEdgeBlur: sin nada debajo no hay material. */
+.edge-blur {
+  --fade: 2.75rem;
+  position: absolute;
+  inset: 0 0 calc(var(--fade) * -1);
+  z-index: -1;
+  pointer-events: none;
+}
+/* Los valores van escritos en cada capa: Safari no siempre resuelve variables en -webkit-backdrop-filter.
+   La opacidad va en cada capa y no en el conjunto: un ancestro con opacidad le saca al blur lo que tiene detrás. */
+.edge-blur > span {
+  position: absolute;
+  inset: calc(100% - var(--fade) * 1.6) 0 var(--end);
+  opacity: var(--edge, 0);
+  transition: opacity 120ms linear;
+  -webkit-mask-image: linear-gradient(to top, transparent, rgb(0 0 0 / 0.2) 0.25rem, rgb(0 0 0 / 0.8) 0.875rem, #000 1.125rem);
+  mask-image: linear-gradient(to top, transparent, rgb(0 0 0 / 0.2) 0.25rem, rgb(0 0 0 / 0.8) 0.875rem, #000 1.125rem);
+}
+.edge-blur > :nth-child(1) {
+  -webkit-backdrop-filter: blur(0.75px);
+  backdrop-filter: blur(0.75px);
+  --end: 0;
+}
+.edge-blur > :nth-child(2) {
+  -webkit-backdrop-filter: blur(1.5px);
+  backdrop-filter: blur(1.5px);
+  --end: 0.375rem;
+}
+.edge-blur > :nth-child(3) {
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  --end: 0.75rem;
+}
+.edge-blur > :nth-child(4) {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  --end: 1.125rem;
+}
+.edge-blur > :nth-child(5) {
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  --end: 1.5rem;
+  top: 0;
+}
+/* El tinte, encima del blur: lo que está escrito en el cromo se lee sobre cualquier cosa. */
+.edge-blur > :nth-child(6) {
+  inset: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  background: linear-gradient(
+    to bottom,
+    hsl(var(--background) / 0.76),
+    hsl(var(--background) / 0.7) calc(100% - var(--fade) * 1.4),
+    hsl(var(--background) / 0.48) calc(100% - var(--fade) * 0.95),
+    hsl(var(--background) / 0.2) calc(100% - var(--fade) * 0.5),
+    hsl(var(--background) / 0.05) calc(100% - var(--fade) * 0.18),
+    hsl(var(--background) / 0)
+  );
+}
+
+/* Abajo: el mismo degradado de foco, al revés. */
+.edge-foot {
+  position: absolute;
+  inset: auto var(--scrollbar, 0px) 0 0;
+  z-index: 2;
+  height: 4.5rem;
+  pointer-events: none;
+}
+.edge-blur--bottom {
+  inset: 0;
+}
+.edge-blur--bottom > span {
+  inset: var(--end) 0 0;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.2) 0.375rem, rgb(0 0 0 / 0.8) 1.125rem, #000 1.5rem);
+  mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.2) 0.375rem, rgb(0 0 0 / 0.8) 1.125rem, #000 1.5rem);
+}
+.edge-blur--bottom > :nth-child(2) {
+  --end: 0.625rem;
+}
+.edge-blur--bottom > :nth-child(3) {
+  --end: 1.25rem;
+}
+.edge-blur--bottom > :nth-child(4) {
+  --end: 1.875rem;
+}
+.edge-blur--bottom > :nth-child(5) {
+  --end: 2.5rem;
+  top: var(--end);
+}
+.edge-blur--bottom > :nth-child(6) {
+  inset: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+  background: linear-gradient(
+    to top,
+    hsl(var(--background) / 0.92),
+    hsl(var(--background) / 0.78) 25%,
+    hsl(var(--background) / 0.46) 52%,
+    hsl(var(--background) / 0.16) 78%,
+    hsl(var(--background) / 0)
+  );
+}
+
+/* Sin blur, o si se pidió menos transparencia o más contraste: una barra sólida que termina donde termina el cromo. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .edge-blur > :nth-child(6) {
+    background: linear-gradient(to bottom, hsl(var(--background)) calc(100% - var(--fade)), hsl(var(--background) / 0));
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .edge-blur > :nth-child(-n + 5) {
+    display: none;
+  }
+  .edge-blur > :nth-child(6) {
+    bottom: var(--fade);
+    background: hsl(var(--background));
+    box-shadow: 0 1px 0 hsl(var(--border));
+  }
+}
+@media (prefers-contrast: more) {
+  .edge-blur > :nth-child(6) {
+    box-shadow: 0 1px 0 hsl(var(--input));
+  }
+}
+/* Abajo no hay nada escrito encima: con menos transparencia o más contraste, el contenido llega nítido hasta el borde. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .edge-foot {
+    display: none;
+  }
+}

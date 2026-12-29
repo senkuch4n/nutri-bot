@@ -4,18 +4,21 @@
 //
 // Reglas: todo `where` lleva el tenantId de quien llama (contexto de la sesión). Un id de otro
 // consultorio se comporta igual que uno inexistente (null en lecturas, "not_found" en escrituras).
+// Un diseño es de un plan o un lienzo libre (`kind` dentro del contenido): un libre nunca es el predeterminado, y guardar
+// no cambia uno por otro, así que la generación de un plan nunca se encuentra con uno.
 // Ninguna función loguea contenido ni nombres; los errores llevan solo el código.
 import { createHash } from "node:crypto";
 import {
   DOCUMENT_DESIGN_LIMITS,
   DOCUMENT_DESIGN_SCHEMA_VERSION,
-  collectDesignAssetIds,
+  collectContentAssetIds,
   copyDesignName,
-  parseDocumentDesign,
-  parseDocumentDesignForSave,
+  isFreeDesign,
+  parseDesignContent,
+  parseDesignContentForSave,
   validateDesignName,
-  type DocumentDesignContent,
-  type ParseDesignResult,
+  type DesignContent,
+  type ParseContentResult,
 } from "@nutri-bot/core/document-design";
 import { prisma, type Prisma } from "../index";
 import type { TenantRef } from "./tenantScope";
@@ -48,10 +51,10 @@ export type DocumentDesignSummary = {
   origin: "BLANK" | "SYSTEM_COPY" | "DESIGN_COPY";
   updatedAt: Date;
   /** Migrado; null si no parsea (la galería muestra miniatura vacía). */
-  content: DocumentDesignContent | null;
+  content: DesignContent | null;
 };
 export type DocumentDesignRecord = DocumentDesignSummary & {
-  contentError: (ParseDesignResult & { ok: false }) | null;
+  contentError: (ParseContentResult & { ok: false }) | null;
 };
 
 type Tx = Prisma.TransactionClient;
@@ -70,7 +73,7 @@ const SUMMARY_SELECT = {
 type SummaryRow = Prisma.DocumentDesignGetPayload<{ select: typeof SUMMARY_SELECT }>;
 
 function toRecord(row: SummaryRow): DocumentDesignRecord {
-  const parsed = parseDocumentDesign(row.content);
+  const parsed = parseDesignContent(row.content);
   return {
     id: row.id,
     name: row.name,
@@ -123,8 +126,8 @@ export async function getDefaultDocumentDesign(
 
 // ─── Validación compartida de escrituras ────────────────────────────────────────
 
-function validContent(raw: unknown): DocumentDesignContent {
-  const parsed = parseDocumentDesignForSave(raw);
+function validContent(raw: unknown): DesignContent {
+  const parsed = parseDesignContentForSave(raw);
   if (!parsed.ok) throw new DocumentDesignError("invalid");
   return parsed.content;
 }
@@ -136,8 +139,8 @@ function validName(raw: unknown): string {
 }
 
 /** Todas las imágenes del diseño tienen que ser del consultorio (escenario "Ids combinados"). */
-async function ownedAssetIds(tx: Tx, tenantId: string, content: DocumentDesignContent): Promise<string[]> {
-  const ids = collectDesignAssetIds(content);
+async function ownedAssetIds(tx: Tx, tenantId: string, content: DesignContent): Promise<string[]> {
+  const ids = collectContentAssetIds(content);
   if (ids.length === 0) return ids;
   const found = await tx.documentAsset.findMany({ where: { id: { in: ids }, tenantId }, select: { id: true } });
   if (found.length !== ids.length) throw new DocumentDesignError("invalid");
@@ -197,7 +200,7 @@ export async function duplicateDocumentDesign(a: DesignActor, id: string): Promi
       select: { id: true, name: true, kind: true, content: true },
     });
     if (!original) throw new DocumentDesignError("not_found");
-    const parsed = parseDocumentDesign(original.content);
+    const parsed = parseDesignContent(original.content);
     if (!parsed.ok) throw new DocumentDesignError("invalid");
     const names = await tx.documentDesign.findMany({ where: { tenantId: a.tenantId }, select: { name: true } });
     return createInTx(tx, a, {
@@ -220,7 +223,13 @@ export async function saveDocumentDesign(
   return prisma.$transaction(async (tx) => {
     const assetIds = await ownedAssetIds(tx, a.tenantId, content);
     const res = await tx.documentDesign.updateMany({
-      where: { id: input.id, tenantId: a.tenantId, revision: input.expectedRevision, status: "ACTIVE" },
+      where: {
+        id: input.id,
+        tenantId: a.tenantId,
+        revision: input.expectedRevision,
+        status: "ACTIVE",
+        content: { path: ["kind"], equals: content.kind },
+      },
       data: {
         name,
         content: content as unknown as Prisma.InputJsonValue,
@@ -283,9 +292,11 @@ async function setDefaultOnce(a: DesignActor, id: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const target = await tx.documentDesign.findFirst({
       where: { id, tenantId: a.tenantId, status: "ACTIVE" },
-      select: { kind: true },
+      select: { kind: true, content: true },
     });
     if (!target) throw new DocumentDesignError("not_found");
+    const parsed = parseDesignContent(target.content);
+    if (parsed.ok && isFreeDesign(parsed.content)) throw new DocumentDesignError("invalid");
     await tx.documentDesign.updateMany({
       where: { tenantId: a.tenantId, kind: target.kind, isDefault: true, NOT: { id } },
       data: { isDefault: false },

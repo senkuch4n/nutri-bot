@@ -18,7 +18,7 @@ export type RecipeActionState =
   | { ok: true; id: string }
   | { ok: false; error?: string; issues?: import("@nutri-bot/core").RecipePublishIssue[]; photoError?: string; id?: string };
 
-export const SAVE_ERROR = "No se pudo guardar la receta. Probá de nuevo.";
+export { SAVE_ERROR } from "./recipe-form-state";
 export const INVALID_PAYLOAD = "Revisá los datos de la receta.";
 export const NOT_FOUND = "La receta ya no existe.";
 

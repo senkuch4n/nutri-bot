@@ -1,23 +1,29 @@
 import { Skeleton } from "@/components/primitives/skeleton";
+import { cn } from "@/lib/utils";
+import { PlantillasTabs } from "../plantillas-tabs";
+import "../templates.css";
 
-// HU-032a-2 (SDD 8.1 3e): esqueleto de la galería.
+/** La misma pantalla con los datos por llegar: el título y las secciones ya están en su lugar (designs-view.tsx). */
 export default function DisenosLoading() {
   return (
-    <div role="status" aria-busy="true">
+    <div role="status" aria-busy="true" className="menus-screen" data-open="false">
       <span className="sr-only">Cargando…</span>
-      <div className="mb-8 space-y-3">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-4 w-96 max-w-full" />
+      <div className="menus-list px-4 pt-3 md:border-r md:border-border md:px-7 md:pt-[1.125rem]">
+        <div className="flex min-h-11 items-center lg:min-h-9">
+          <PlantillasTabs active="disenos" />
+        </div>
+        <div className="mt-12 space-y-6">
+          {["w-36", "w-28", "w-40"].map((width) => (
+            <Skeleton key={width} className={cn("h-4", width)} />
+          ))}
+        </div>
       </div>
-      <Skeleton className="mb-6 h-9 w-64 rounded-full" />
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className="rounded-xl bg-card p-3 shadow-card">
-            <Skeleton className="h-[17rem] w-full rounded-lg" />
-            <Skeleton className="mt-3 h-5 w-2/3" />
-            <Skeleton className="mt-2 h-4 w-1/3" />
-          </div>
-        ))}
+      <div className="menu-reader overflow-clip">
+        <div className="menu-column px-4 pt-[calc(var(--bar)+0.5rem)] md:px-6 md:pt-[calc(var(--bar)+1rem)] min-[1200px]:px-10">
+          <Skeleton className="h-10 w-56 max-w-full" />
+          <Skeleton className="mt-3 h-4 w-80 max-w-full" />
+          <Skeleton className="mt-6 h-[50rem] w-full rounded-[1.75rem]" />
+        </div>
       </div>
     </div>
   );

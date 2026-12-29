@@ -27,6 +27,46 @@ export function listTemplates(params?: { status?: "DRAFT" | "PUBLISHED"; tenantI
   });
 }
 
+const macroFields = { name: true, kcalPer100: true, proteinPer100: true, carbsPer100: true, fatPer100: true, fiberPer100: true } as const;
+
+/**
+ * Plantillas del panel con lo que se lee de cada una (comidas, medidas caseras, textos, avisos del importador) y lo justo para
+ * calcular las kcal, sin micronutrientes. La ficha del paciente usa listTemplates, que no lo trae.
+ */
+export function listTemplatesWithMeals(tenantId: string) {
+  return prisma.planTemplate.findMany({
+    where: { tenantId },
+    orderBy: [{ status: "asc" }, { title: "asc" }],
+    select: {
+      id: true, title: true, notes: true, status: true, origin: true, reviewedAt: true, updatedAt: true, importHints: true,
+      sections: { orderBy: { order: "asc" }, select: { id: true, title: true, body: true } },
+      meals: {
+        orderBy: { order: "asc" },
+        select: {
+          id: true, name: true, mode: true, isOptions: true,
+          items: {
+            orderBy: { order: "asc" },
+            select: {
+              id: true, foodId: true, customLabel: true, quantityGrams: true, notes: true, weekday: true, portions: true,
+              measureQty: true, measureName: true, measurePlural: true, measureGrams: true,
+              food: { select: { ...macroFields, id: true, alcoholPer100: true } },
+              recipe: {
+                select: {
+                  ...RECIPE_ITEM_SELECT,
+                  ingredients: {
+                    orderBy: { order: "asc" },
+                    select: { label: true, grams: true, noQuantity: true, food: { select: { ...macroFields, group: true } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
 function templateOwner(tenantId?: string) {
   return tenantId === undefined ? {} : { tenantId };
 }

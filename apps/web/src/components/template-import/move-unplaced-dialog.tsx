@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { PLAN_IMPORT_TEXT, WEEKDAYS, WEEKDAY_LABELS, type Weekday } from "@nutri-bot/core";
 import { resolveUnplacedHintAction } from "@/app/(panel)/plantillas/import-actions";
 import { Modal } from "@/components/modal";
+import { useNoticeWhenGone, useTrackSave } from "@/lib/track-save";
 import { Button, Field, FormError, Select } from "@/components/ui";
 import type { ReviewMealOption } from "./types";
 
@@ -59,22 +60,27 @@ function MoveBody({
   const [sectionId, setSectionId] = useState(sections[0]?.id ?? NEW_SECTION);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const track = useTrackSave();
+  const noticeWhenGone = useNoticeWhenGone();
   const meal = meals.find((m) => m.id === mealId);
   const perDay = meal?.mode === "PER_DAY";
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     startTransition(async () => {
-      const r = await resolveUnplacedHintAction({
+      const r = await track(resolveUnplacedHintAction({
         templateId,
         hintId,
         target:
           target === "meal"
             ? { kind: "meal", mealId, weekday: perDay ? weekday : null }
             : { kind: "section", sectionId: sectionId === NEW_SECTION ? null : sectionId },
-      });
+      }));
       if (r.ok) onClose();
-      else setError(r.error);
+      else {
+        setError(r.error);
+        noticeWhenGone(`No se movió la línea. ${r.error}`);
+      }
     });
   }
 
@@ -104,7 +110,7 @@ function MoveBody({
           ) : null}
         </>
       ) : (
-        <Field label="Texto del plan">
+        <Field label="Texto">
           <Select value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
             {sections.map((s) => (
               <option key={s.id} value={s.id}>

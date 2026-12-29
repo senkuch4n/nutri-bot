@@ -20,6 +20,17 @@ export const notify = {
   dismiss: (id: string) => {
     toast.dismiss(id);
   },
+  /** Algo que no se guardó y ya no está en la pantalla: queda hasta que se lo recupera o se lo descarta. */
+  unsaved: ({ id, text, why, action, discard }: { id: string; text: string; why: string; action: { label: string; run: () => void }; discard: () => void }) => {
+    toast.error(text, {
+      id,
+      description: why,
+      duration: Infinity,
+      dismissible: false,
+      action: { label: action.label, onClick: action.run },
+      cancel: { label: "Descartar", onClick: discard },
+    });
+  },
   /**
    * HU-018b (SDD 7.9): toast con "Deshacer" (8 s). El botón de acción lleva 44 px de alto
    * (objetivo de toque); su color sale de `toastClassNames.actionButton`.

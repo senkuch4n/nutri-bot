@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Plus } from "lucide-react";
 import {
   MEASURE_TEXT,
@@ -46,6 +46,7 @@ export function QuantityFields({
   onMeasureChange,
   onQtyChange,
   onAddMeasure,
+  gramsError,
 }: {
   food: QuantityFood | null;
   measures: FoodMeasureView[];
@@ -55,7 +56,10 @@ export function QuantityFields({
   onModeChange: (mode: QuantityMode) => void;
   onMeasureChange: (measureId: string) => void;
   onQtyChange: (qty: number) => void;
-  onAddMeasure: () => void;
+  /** `from`: el botón, que se transforma en el cuadro. */
+  onAddMeasure: (from: HTMLElement) => void;
+  /** Por qué no valen los gramos escritos (el editor de menús lo dice en el campo). */
+  gramsError?: string;
 }) {
   const hasMeasures = food !== null && measures.length > 0;
   const household = hasMeasures && mode === "household";
@@ -104,14 +108,14 @@ export function QuantityFields({
         </div>
       ) : (
         <div className="sm:w-36">
-          <Field label="Cantidad">
-            <NumberInput unit="g" name="quantityGrams" min="0" step="1" />
+          <Field label="Cantidad" error={gramsError}>
+            <NumberInput unit="g" name="quantityGrams" min="0" step="1" aria-invalid={gramsError ? true : undefined} />
           </Field>
         </div>
       )}
 
       {food !== null && measures.length === 0 ? (
-        <Button type="button" variant="secondary" onClick={onAddMeasure}>
+        <Button type="button" variant="secondary" onClick={(event) => onAddMeasure(event.currentTarget)}>
           <Plus aria-hidden />
           {MEASURE_TEXT.addFromEditor}
         </Button>
@@ -121,32 +125,17 @@ export function QuantityFields({
 }
 
 /**
- * HU-018d (SDD 7.4): el bloque "Agregar alimento" de cada comida (planes y plantillas), movido tal
- * cual desde meals-editor.tsx, más el modo medida casera y crear una medida sin salir del plan.
+ * El alimento elegido y su cantidad: al elegir uno propone su primera medida casera (D13) o gramos, y al resetearse `formRef` vuelve a
+ * empezar. `quantity` va adentro del formulario; `dialog` (crear una medida), afuera: tiene el suyo.
  */
-export function AddFoodForm({
-  mealId,
-  ownerField,
-  ownerId,
-  weekday,
-  submitLabel,
-  addItemAction,
-}: {
-  mealId: string;
-  ownerField: "planId" | "templateId";
-  ownerId: string;
-  /** "" = todos los días. */
-  weekday: string;
-  submitLabel: string;
-  addItemAction: (formData: FormData) => Promise<AddMealItemResult | void>;
-}) {
+export function useFoodQuantity(formRef: RefObject<HTMLFormElement | null>, gramsError?: string) {
   const { foods, measuresFor, addMeasure } = useFoodCatalog();
-  const formRef = useRef<HTMLFormElement>(null);
   const [foodId, setFoodId] = useState("");
   const [mode, setMode] = useState<QuantityMode>("grams");
   const [measureId, setMeasureId] = useState("");
   const [qty, setQty] = useState(1);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [origin, setOrigin] = useState<HTMLElement | null>(null);
 
   const catalogFood = foodId ? foods.find((f) => f.id === foodId) ?? null : null;
   const food = catalogFood ? { id: catalogFood.id, name: catalogFood.name } : null;
@@ -173,20 +162,76 @@ export function AddFoodForm({
     };
     form.addEventListener("reset", onReset);
     return () => form.removeEventListener("reset", onReset);
-  }, []);
-
-  // 018d-1b (R4): si la action contesta un error (p. ej. la medida se borró con el editor abierto),
-  // se avisa con un toast; la página se revalida y trae las medidas actuales.
-  async function submit(formData: FormData) {
-    const result = await addItemAction(formData);
-    if (result && !result.ok) notify.error(result.error);
-  }
+  }, [formRef]);
 
   function onMeasureSaved(measure: FoodMeasureView) {
     addMeasure(measure.foodId, measure);
     setMode("household");
     setMeasureId(measure.id);
     setQty(1);
+  }
+
+  return {
+    foodId,
+    onFoodChange,
+    quantity: (
+      <QuantityFields
+        food={food}
+        measures={measures}
+        mode={mode}
+        measureId={measureId}
+        qty={qty}
+        onModeChange={setMode}
+        onMeasureChange={setMeasureId}
+        onQtyChange={setQty}
+        onAddMeasure={(from) => {
+          setOrigin(from);
+          setDialogOpen(true);
+        }}
+        gramsError={gramsError}
+      />
+    ),
+    dialog: catalogFood ? (
+      <MeasureFormDialog
+        open={dialogOpen}
+        origin={origin}
+        onClose={() => setDialogOpen(false)}
+        food={{ id: catalogFood.id, name: catalogFood.name, kcalPer100: catalogFood.kcalPer100 ?? 0 }}
+        onSaved={onMeasureSaved}
+        savedMessage={measureSavedInMessage(catalogFood.name)}
+      />
+    ) : null,
+  };
+}
+
+/**
+ * HU-018d (SDD 7.4): el bloque "Agregar alimento" de cada comida (planes y plantillas), movido tal
+ * cual desde meals-editor.tsx, más el modo medida casera y crear una medida sin salir del plan.
+ */
+export function AddFoodForm({
+  mealId,
+  ownerField,
+  ownerId,
+  weekday,
+  submitLabel,
+  addItemAction,
+}: {
+  mealId: string;
+  ownerField: "planId" | "templateId";
+  ownerId: string;
+  /** "" = todos los días. */
+  weekday: string;
+  submitLabel: string;
+  addItemAction: (formData: FormData) => Promise<AddMealItemResult | void>;
+}) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const { onFoodChange, quantity, dialog } = useFoodQuantity(formRef);
+
+  // 018d-1b (R4): si la action contesta un error (p. ej. la medida se borró con el editor abierto),
+  // se avisa con un toast; la página se revalida y trae las medidas actuales.
+  async function submit(formData: FormData) {
+    const result = await addItemAction(formData);
+    if (result && !result.ok) notify.error(result.error);
   }
 
   return (
@@ -199,17 +244,7 @@ export function AddFoodForm({
         <Field label="Alimento">
           <FoodPicker name="foodId" onValueChange={onFoodChange} />
         </Field>
-        <QuantityFields
-          food={food}
-          measures={measures}
-          mode={mode}
-          measureId={measureId}
-          qty={qty}
-          onModeChange={setMode}
-          onMeasureChange={setMeasureId}
-          onQtyChange={setQty}
-          onAddMeasure={() => setDialogOpen(true)}
-        />
+        {quantity}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Descripción libre" hint="Solo si no elegiste un alimento.">
             <Input name="customLabel" />
@@ -224,15 +259,7 @@ export function AddFoodForm({
         </SubmitButton>
       </form>
       {/* Fuera del <form>: el cuadro tiene su propio formulario. */}
-      {catalogFood ? (
-        <MeasureFormDialog
-          open={dialogOpen}
-          onClose={() => setDialogOpen(false)}
-          food={{ id: catalogFood.id, name: catalogFood.name, kcalPer100: catalogFood.kcalPer100 ?? 0 }}
-          onSaved={onMeasureSaved}
-          savedMessage={measureSavedInMessage(catalogFood.name)}
-        />
-      ) : null}
+      {dialog}
     </>
   );
 }

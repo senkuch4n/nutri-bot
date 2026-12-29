@@ -7,3 +7,7 @@ export * from "./classic";
 export * from "./catalog";
 export * from "./helpers";
 export * from "./image";
+export * from "./design-content";
+export * from "./free/contract";
+export * from "./free/drawing";
+export * from "./free/text-layout";

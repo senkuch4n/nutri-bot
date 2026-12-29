@@ -109,14 +109,14 @@ export const MENU_SECTION_LABELS: Record<MenuSectionKey, string> = {
 
 export const PLAN_IMPORT_TEXT = {
   draftChip: "Borrador",
-  importedUnreviewed: "Importada de PDF · sin revisar",
-  importedReviewed: "Importada de PDF · revisada",
-  importedPublished: "Importada de PDF",
+  importedUnreviewed: "Importado de PDF · sin revisar",
+  importedReviewed: "Importado de PDF · revisado",
+  importedPublished: "Importado de PDF",
   banner: "Borrador importado de PDF. Revisalo y publicalo para poder aplicarlo a tus pacientes.",
   publishButton: "Publicar plantilla",
   publishing: "Publicando…",
   publishBlocked: (n: number) => `Quedan ${n} línea${n === 1 ? "" : "s"} sin ubicar`,
-  published: "Plantilla publicada. Ya podés aplicarla a tus pacientes.",
+  published: "Menú publicado. Ya podés usarlo con tus pacientes.",
   hintsTitle: (n: number) => `Avisos del importador (${n})`,
   hintDone: "Listo",
   tandas: (sectionLabel: string, count: number) =>
@@ -140,10 +140,10 @@ export const PLAN_IMPORT_TEXT = {
   moveTo: "Mover a…",
   discard: "Descartar",
   moveToMeal: "A una comida",
-  moveToSection: "A un texto del plan",
+  moveToSection: "A un texto",
   newSectionTitle: "Texto importado",
   noQuantities: (kind: "template" | "plan") =>
-    `${kind === "template" ? "Plantilla" : "Plan"} sin cantidades: los macros aparecen cuando agregás alimentos o recetas.`,
+    `${kind === "template" ? "Menú" : "Plan"} sin cantidades: los macros aparecen cuando agregás alimentos o recetas.`,
   draftNotApplicable: "Esta plantilla es un borrador: publicala antes de aplicarla.",
   notReadable: "No pude leer el plan de este PDF. Cargalo a mano o pasáselo a Joel.",
   alreadyImported: (title: string) => `Este PDF ya se importó: ${title}`,
@@ -158,7 +158,7 @@ export const PLAN_SECTION_TEXT = {
   cardTitle: "Textos del plan",
   cardDescription: (kind: "template" | "plan") =>
     kind === "template"
-      ? "Recomendaciones, porciones y reemplazos. Se copian al plan cuando aplicás la plantilla."
+      ? "Recomendaciones, porciones y reemplazos. Se copian al plan del paciente cuando usás el menú."
       : "Recomendaciones, porciones y reemplazos. Tu paciente los ve en el portal y en el PDF.",
   add: "Agregar texto",
   save: "Guardar",

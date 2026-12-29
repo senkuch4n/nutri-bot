@@ -100,8 +100,41 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Editor de comidas de un plan o una plantilla. HU-018b: menú semanal con pestañas por día, vista
- * "Semana", franja del día contra el objetivo y el menú "⋯" de cada comida. Un plan sin comidas
+ * Día elegido del menú semanal. Vive en la URL (?dia=) para que una recarga o una revalidación lo conserven. `goToMeal`
+ * cambia de día y lleva la comida a la vista (desde el resumen de la semana).
+ */
+function useMenuDay(initialDay: DaySelection, isWeekly: boolean) {
+  const [selected, setSelected] = useState<DaySelection>(initialDay);
+  const [scrollTo, setScrollTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isWeekly) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("dia") === toDayParam(selected)) return;
+    url.searchParams.set("dia", toDayParam(selected));
+    window.history.replaceState(null, "", url.toString());
+  }, [selected, isWeekly]);
+
+  useEffect(() => {
+    if (!scrollTo) return;
+    document.getElementById(`meal-${scrollTo}`)?.scrollIntoView({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "start",
+    });
+    setScrollTo(null);
+  }, [scrollTo, selected]);
+
+  function goToMeal(day: Weekday, mealId: string | null) {
+    setSelected(day);
+    setScrollTo(mealId);
+  }
+
+  return { selected, setSelected, goToMeal };
+}
+
+/**
+ * Editor de comidas de un plan (la plantilla tiene el suyo: components/template-editor). HU-018b: menú semanal con pestañas
+ * por día, vista "Semana", franja del día contra el objetivo y el menú "⋯" de cada comida. Un plan sin comidas
  * "Cambia cada día" (los previos a la HU) se ve como antes: una sola lista, sin pestañas.
  */
 export function MealsEditor({
@@ -121,8 +154,7 @@ export function MealsEditor({
   measures,
 }: MealsEditorProps) {
   const weekly = computeWeeklyTotals(meals);
-  const [selected, setSelected] = useState<DaySelection>(initialDay);
-  const [scrollTo, setScrollTo] = useState<string | null>(null);
+  const { selected, setSelected, goToMeal } = useMenuDay(initialDay, weekly.isWeekly);
   const [copyVariant, setCopyVariant] = useState<"to-others" | "into-day" | null>(null);
   const { pending: copying, run } = useMenuUndo(kind, ownerId);
   // HU-018c: un solo buscador de recetas para todas las comidas. `picker` se conserva al cerrar para
@@ -133,25 +165,6 @@ export function MealsEditor({
   // Un plan semanal siempre tiene un día elegido; en uno no semanal el día no aplica.
   const day: Weekday | null = weekly.isWeekly && selected !== "WEEK" ? selected : null;
   const showWeek = weekly.isWeekly && selected === "WEEK";
-
-  // El día vive en la URL (?dia=) para que una recarga o una revalidación lo conserven.
-  useEffect(() => {
-    if (!weekly.isWeekly) return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("dia") === toDayParam(selected)) return;
-    url.searchParams.set("dia", toDayParam(selected));
-    window.history.replaceState(null, "", url.toString());
-  }, [selected, weekly.isWeekly]);
-
-  // Desde la vista Semana: después de cambiar de día, llevar la comida a la vista.
-  useEffect(() => {
-    if (!scrollTo) return;
-    document.getElementById(`meal-${scrollTo}`)?.scrollIntoView({
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-      block: "start",
-    });
-    setScrollTo(null);
-  }, [scrollTo, selected]);
 
   const strip = !weekly.isWeekly
     ? { title: "Total del día", totals: weekly.days.MON.macros, average: null }
@@ -239,10 +252,7 @@ export function MealsEditor({
           <WeeklyOverview
             meals={meals}
             target={target}
-            onSelect={(nextDay, mealId) => {
-              setSelected(nextDay);
-              setScrollTo(mealId);
-            }}
+            onSelect={goToMeal}
           />
         ) : null}
 

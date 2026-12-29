@@ -1,33 +1,28 @@
 import { Skeleton } from "@/components/primitives/skeleton";
 
-// HU-017b-3: el esqueleto sigue la pantalla nueva: segmentado y tarjetas.
+// La lista y, al lado, la conversación elegida (mensajes-view.tsx).
 export default function MensajesLoading() {
   return (
-    <div role="status" aria-busy="true">
+    <div role="status" aria-busy="true" className="lg:flex lg:h-[calc(100dvh-5.25rem)] lg:min-h-[36rem] lg:flex-col">
       <span className="sr-only">Cargando…</span>
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-3">
-          <Skeleton className="h-8 w-32" />
-          <Skeleton className="h-4 w-96 max-w-full" />
-        </div>
-        <Skeleton className="h-11 w-44 rounded-lg" />
+      <div className="mb-6 space-y-2">
+        <Skeleton className="h-8 w-36" />
+        <Skeleton className="h-4 w-64 max-w-full" />
       </div>
-      <Skeleton className="mb-5 h-10 w-full rounded-full sm:w-72" />
-      <div className="space-y-3">
-        {Array.from({ length: 3 }, (_, i) => (
-          <div key={i} className="space-y-3 rounded-xl bg-card p-5 shadow-card">
-            <div className="flex justify-between gap-4">
-              <Skeleton className="h-5 w-40" />
-              <Skeleton className="h-4 w-24" />
+      <div className="grid items-start gap-6 md:grid-cols-[minmax(0,5fr)_minmax(0,9fr)] lg:flex-1 lg:items-stretch lg:gap-8">
+        <div>
+          <Skeleton className="mb-4 h-11 rounded-full" />
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="flex items-center gap-3 px-4 py-3">
+              <Skeleton className="size-11 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-4 w-36 max-w-full" />
+                <Skeleton className="h-3.5 w-full" />
+              </div>
             </div>
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-3/4" />
-            <div className="flex gap-2">
-              <Skeleton className="h-11 w-56 rounded-lg" />
-              <Skeleton className="h-11 w-36 rounded-lg" />
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
+        <Skeleton className="hidden min-h-[28rem] rounded-[1.75rem] md:block" />
       </div>
     </div>
   );

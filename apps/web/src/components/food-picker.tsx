@@ -22,8 +22,11 @@ type Option = { kind: "free" } | { kind: "food"; food: CatalogFood };
 export function FoodPicker({
   name = "foodId",
   onValueChange,
+  freeOption = true,
 }: {
   name?: string;
+  /** false: sin "Alimento libre / sin macros", donde el texto libre se escribe aparte. */
+  freeOption?: boolean;
   /** HU-018d: avisa el id elegido ("" = alimento libre) al elegir, al escribir y al resetear. */
   onValueChange?: (foodId: string) => void;
 }) {
@@ -45,8 +48,8 @@ export function FoodPicker({
 
   const results = useMemo(() => (query.trim() ? searchFoods(foods, query, MAX_RESULTS) : []), [foods, query]);
   const options: Option[] = useMemo(
-    () => [{ kind: "free" }, ...results.map((food): Option => ({ kind: "food", food }))],
-    [results],
+    () => [...(freeOption ? [{ kind: "free" } as const] : []), ...results.map((food): Option => ({ kind: "food", food }))],
+    [results, freeOption],
   );
 
   // React 19 resetea el form después de la action: volver a "Alimento libre".
@@ -89,7 +92,7 @@ export function FoodPicker({
           setOpen(true);
           return;
         }
-        setActive((i) => (i + 1) % options.length);
+        setActive((i) => (i + 1) % Math.max(1, options.length));
         return;
       case "ArrowUp":
         e.preventDefault();
@@ -97,7 +100,7 @@ export function FoodPicker({
           setOpen(true);
           return;
         }
-        setActive((i) => (i - 1 + options.length) % options.length);
+        setActive((i) => (i - 1 + options.length) % Math.max(1, options.length));
         return;
       case "Enter":
         if (open) {
@@ -141,7 +144,7 @@ export function FoodPicker({
         onChange={(e) => {
           setQuery(e.target.value);
           setSelectedId("");
-          setActive(e.target.value.trim() ? 1 : 0);
+          setActive(freeOption && e.target.value.trim() ? 1 : 0);
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
@@ -194,7 +197,9 @@ export function FoodPicker({
             </p>
           ) : results.length === 0 ? (
             <p className="border-t px-3 py-2 text-xs text-muted-foreground" onMouseDown={(e) => e.preventDefault()}>
-              No hay alimentos SARA 2 que coincidan. Podés agregar una descripción como alimento libre, sin composición nutricional.
+              {freeOption
+                ? "No hay alimentos SARA 2 que coincidan. Podés agregar una descripción como alimento libre, sin composición nutricional."
+                : "No hay alimentos SARA 2 que coincidan. Podés escribirlo como texto libre, sin kcal."}
             </p>
           ) : null}
         </div>

@@ -67,36 +67,46 @@ const AlertDialogContent = React.forwardRef<
   const content = useExitSnapshot(children, open)
   const reduced = useReducedMotionConfig()
   const hidden = reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96 }
+  const panelRef = React.useRef<HTMLDivElement>(null)
+  // Al reabrir durante la salida el contenido no se vuelve a montar y Radix no mueve el foco: sin esto queda en lo que
+  // abrió la alerta, y Enter vuelve a preguntar. En una apertura normal el panel todavía no existe y se ocupa Radix.
+  React.useEffect(() => {
+    if (open) panelRef.current?.querySelector<HTMLElement>("[data-alert-cancel]")?.focus({ preventScroll: true })
+  }, [open])
 
   return (
     <AnimatePresence>
       {open ? (
         <AlertDialogPrimitive.Portal forceMount>
-          <ModalScrim overlay={<AlertDialogPrimitive.Overlay forceMount className="fixed inset-0 z-50" />} />
-          <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center p-4">
-            <AlertDialogPrimitive.Content
-              asChild
-              ref={ref}
-              {...props}
-              onCloseAutoFocus={preserveUserFocusOnClose(onCloseAutoFocus, { returnTo: () => openInfo?.returnFocus.current ?? null })}
-              forceMount
-            >
-              <m.div
-                className={cn(
-                  "pointer-events-auto grid w-full max-w-[22.5rem] gap-4 rounded-2xl bg-background p-5 text-center text-foreground shadow-modal outline-none data-[state=closed]:pointer-events-none",
-                  className
-                )}
-                style={style}
-                initial={hidden}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={hidden}
-                transition={reduced ? fades.fast : springs.modal}
+          {/* Un solo hijo: Radix abre un portal por hijo y, al reabrir durante la salida, el Overlay volvería encima del contenido. */}
+          <>
+            <ModalScrim overlay={<AlertDialogPrimitive.Overlay forceMount className="fixed inset-0 z-50" />} />
+            <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center p-4">
+              <AlertDialogPrimitive.Content
+                asChild
+                ref={ref}
+                {...props}
+                onCloseAutoFocus={preserveUserFocusOnClose(onCloseAutoFocus, { returnTo: () => openInfo?.returnFocus.current ?? null })}
+                forceMount
               >
-                {content}
-                <ExitFocusGuard />
-              </m.div>
-            </AlertDialogPrimitive.Content>
-          </div>
+                <m.div
+                  ref={panelRef}
+                  className={cn(
+                    "pointer-events-auto grid w-full max-w-[22.5rem] gap-4 rounded-2xl bg-background p-5 text-center text-foreground shadow-modal outline-none data-[state=closed]:pointer-events-none",
+                    className
+                  )}
+                  style={style}
+                  initial={hidden}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={hidden}
+                  transition={reduced ? fades.fast : springs.modal}
+                >
+                  {content}
+                  <ExitFocusGuard />
+                </m.div>
+              </AlertDialogPrimitive.Content>
+            </div>
+          </>
         </AlertDialogPrimitive.Portal>
       ) : null}
     </AnimatePresence>
@@ -167,6 +177,7 @@ const AlertDialogCancel = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Cancel
     ref={ref}
+    data-alert-cancel=""
     className={cn(buttonVariants({ variant: "secondary", size: "lg" }), className)}
     {...props}
   />

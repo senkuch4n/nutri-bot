@@ -8,6 +8,7 @@ import { formatMacroAmount, formatMacrosLine, type Macros } from "./nutrition";
 import {
   EMPTY_RECIPE_FILTERS,
   RECIPE_TEXT,
+  filterRecipes,
   formatPortions,
   normalizePortions,
   type RecipeFilters,
@@ -65,6 +66,21 @@ export function inferMomentFromMealName(name: string): RecipeMomentKey | null {
 /** Filtros con los que abre el buscador: EMPTY_RECIPE_FILTERS + el momento inferido. */
 export function initialPickerFilters(mealName: string): RecipeFilters {
   return { ...EMPTY_RECIPE_FILTERS, moment: inferMomentFromMealName(mealName) };
+}
+
+/**
+ * Las recetas para elegir en una comida, sin filtros: las de su momento (`fitting`) y todas las demás. Buscar mira en todas. Si el nombre de
+ * la comida no dice el momento, van todas en `others`.
+ */
+export function suggestRecipes<T extends Parameters<typeof filterRecipes>[0][number]>(
+  cards: readonly T[],
+  mealName: string,
+  query: string,
+): { fitting: T[]; others: T[] } {
+  const moment = inferMomentFromMealName(mealName);
+  const found = filterRecipes(cards, { ...EMPTY_RECIPE_FILTERS, query });
+  const fits = (card: T) => moment !== null && card.moments.includes(moment);
+  return { fitting: found.filter(fits), others: found.filter((card) => !fits(card)) };
 }
 
 // ── Alcance de lo que se agrega ──────────────────────────────────────────────────────────────
