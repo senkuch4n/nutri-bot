@@ -10,11 +10,11 @@ vi.mock("@/lib/deferred-delete", () => ({ useDeferredDelete: () => mocks.deferre
 vi.mock("@/lib/notify", () => ({ notify: { info: mocks.info } }));
 vi.mock("./actions", () => ({ cancelAppointmentAction: mocks.cancelAction }));
 
-import { useScheduleAppointmentCancel } from "./appointment-cancel";
+import { useScheduleAppointmentCancel as scheduleCancelHook } from "./appointment-cancel";
 
 /** Las opciones con las que el hook programa la cancelación. */
 function schedule() {
-  useScheduleAppointmentCancel({ onCommitted: mocks.onCommitted })({ id: "appt-1", patientName: "Ana (TEST)" });
+  scheduleCancelHook({ onCommitted: mocks.onCommitted })({ id: "appt-1", patientName: "Ana (TEST)" });
   return mocks.deferredDelete.mock.calls[0]![0];
 }
 
