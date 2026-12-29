@@ -125,14 +125,16 @@ export function EditPatientButton({
   children,
   variant = "secondary",
   size = "md",
+  className,
 }: {
   children?: ReactNode;
   variant?: "secondary" | "tinted" | "plain";
   size?: "sm" | "md";
+  className?: string;
 }) {
   const open = useEditPatient();
   return (
-    <Button type="button" variant={variant} size={size} onClick={open}>
+    <Button type="button" variant={variant} size={size} className={className} onClick={open}>
       {children ?? (
         <>
           <Pencil aria-hidden />

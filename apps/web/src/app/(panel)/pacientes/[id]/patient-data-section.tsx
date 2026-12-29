@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Scale } from "lucide-react";
 import {
   ACTIVITY_PLAIN_LABELS,
   PATIENT_SUMMARY_TEXT,
@@ -23,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { ClinicalAlert } from "./clinical-alert";
 import { DetailDisclosure } from "./detail-disclosure";
 import { EditPatientButton } from "./edit-patient-sheet";
-import { PATIENT_DATA_ID, PATIENT_DATA_TITLE_ID, PatientTabButton } from "./patient-tabs";
+import { PATIENT_DATA_ID, PATIENT_DATA_TITLE_ID, PatientTabLink } from "./patient-tabs";
 
 const T = PATIENT_SUMMARY_TEXT;
 
@@ -31,6 +30,8 @@ export type DatedMeasurement = { value: number; dateLabel: string } | null;
 
 export interface PatientDataSectionProps {
   ageYears: number | null;
+  /** "15/06/2004", o null si no está cargada. */
+  birthDateLabel: string | null;
   values: { sex: Sex | null; activityLevel: ActivityLevel | null; nutritionGoal: NutritionGoal | null; bodyFrame: BodyFrame | null };
   background: string | null;
   goals: string | null;
@@ -42,24 +43,37 @@ export interface PatientDataSectionProps {
   prescription: { kcal: number; proteinG: number; fatG: number; carbG: number; dateLabel: string } | null;
 }
 
-/** Un dato (referencia 2026-10-31): la etiqueta chica y gris arriba, el valor debajo. Los textos largos
- *  (`stacked`) ocupan las dos columnas. Lo que falta va en gris, sin aspecto de botón. */
-function DataRow({ label, value, stacked = false }: { label: string; value: ReactNode | null; stacked?: boolean }) {
+/** Un dato en un renglón: qué es, y a la derecha el valor o el botón para cargarlo. */
+function DataRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <li className={cn("min-w-0", stacked && "sm:col-span-2")}>
-      <span className="block text-footnote text-muted-foreground">{label}</span>
-      <span
-        className={cn(
-          "mt-0.5 block text-body",
-          value === null ? "text-muted-foreground" : "text-foreground",
-          stacked ? "whitespace-pre-wrap break-words" : "tabular-nums",
-        )}
-      >
-        {value ?? T.notLoaded}
-      </span>
-    </li>
+    <div className="flex items-baseline justify-between gap-6 py-2">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 text-right tabular-nums">{children}</dd>
+    </div>
   );
 }
+
+/** Texto libre: la etiqueta arriba y el texto entero debajo. */
+function TextRow({ label, text }: { label: string; text: string | null }) {
+  return (
+    <div className="py-3">
+      <h3 className="text-footnote text-muted-foreground">{label}</h3>
+      {text ? <p className="mt-0.5 whitespace-pre-wrap break-words text-body">{text}</p> : <Fill />}
+    </div>
+  );
+}
+
+const Fill = () => (
+  <EditPatientButton variant="plain" size="sm" className="-mx-3 -my-1.5 text-[color:var(--brand)] hover:text-[color:var(--brand)]">
+    {T.complete}
+  </EditPatientButton>
+);
+
+const LoadMeasure = () => (
+  <PatientTabLink tab="historial" view="medidas" className="text-[color:var(--brand)] hover:text-[color:var(--brand)]">
+    {T.load}
+  </PatientTabLink>
+);
 
 const FORMULA_USES = [
   "Sexo, edad, peso y talla: el gasto en reposo (TMB) con Mifflin-St Jeor y Harris-Benedict; en menores de 18 años, Schofield.",
@@ -69,10 +83,12 @@ const FORMULA_USES = [
   "Contextura: el peso ideal (Hamwi).",
 ] as const;
 
-/** "Datos de la paciente" (HU-017c-2): reemplaza a "Datos para cálculos", "Requerimiento indicado" y la
- *  pestaña "Datos y ficha clínica". Lenguaje común arriba; lo técnico, en "Ver detalle". */
+/** "Datos de la paciente" (HU-017c-2). A la izquierda, en qué está (`children`) y lo escrito sobre ella; a la derecha, los datos
+ *  sueltos, cada uno con su botón si falta. Lenguaje común; lo técnico, en "Ver detalle". */
 export function PatientDataSection({
   ageYears,
+  birthDateLabel,
+  children,
   values,
   background,
   goals,
@@ -81,7 +97,7 @@ export function PatientDataSection({
   height,
   bodyFat,
   prescription,
-}: PatientDataSectionProps) {
+}: PatientDataSectionProps & { children: ReactNode }) {
   const group = ageGroupOf(ageYears);
   const missing = getMissingFormulaData({
     ...values,
@@ -90,8 +106,6 @@ export function PatientDataSection({
     heightCm: height?.value ?? null,
   });
   const missingText = missingForCaloriesText(missing);
-  const missingInSheet = missing.some((i) => i.key !== "weight" && i.key !== "height");
-  const missingMeasures = missing.some((i) => i.key === "weight" || i.key === "height");
   const activity = activityLevelOption(values.activityLevel);
   const measured = (m: DatedMeasurement, unit: string, empty: string) =>
     m ? (
@@ -103,71 +117,58 @@ export function PatientDataSection({
     );
 
   return (
-    <section id={PATIENT_DATA_ID} aria-labelledby={PATIENT_DATA_TITLE_ID} className="scroll-mt-[var(--patient-chrome-h)]">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="grid gap-x-14 gap-y-6 px-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+      <div>
+        {children}
+        {riskFlag && background ? (
+          <div className="py-3">
+            <ClinicalAlert background={background} />
+          </div>
+        ) : (
+          <TextRow label={T.backgroundLabel} text={background} />
+        )}
+        <TextRow label="Objetivos clínicos" text={goals} />
+      </div>
+
+      <section id={PATIENT_DATA_ID} aria-labelledby={PATIENT_DATA_TITLE_ID} className="scroll-mt-[var(--patient-chrome-h)]">
         <h2
           id={PATIENT_DATA_TITLE_ID}
           tabIndex={-1}
-          className="rounded-sm text-title-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="mb-1 rounded-sm pt-3 text-title-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {T.dataTitle}
         </h2>
-        <EditPatientButton />
-      </div>
+        {group === "PEDIATRIC" ? <Alert tone="info">{PEDIATRIC_TEXT.formulaDataInfo}</Alert> : null}
+        {group === "UNDER_5" ? <Alert tone="warning">{PEDIATRIC_TEXT.under5}</Alert> : null}
 
-      {missingText || group !== "ADULT" || (riskFlag && background) ? (
-        <div className="mb-4 space-y-3">
-          {riskFlag && background ? <ClinicalAlert background={background} /> : null}
-          {missingText ? (
-            <Alert tone="warning">
-              <p>{missingText}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {missingInSheet ? <EditPatientButton variant="tinted" size="sm">{T.complete}</EditPatientButton> : null}
-                {missingMeasures ? (
-                  <PatientTabButton tab="historial" view="medidas" variant={missingInSheet ? "secondary" : "tinted"}>
-                    <Scale aria-hidden />
-                    {T.loadWeight}
-                  </PatientTabButton>
-                ) : null}
-              </div>
-            </Alert>
-          ) : null}
-          {group === "PEDIATRIC" ? <Alert tone="info">{PEDIATRIC_TEXT.formulaDataInfo}</Alert> : null}
-          {group === "UNDER_5" ? <Alert tone="warning">{PEDIATRIC_TEXT.under5}</Alert> : null}
-        </div>
-      ) : null}
-
-      <ul className="grid gap-x-8 gap-y-5 px-1 py-2 sm:grid-cols-2">
-        <DataRow label="Edad" value={ageYears !== null ? T.ageYears(ageYears) : null} />
-        <DataRow label="Sexo" value={sexLabel(values.sex)} />
-        <DataRow label="Objetivo" value={nutritionGoalLabel(values.nutritionGoal)} />
-        <DataRow label="Actividad física" value={values.activityLevel ? ACTIVITY_PLAIN_LABELS[values.activityLevel] : null} />
-        <DataRow label="Contextura" value={bodyFrameLabel(values.bodyFrame)} />
-        {prescription ? (
-          <DataRow
-            label={T.caloriesLabel}
-            value={T.caloriesPerDay(formatMacroAmount(prescription.kcal, "kcal"), prescription.dateLabel)}
-          />
-        ) : (
-          <DataRow label={T.caloriesLabel} value={<span className="text-muted-foreground">{T.caloriesEmpty}</span>} stacked />
+        <dl className="text-body">
+          <DataRow label="Sexo">{sexLabel(values.sex) ?? <Fill />}</DataRow>
+          <DataRow label="Nacimiento">{birthDateLabel ?? <Fill />}</DataRow>
+          <DataRow label="Peso">{weight ? measured(weight, "kg", "") : <LoadMeasure />}</DataRow>
+          <DataRow label="Talla">{height ? measured(height, "cm", "") : <LoadMeasure />}</DataRow>
+          <DataRow label="Objetivo">{nutritionGoalLabel(values.nutritionGoal) ?? <Fill />}</DataRow>
+          <DataRow label="Actividad física">{values.activityLevel ? ACTIVITY_PLAIN_LABELS[values.activityLevel] : <Fill />}</DataRow>
+          <DataRow label="Contextura">{bodyFrameLabel(values.bodyFrame) ?? <Fill />}</DataRow>
+          <DataRow label={T.caloriesLabel}>
+            {prescription ? (
+              T.caloriesPerDay(formatMacroAmount(prescription.kcal, "kcal"), prescription.dateLabel)
+            ) : (
+              <span className="text-muted-foreground">Sin indicar</span>
+            )}
+          </DataRow>
+        </dl>
+        {missingText ? (
+          <p className="mt-1 text-pretty text-callout text-muted-foreground">{missingText}</p>
+        ) : prescription ? null : (
+          <p className="mt-1 text-pretty text-callout text-muted-foreground">{T.caloriesEmpty}</p>
         )}
-        <DataRow
-          label={T.backgroundLabel}
-          value={background ? (riskFlag ? `${background} ${T.riskSuffix}` : background) : null}
-          stacked={Boolean(background)}
-        />
-        <DataRow label="Objetivos clínicos" value={goals} stacked={Boolean(goals)} />
-      </ul>
 
-      <div className="mt-4 px-1">
         <DetailDisclosure label={T.seeDetail}>
           <div className="mt-1 space-y-4 rounded-xl bg-secondary/60 px-4 py-4 text-callout">
             <p className="text-muted-foreground">{T.dataDescription}</p>
             <ul className="space-y-1.5">
               {activity ? <li>{T.activityFactor(formatDecimalEs(activity.factor))}</li> : null}
               {values.bodyFrame === null ? <li>{T.bodyFrameDefault}</li> : null}
-              <li>Peso: {measured(weight, "kg", T.notLoaded)}</li>
-              <li>Talla: {measured(height, "cm", T.notLoaded)}</li>
               <li>Grasa corporal: {measured(bodyFat, "%", T.notMeasured)}</li>
             </ul>
             {prescription ? (
@@ -192,7 +193,7 @@ export function PatientDataSection({
             </div>
           </div>
         </DetailDisclosure>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }

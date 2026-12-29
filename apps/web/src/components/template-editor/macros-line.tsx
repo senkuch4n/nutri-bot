@@ -1,6 +1,6 @@
 "use client";
 
-import { hasAlcohol, type PlanMeasure } from "@nutri-bot/core";
+import { hasAlcohol, type Macros, type PlanMeasure } from "@nutri-bot/core";
 import { NumericText } from "@/components/numeric-text";
 import { cn } from "@/components/ui";
 
@@ -8,11 +8,11 @@ const integer = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
 
 /** De qué está hecho el día: los gramos se ven cambiar mientras se edita. */
 export function MacrosLine({ of, className }: {
-  of: PlanMeasure | null | undefined;
+  of: ({ macros: Pick<Macros, "protein" | "carbs" | "fat"> | null } & Partial<Pick<PlanMeasure, "alcohol" | "shares">>) | null | undefined;
   className?: string;
 }) {
   if (!of?.macros) return null;
-  const { macros, alcohol, shares } = of;
+  const { macros, alcohol = 0, shares = null } = of;
   const parts = [
     { label: "Proteínas", grams: macros.protein },
     { label: "Carbohidratos", grams: macros.carbs },

@@ -8,9 +8,9 @@ import { PatientAvatar, StageBadge } from "../patient-card";
 const T = PATIENT_SUMMARY_TEXT;
 
 const titleClass = (name: string | null) =>
-  cn("min-w-0 truncate text-title-1 font-medium", name ? "text-foreground" : "text-muted-foreground");
+  cn("min-w-0 truncate text-title-2 font-semibold sm:text-title-1", name ? "text-foreground" : "text-muted-foreground");
 
-/** Avatar, etapa y nombre del encabezado de la ficha. Lo usan el encabezado y el que se muestra mientras
+/** Avatar, nombre y etapa del encabezado de la ficha. Lo usan el encabezado y el que se muestra mientras
  *  carga el modal (con lo que ya sabía la fila): los dos quedan en el mismo lugar. El avatar, el
  *  nombre y la etapa son elementos compartidos del MorphDialog (`morphId`/`data-morph-id`). */
 export function PatientHeaderIdentity({
@@ -21,6 +21,7 @@ export function PatientHeaderIdentity({
   name,
   inDialog,
   nameAside,
+  children,
 }: {
   patientId: string;
   initials: string;
@@ -31,32 +32,28 @@ export function PatientHeaderIdentity({
   inDialog: boolean;
   /** Al lado del nombre (p. ej. el botón para cargarlo). */
   nameAside?: ReactNode;
+  /** El renglón de abajo del nombre. */
+  children?: ReactNode;
 }) {
   return (
-    <>
-      {/* En el modal, la etapa deja lugar a la X de cerrar (arriba a la derecha). */}
-      <div className={cn("flex items-start justify-between gap-3", inDialog && "pr-7")}>
-        <PatientAvatar
-          patientId={patientId}
-          initials={initials || "?"}
-          morphId="avatar"
-          className="size-16 sm:size-20"
-        />
-        {archived || stage ? <StageBadge stage={stage ?? "dropped"} archived={archived} morphId="stage" /> : null}
+    <div className="flex min-w-0 items-center gap-4">
+      <PatientAvatar patientId={patientId} initials={initials || "?"} morphId="avatar" className="size-14 sm:size-16" />
+      <div className="min-w-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          {inDialog ? (
+            <MorphDialogTitle asChild className={titleClass(name)}>
+              <h1 data-morph-id="name">{name ?? T.unnamed}</h1>
+            </MorphDialogTitle>
+          ) : (
+            <h1 data-morph-id="name" className={titleClass(name)}>
+              {name ?? T.unnamed}
+            </h1>
+          )}
+          {archived || stage ? <StageBadge stage={stage ?? "dropped"} archived={archived} morphId="stage" /> : null}
+          {nameAside}
+        </div>
+        {children}
       </div>
-
-      <div className="mt-4 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        {inDialog ? (
-          <MorphDialogTitle asChild className={titleClass(name)}>
-            <h1 data-morph-id="name">{name ?? T.unnamed}</h1>
-          </MorphDialogTitle>
-        ) : (
-          <h1 data-morph-id="name" className={titleClass(name)}>
-            {name ?? T.unnamed}
-          </h1>
-        )}
-        {nameAside}
-      </div>
-    </>
+    </div>
   );
 }
