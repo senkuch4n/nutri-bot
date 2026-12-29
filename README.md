@@ -80,6 +80,11 @@ ahí atiende la conversación guiada hasta que:
 Después vuelve a silencio. Cualquier mensaje que no sea palabra clave (ni parte de una
 conversación abierta) se ignora sin responder.
 
+La excepción es `portal`: a quien escribe **solo** esa palabra, el bot le manda un link nuevo a
+su portal en cualquier momento (también en medio de una reserva) y deja la conversación como
+estaba. Solo queda en silencio con quien nunca le había escrito otra cosa al bot de ese
+consultorio ni fue cargado en el panel.
+
 Además, en **Ajustes → Bot de WhatsApp** hay un interruptor para **apagar el bot por
 completo** (no responde nada, ni siquiera a las palabras clave).
 

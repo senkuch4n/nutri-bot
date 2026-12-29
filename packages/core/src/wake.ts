@@ -44,6 +44,12 @@ export function isMenuCommand(text: string): boolean {
   return normalizeCommand(text) === "menu";
 }
 
+/** Ídem para "portal", lo que el portal le dice al paciente que escriba para pedir un link nuevo
+ *  (PORTAL_TEXT). No es una palabra clave: no abre el menú. "el portal no me anda" → false. */
+export function isPortalCommand(text: string): boolean {
+  return normalizeCommand(text) === "portal";
+}
+
 /**
  * HU-012. Si el mensaje ENTERO es un dígito de 0 a `max` (admite el keycap: "5️⃣"), devuelve ese
  * dígito ("0"…"9"); si no, null. " 1 " → "1"; "1." → null; "15" → null; "5️⃣" → "5".

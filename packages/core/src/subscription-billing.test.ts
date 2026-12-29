@@ -205,6 +205,29 @@ describe("fechas", () => {
     expect(addBillingPeriod(from, 7, "DAYS").getTime() - from.getTime()).toBe(168 * HOUR);
   });
 
+  describe("addBillingPeriod desde fin de mes (2026-12-23): va al fin del mes destino y conserva la hora", () => {
+    const at = (year: number, month: number, day: number) => new Date(year, month - 1, day, 15, 30, 45, 123);
+    it.each([
+      ["mensual desde el 31 ene", 1, [at(2027, 1, 31), at(2027, 2, 28), at(2027, 3, 31), at(2027, 4, 30), at(2027, 5, 31)]],
+      ["mensual desde el 31 ene de un año bisiesto", 1, [at(2028, 1, 31), at(2028, 2, 29), at(2028, 3, 31)]],
+      ["mensual desde el 28 feb de un año normal", 1, [at(2027, 2, 28), at(2027, 3, 31)]],
+      ["mensual desde el 29 ene", 1, [at(2027, 1, 29), at(2027, 2, 28), at(2027, 3, 31)]],
+      ["mensual desde el 30 ene", 1, [at(2027, 1, 30), at(2027, 2, 28), at(2027, 3, 31)]],
+      ["trimestral desde el 30 nov", 3, [at(2026, 11, 30), at(2027, 2, 28), at(2027, 5, 31)]],
+      ["anual desde el 28 feb", 12, [at(2027, 2, 28), at(2028, 2, 29), at(2029, 2, 28)]],
+    ])("%s", (_, length, dates) => {
+      const chain = dates.slice(0, 1);
+      while (chain.length < dates.length) chain.push(addBillingPeriod(chain.at(-1)!, length, "MONTHS"));
+      expect(chain).toEqual(dates);
+    });
+    it("sin cambios: un día que no es el último del mes y los planes en días", () => {
+      expect(addBillingPeriod(at(2027, 1, 15), 1, "MONTHS")).toEqual(at(2027, 2, 15));
+      expect(addBillingPeriod(at(2027, 3, 30), 1, "MONTHS")).toEqual(at(2027, 4, 30));
+      expect(addBillingPeriod(at(2028, 2, 28), 1, "MONTHS")).toEqual(at(2028, 3, 28)); // bisiesto: el último es el 29
+      expect(addBillingPeriod(at(2027, 1, 31), 27, "DAYS").getTime() - at(2027, 1, 31).getTime()).toBe(27 * DAY);
+    });
+  });
+
   it("computeTrialEnd: 7 días = +168 h; meses de 30 días (como MP); sin prueba → null", () => {
     const from = new Date("2027-01-31T12:00:00Z");
     expect(computeTrialEnd(from, 7, "DAYS")!.getTime() - from.getTime()).toBe(168 * HOUR);
