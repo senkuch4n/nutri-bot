@@ -1415,6 +1415,43 @@ describe("cobros (HU-029c)", () => {
     expect(await getTenantAccess("tenant-a", grace.endsAt)).toEqual(SUSPENDED);
   });
 
+  it.each<[string, boolean, (debit_date: string) => [Row, Row | null], boolean?]>([
+    ["reports its debit date", false, (debit_date) => [{ debit_date }, DECLINED]],
+    ["comes without the date of an already scheduled charge", true, () => [{ debit_date: undefined }, DECLINED]],
+    ["is already a retry, with another date, of a charge known since it was scheduled", true, () => [{ status: "recycling", retry_attempt: 1 }, null]],
+    ["has no date, like the charge we knew since it was scheduled", true, () => [{ debit_date: undefined }, DECLINED], true],
+  ])("a rejection verified 30 hours late keeps its 48 hours when a retry moves the debit date (it %s)", async (_name, scheduled, rejection, undated) => {
+    const { row, trialEnd } = await trialEndedA(HOUR);
+    if (scheduled) {
+      invoice(row, "1001", { debit_date: undated ? undefined : trialEnd.toISOString(), status: "scheduled" }, null);
+      expect(await sync("1001")).toBe("applied");
+    }
+    advance(DAY + 5 * HOUR);
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+    invoice(row, "1001", ...rejection(trialEnd.toISOString()));
+    expect(await sync("1001")).toBe("applied");
+    const grace = { mode: "full", reason: "grace", endsAt: new Date(+clock + 2 * DAY) };
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(grace);
+
+    for (const retry_attempt of [1, 2]) {
+      advance(12 * HOUR);
+      invoice(row, "1001", { status: "recycling", retry_attempt }, null);
+      expect(await sync("1001")).toBe("applied");
+      // The screen still shows and sorts by the date Mercado Pago reports.
+      expect(chargesOf(row.id)).toMatchObject([{ status: "RECYCLING", debitDate: clock }]);
+      expect(await getTenantAccess("tenant-a", clock)).toEqual(grace);
+    }
+    expect(await getTenantAccess("tenant-a", new Date(+grace.endsAt - 1))).toEqual(grace);
+    expect(await getTenantAccess("tenant-a", grace.endsAt)).toEqual(SUSPENDED);
+  });
+
+  it("a late first rejection of a charge nobody saw before its date moved gives no grace: the original date is not guessed", async () => {
+    const { row } = await trialEndedA(DAY + 6 * HOUR);
+    invoice(row, "1001", { status: "recycling", retry_attempt: 1 }, null);
+    expect(await sync("1001")).toBe("applied");
+    expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);
+  });
+
   it("a declined card does not give grace back to a clinic that subscribes while suspended", async () => {
     const { row } = await trialEndedA(5 * DAY);
     expect(await getTenantAccess("tenant-a", clock)).toEqual(SUSPENDED);

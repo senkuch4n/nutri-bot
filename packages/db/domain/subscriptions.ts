@@ -1303,7 +1303,12 @@ async function applyAuthorizedPayment(
       ? ctx.now()
       : undefined;
     const data: Prisma.SubscriptionChargeUncheckedUpdateInput = { status, lastSyncedAt: now };
-    if (firstVerifiedRejectedAt) data.firstVerifiedRejectedAt = firstVerifiedRejectedAt;
+    if (firstVerifiedRejectedAt) {
+      data.firstVerifiedRejectedAt = firstVerifiedRejectedAt;
+      // Retries move debitDate, maybe before we see the rejection: the grace is judged with the earliest date known now.
+      const [debitDate] = [existing?.debitDate, snapshot.debitDate].filter((date) => date != null).sort((a, b) => +a - +b);
+      data.rejectedDebitDate = debitDate ?? existing?.createdAt ?? firstVerifiedRejectedAt;
+    }
     if (accepted) {
       data.mercadoPagoStatus = snapshot.status;
       data.statusDetail = snapshot.paymentStatusDetail ?? existing?.statusDetail ?? null;
@@ -1360,6 +1365,7 @@ async function applyAuthorizedPayment(
           lastSyncedAt: now,
           approvedAt: (data.approvedAt as Date | undefined) ?? null,
           firstVerifiedRejectedAt: firstVerifiedRejectedAt ?? null,
+          rejectedDebitDate: (data.rejectedDebitDate as Date | undefined) ?? null,
           periodStart: (data.periodStart as Date | undefined) ?? null,
           periodEnd: (data.periodEnd as Date | undefined) ?? null,
         },
@@ -1399,7 +1405,8 @@ async function applyRejectionGrace(tx: Tx, row: Row, charges: ChargeRow[]): Prom
     const rejectedAt = charge.firstVerifiedRejectedAt;
     if (!rejectedAt || (lastSettledDebit && debitAt(charge) <= lastSettledDebit)) continue;
     if (lastApprovedAt && rejectedAt < lastApprovedAt) continue;
-    if (!rejectionStartsGrace({ authorizedAt: row.authorizedAt, coverageEnd, debitAt: debitAt(charge), rejectedAt })) continue;
+    const rejectedDebit = charge.rejectedDebitDate ?? debitAt(charge);
+    if (!rejectionStartsGrace({ authorizedAt: row.authorizedAt, coverageEnd, debitAt: rejectedDebit, rejectedAt })) continue;
     if (!next || rejectedAt < next) next = rejectedAt;
   }
   if ((next?.getTime() ?? null) === (row.renewalRejectedAt?.getTime() ?? null)) return false;
