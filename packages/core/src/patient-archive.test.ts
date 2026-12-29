@@ -73,7 +73,7 @@ describe("PATIENT_ARCHIVE_TEXT", () => {
       "Paciente archivada el 24/10/2026. No aparece en tu lista ni recibe comunicados.",
     );
     expect(T.archivedSection(3)).toBe("Archivadas (3)");
-    expect(T.archivedOn("24/10/2026")).toBe("Archivada el 24/10/2026");
+    expect(T.archivedOn("24/10/2026")).toBe("Desde el 24/10/2026");
     expect(T.phoneTakenArchived("Ana López")).toBe("Ese número es de Ana López, que está archivada.");
     expect(T.unarchiveAndOpen).toBe("Desarchivar y abrir su ficha");
   });

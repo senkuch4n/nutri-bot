@@ -9,7 +9,7 @@ import { PatientHeaderIdentity } from "./[id]/patient-header-identity";
 /** Lo que la fila tocada ya sabía del paciente; null si el modal no se abrió desde la lista. */
 export const PatientModalPreviewContext = createContext<PatientModalPreview | null>(null);
 
-/** Mientras llega la ficha en el modal. Con la vista previa de la fila, el encabezado real (iniciales,
+/** Mientras llega la ficha en el modal. Con la vista previa de la fila, el encabezado real (avatar,
  *  nombre y etapa en el mismo lugar que en la ficha: a dónde viajan desde la fila); sin ella, el
  *  contorno del encabezado. Después, el contorno de los datos, las acciones y las pestañas: con la vista
  *  previa recién aparece si la ficha tarda (como en el video, la tarjeta abre limpia y la ficha entra
@@ -23,9 +23,10 @@ export function PatientModalSkeleton() {
       <div className="relative rounded-[1.75rem] bg-[#f6f5f8] p-5 sm:p-7">
         {preview ? (
           <PatientHeaderIdentity
+            patientId={preview.patientId}
             initials={preview.initials}
             stage={preview.stage}
-            archived={false}
+            archived={preview.archived ?? false}
             name={preview.name}
             inDialog
           />
