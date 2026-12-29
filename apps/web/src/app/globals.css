@@ -107,8 +107,13 @@
     }
   }
 
-  /* ─── Objetivo táctil de 44 × 44 sin cambiar el tamaño visible (requiere `relative`) ─── */
+  /* ─── Objetivo táctil de 44 × 44 sin cambiar el tamaño visible ───
+     La regla posiciona al elemento: sin eso el área se mide contra un ancestro y tapa los demás controles.
+     `absolute`, `fixed` y `sticky` ganan igual, porque las utilidades van después de esta capa. */
   @media (pointer: coarse) {
+    .touch-target {
+      position: relative;
+    }
     .touch-target::after {
       content: "";
       position: absolute;

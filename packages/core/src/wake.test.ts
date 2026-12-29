@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isExitCommand, isExitWord, isMenuCommand, isWakeWord, lateAttendanceAnswer, menuDigit, normalize } from "./wake";
+import { isExitCommand, isExitWord, isMenuCommand, isPortalCommand, isWakeWord, lateAttendanceAnswer, menuDigit, normalize } from "./wake";
 
 describe("normalize", () => {
   it("saca acentos y pasa a minúsculas", () => {
@@ -69,6 +69,24 @@ describe("isMenuCommand (HU-011, estricto)", () => {
     for (const t of ["¿qué menú me conviene para la cena?", "salir", "menu menu"]) {
       expect(isMenuCommand(t), t).toBe(false);
     }
+  });
+});
+
+describe("isPortalCommand (estricto)", () => {
+  it("es true solo si el mensaje entero es portal", () => {
+    for (const t of ["portal", "Portal", "PORTAL!", " portal 🙂", "*portal*"]) {
+      expect(isPortalCommand(t), t).toBe(true);
+    }
+  });
+
+  it("no es un comando si la palabra está dentro de otro mensaje", () => {
+    for (const t of ["el portal no me anda", "portal portal", "portales", "menú", ""]) {
+      expect(isPortalCommand(t), t).toBe(false);
+    }
+  });
+
+  it("no es una palabra clave: no abre el menú", () => {
+    expect(isWakeWord("portal")).toBe(false);
   });
 });
 

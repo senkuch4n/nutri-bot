@@ -13,9 +13,10 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/auth", () => ({ auth: (handler: unknown) => handler }));
 vi.mock("@/lib/tenant-context", () => ({ ENABLED_TENANT_IDS: ["legacy-tenant"] }));
 vi.mock("@/lib/onboarding-server", () => ({ loadOnboardedClinic: mocks.loadOnboardedClinic }));
-vi.mock("@/lib/onboarding-subscription-gate", () => ({ getTenantSubscriptionGate: mocks.getTenantSubscriptionGate }));
 vi.mock("@nutri-bot/db/domain", () => ({
   loadAccessFacts: mocks.loadAccessFacts,
+  getTenantSubscriptionGate: mocks.getTenantSubscriptionGate,
+  hasVerifiedTenantEnrollment: vi.fn().mockResolvedValue(false),
   recordSupportRequest: mocks.recordSupportRequest,
 }));
 

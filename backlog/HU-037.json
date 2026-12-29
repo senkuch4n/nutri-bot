@@ -1,0 +1,14 @@
+{
+  "id": "HU-037",
+  "responsable": "senkuch4n",
+  "slug": "medios-de-pago",
+  "titulo": "Medios de pago configurables por consultorio",
+  "origen": "Issue #128; pedido de la nutricionista: medios de pago, intereses y cuotas que acepta. Hoy están fijos en el código para todos los consultorios (edb3493, PR #11).",
+  "estado": "validada",
+  "intentos_revision": 0,
+  "hu": "docs/hu-medios-de-pago.md",
+  "sdd": null,
+  "rama": "feat/HU-037-medios-de-pago",
+  "lock": "https://github.com/senkuch4n/nutri-bot/issues/128",
+  "notas": "Validada por el usuario el 2026-12-23 (D1–D6; D3: campo propio para alias o CBU, que edita solo la OWNER, sale también solo en un segundo mensaje y no se admite en la nota). Orden de publicación (D4): HU-030 (#73) → HU-036 (#124) → HU-037 → recién entonces el registro de Daiana; la sección 7 de la HU-036 se actualiza aparte con este orden. Lleva migración: su turno es después de la HU-036. Sin dependencia funcional con esas HU, pero un consultorio suspendido (HU-030) no puede editar sus Ajustes."
+}

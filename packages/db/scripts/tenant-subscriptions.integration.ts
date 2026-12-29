@@ -3,6 +3,7 @@
 // como MP en S4; globalThis.fetch queda bloqueado: nunca hay red real.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { addBillingPeriod } from "@nutri-bot/core";
 import { prisma } from "../index";
 import {
   cancelTenantSubscription,
@@ -265,7 +266,7 @@ describe("cobros con Postgres real (HU-029c)", () => {
   };
   const chargesOf = () => prisma.subscriptionCharge.findMany({ where: { subscriptionId: sub.id }, orderBy: { debitDate: "asc" } });
   const paidUntil = async () => (await prisma.tenantSubscription.findUnique({ where: { id: sub.id } }))!.paidUntil;
-  const plusMonth = (d: Date) => { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() + 1); return x; };
+  const plusMonth = (d: Date) => addBillingPeriod(d, 1, "MONTHS"); // setUTCMonth se pasa de mes (30 ene → 2 mar)
 
   before(async () => {
     for (const id of ["subs-d", "subs-e"]) await prisma.tenant.create({ data: { id, name: id, timeZone: "America/Argentina/Buenos_Aires" } });
@@ -337,7 +338,7 @@ describe("cobros con Postgres real (HU-029c)", () => {
     await prisma.subscriptionCharge.delete({ where: { id: "chk-ok" } });
   });
 
-  test("rechazo → PAST_DUE sin extender y el reintento aprobado → ACTIVE", async () => {
+  test("rechazo → PAST_DUE sin extender y el reintento aprobado 4 días después → ACTIVE y un mes desde la aprobación", async () => {
     const paid = await paidUntil();
     const [first] = await chargesOf();
     invoice("1003", new Date(first!.periodEnd!.getTime() + 31 * DAY), { payment: { id: 91003, status: "rejected", status_detail: "cc_rejected_insufficient_amount" } });
@@ -347,10 +348,12 @@ describe("cobros con Postgres real (HU-029c)", () => {
     assert.equal(row.paidUntil!.getTime(), paid!.getTime());
     const inv = mp.invoices.get("1003")!;
     inv.payment = { id: 91003, status: "approved", status_detail: "accredited" };
-    await syncAuthorizedPayment("1003", "WEBHOOK", {}, deps(mp));
-    await syncAuthorizedPayment("1003", "WEBHOOK", {}, deps(mp));
+    const approvedAt = new Date(paid!.getTime() + 4 * DAY);
+    const late = { ...deps(mp), now: () => approvedAt };
+    await syncAuthorizedPayment("1003", "WEBHOOK", {}, late);
+    await syncAuthorizedPayment("1003", "WEBHOOK", {}, late);
     const after = (await prisma.tenantSubscription.findUnique({ where: { id: sub.id } }))!;
     assert.equal(after.status, "ACTIVE");
-    assert.equal(after.paidUntil!.getTime(), plusMonth(paid!).getTime()); // +1 período, una vez (encadenado al último válido)
+    assert.equal(after.paidUntil!.getTime(), plusMonth(approvedAt).getTime()); // +1 período, una vez, desde que se cobra (X11, 2026-12-23)
   });
 });

@@ -1,6 +1,7 @@
 // HU-029c (SDD §C.4.1 / §C.6.1): cobros de la suscripción. Lógica pura.
 import { describe, expect, it } from "vitest";
 import {
+  CHARGE_CONFIRMATION_MARGIN_MS,
   SUBSCRIPTION_TEXT,
   assignChargePeriod,
   checkAuthorizedPaymentAgainstSubscription,
@@ -160,14 +161,35 @@ describe("assignChargePeriod", () => {
     expect(assignChargePeriod({ approvedAt: d("2027-05-08T15:00:03Z"), latestValidPeriodEnd: d("2027-05-08T15:00:00Z"), trialEndsAt: d("2027-04-08T15:00:00Z"), ...monthly }))
       .toEqual({ periodStart: d("2027-05-08T15:00:00Z"), periodEnd: d("2027-06-08T15:00:00Z") });
   });
-  it("reintento aprobado tarde encadena al anterior, no a la aprobación", () => {
+  it("reintento aprobado días tarde: el mes cuenta desde la aprobación, no desde el vencimiento", () => {
     expect(assignChargePeriod({ approvedAt: d("2027-05-12T10:00:00Z"), latestValidPeriodEnd: d("2027-05-08T15:00:00Z"), trialEndsAt: null, ...monthly }))
-      .toEqual({ periodStart: d("2027-05-08T15:00:00Z"), periodEnd: d("2027-06-08T15:00:00Z") });
+      .toEqual({ periodStart: d("2027-05-12T10:00:00Z"), periodEnd: d("2027-06-12T10:00:00Z") });
   });
   it("trimestral y anual", () => {
     const from = d("2027-04-01T00:00:00Z");
     expect(assignChargePeriod({ approvedAt: from, latestValidPeriodEnd: null, trialEndsAt: null, frequency: 3, frequencyUnit: "MONTHS" }).periodEnd).toEqual(d("2027-07-01T00:00:00Z"));
     expect(assignChargePeriod({ approvedAt: from, latestValidPeriodEnd: null, trialEndsAt: null, frequency: 12, frequencyUnit: "MONTHS" }).periodEnd).toEqual(d("2028-04-01T00:00:00Z"));
+  });
+
+  describe("margen de confirmación (X11, 2026-12-23)", () => {
+    const due = d("2027-05-08T15:00:00Z");
+    const lastPaid = { latestValidPeriodEnd: due, trialEndsAt: null };
+    const assign = (approvedAt: string, anchor: { latestValidPeriodEnd: Date | null; trialEndsAt: Date | null } = lastPaid) =>
+      assignChargePeriod({ approvedAt: d(approvedAt), ...anchor, ...monthly });
+    it.each([
+      ["el último período pago", lastPaid],
+      ["el fin de la prueba", { latestValidPeriodEnd: null, trialEndsAt: due }],
+    ])("desde %s: antes y hasta 24 h exactas después encadena; 1 ms más y cuenta desde la aprobación", (_, anchor) => {
+      const chained = { periodStart: due, periodEnd: d("2027-06-08T15:00:00Z") };
+      expect(CHARGE_CONFIRMATION_MARGIN_MS).toBe(24 * 60 * 60 * 1000);
+      expect(assign("2027-05-02T10:00:00Z", anchor)).toEqual(chained);
+      expect(assign("2027-05-09T15:00:00.000Z", anchor)).toEqual(chained);
+      expect(assign("2027-05-09T15:00:00.001Z", anchor)).toEqual({ periodStart: d("2027-05-09T15:00:00.001Z"), periodEnd: d("2027-06-09T15:00:00.001Z") });
+    });
+    it("mes salteado: cuenta desde la aprobación, también minutos antes de que termine el mes encadenado", () => {
+      expect(assign("2027-06-08T15:05:00Z")).toEqual({ periodStart: d("2027-06-08T15:05:00Z"), periodEnd: d("2027-07-08T15:05:00Z") });
+      expect(assign("2027-06-08T14:55:00Z")).toEqual({ periodStart: d("2027-06-08T14:55:00Z"), periodEnd: d("2027-07-08T14:55:00Z") });
+    });
   });
 });
 

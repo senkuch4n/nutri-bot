@@ -16,12 +16,14 @@ import { getBotShellStatus, getPendingInquiryCount, getProfessionalDisplayName }
 export async function PanelShell({
   tenantId,
   supportBanner,
+  licenseNotice,
   children,
 }: {
   tenantId: string;
   /** 025d (9.3): franja del modo soporte. Con franja, el shell va en un marco de alto fijo debajo de ella, así
    *  ni la sidebar (desktop) ni la topbar sticky (celular) la tapan. Sin franja, el HTML no cambia. */
   supportBanner?: React.ReactNode;
+  licenseNotice?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const session = await auth();
@@ -60,6 +62,7 @@ export async function PanelShell({
         tabIndex={-1}
         className="mx-auto w-full max-w-screen-2xl px-6 py-8 focus-visible:outline-none lg:px-10"
       >
+        {licenseNotice}
         {children}
       </main>
     </AppSidebar>
