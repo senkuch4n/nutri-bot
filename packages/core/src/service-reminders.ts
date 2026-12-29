@@ -392,3 +392,15 @@ export function reminderStatusText(items: readonly ReminderStatusItem[]): string
   if (items.length === 0) return "Sin recordatorios";
   return items.map((i) => `${i.label} (${STATE_TEXT[i.state]})`).join(" · ");
 }
+
+/**
+ * Una sola línea para el detalle del turno: en qué quedó el último recordatorio que salió (los manuales van al final) o, si no salió
+ * ninguno, si queda uno programado. Cuándo sale cada uno se configura en Servicios y no se repite acá.
+ */
+export function reminderSummaryText(items: readonly ReminderStatusItem[]): string {
+  const last = items.filter((i) => i.state === "sent" || i.state === "queued" || i.state === "failed").at(-1);
+  if (last?.state === "sent") return "Recordatorio enviado";
+  if (last?.state === "queued") return "Recordatorio en cola";
+  if (last?.state === "failed") return "Falló el envío del recordatorio";
+  return items.some((i) => i.state === "pending") ? "Recordatorio programado" : "Recordatorio sin enviar";
+}

@@ -69,7 +69,7 @@ export * from "./recipe-steps";
 export * from "./recipe-shelves";
 export * from "./food-reading";
 export * from "./food-shelves";
-export * from "./reschedule-clock";
+export * from "./reschedule";
 export * from "./tenant-access";
 export * from "./onboarding-access";
 export * from "./access-text";

@@ -11,6 +11,8 @@ import {
   reminderMoment,
   reminderStatusItems,
   reminderStatusText,
+  reminderSummaryText,
+  type ReminderItemState,
   sortServiceReminders,
   validateServiceReminders,
   type ServiceReminder,
@@ -495,5 +497,22 @@ describe("reminderStatusItems / reminderStatusText", () => {
   it("config vacía y sin mensajes → Sin recordatorios", () => {
     const items = reminderStatusItems({ ...base, reminders: [], now: d("2026-10-13T13:00:00Z"), messages: [] });
     expect(reminderStatusText(items)).toBe("Sin recordatorios");
+  });
+});
+
+describe("reminderSummaryText", () => {
+  const text = (...states: ReminderItemState[]) => reminderSummaryText(states.map((state) => ({ label: "x", state })));
+
+  it("cuenta el último que salió, aunque otros no apliquen", () => {
+    expect(text("not_applicable", "not_applicable", "queued")).toBe("Recordatorio en cola");
+    expect(text("sent", "pending")).toBe("Recordatorio enviado");
+    expect(text("sent", "failed")).toBe("Falló el envío del recordatorio");
+    expect(text("failed", "sent")).toBe("Recordatorio enviado");
+  });
+
+  it("si no salió ninguno, dice si queda uno programado", () => {
+    expect(text("skipped", "pending")).toBe("Recordatorio programado");
+    expect(text("not_applicable", "skipped")).toBe("Recordatorio sin enviar");
+    expect(text()).toBe("Recordatorio sin enviar");
   });
 });

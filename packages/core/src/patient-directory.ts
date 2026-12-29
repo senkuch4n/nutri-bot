@@ -271,6 +271,17 @@ export const PATIENT_DIRECTORY_TEXT = {
   cards: { total: "Total", inProgress: "En proceso", dropped: "De baja", unnamed: "Por completar", archived: "Archivados" },
 } as const;
 
+/** Nombres (`searchName`) que comparten dos o más pacientes: al elegir, hay que mostrar algo más que el nombre. */
+export function repeatedPatientNames(rows: readonly Pick<PatientDirectoryRow, "searchName">[]): Set<string> {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const { searchName } of rows) {
+    if (searchName && seen.has(searchName)) repeated.add(searchName);
+    seen.add(searchName);
+  }
+  return repeated;
+}
+
 /** "Recientes" de "Nuevo turno" con el buscador vacío: las de actividad más reciente (`recentAt`, ISO)
  *  primero, hasta `limit`. Las sin nombre no van (se encuentran buscando por teléfono). Orden estable:
  *  en un empate queda el de entrada. No modifica `rows`. */

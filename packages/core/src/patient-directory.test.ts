@@ -8,6 +8,7 @@ import {
   matchesPatientQuery,
   patientCountLabel,
   recentPatients,
+  repeatedPatientNames,
   patientInitials,
   patientStageCounts,
   type PatientDirectoryInput,
@@ -288,6 +289,13 @@ describe("Pacientes rediseño: etapa e iniciales", () => {
       dropped: 1,
     });
     expect(patientStageCounts([])).toEqual({ total: 0, inProgress: 0, dropped: 0 });
+  });
+});
+
+describe("repeatedPatientNames", () => {
+  it("nombres que tienen dos o más pacientes; las sin nombre no cuentan", () => {
+    const rows = ["rocio fernandez", "rocio medina", "rocio fernandez", "", ""].map((searchName) => ({ searchName }));
+    expect([...repeatedPatientNames(rows)]).toEqual(["rocio fernandez"]);
   });
 });
 

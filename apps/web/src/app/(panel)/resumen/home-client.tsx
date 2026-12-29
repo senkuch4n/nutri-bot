@@ -43,7 +43,7 @@ const BLACK = "rounded-full bg-foreground text-background hover:bg-foreground/85
 const QUIET = "rounded-full font-normal text-muted-foreground hover:bg-black/[0.05] hover:text-foreground";
 /** Acción de una fila: suave, porque se repite en cada una (como «Poner nombre» en Pacientes). */
 const SOFT =
-  "rounded-full bg-[var(--brand-soft)] text-[var(--brand)] hover:bg-[oklch(0.48_0.11_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_0.11_var(--brand-hue)/0.22)]";
+  "rounded-full bg-[var(--brand-soft)] text-[var(--brand)] hover:bg-[oklch(0.48_calc(0.11*var(--brand-chroma))_var(--brand-hue)/0.18)] pressed:bg-[oklch(0.48_calc(0.11*var(--brand-chroma))_var(--brand-hue)/0.22)]";
 
 /** Turno de entrada de cada tarjeta o barra (globals.css, .home-enter y .home-bar). */
 const order = (i: number) => ({ "--i": i }) as CSSProperties;
@@ -140,10 +140,10 @@ export function HomeClient({
 
   return (
     // Acento en negro, como la ficha y el plan (globals.css, .ink-accent).
-    <div className="ink-accent">
+    <div className="ink-accent lg:flex lg:min-h-[calc(100dvh-4rem)] lg:flex-col">
       <h1 className="mb-6 text-title-1 font-medium">{T.navLabel}</h1>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:flex-1 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
         {/* Saludo y turnos de hoy, sobre la superficie de marca; el botón crea un turno (el diálogo crece desde él). */}
         <BrandSurface className="home-enter flex min-h-48 flex-col rounded-[1.75rem] p-6">
           <h2 className="text-title-2 font-semibold">{T.greeting(greetingName)}</h2>
@@ -217,7 +217,8 @@ export function HomeClient({
             <>
               <button
                 type="button"
-                onClick={(e) => openDetail(nextRow, e.currentTarget)}
+                // Se transforma la tarjeta entera, no solo el nombre.
+                onClick={(e) => openDetail(nextRow, e.currentTarget.closest("section") ?? e.currentTarget)}
                 className="truncate text-left text-title-2 font-semibold outline-none after:absolute after:inset-0 after:rounded-[1.75rem] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
               >
                 {/* Si pasa a ser otro turno, el contenido nuevo entra con un fundido. */}
@@ -241,7 +242,7 @@ export function HomeClient({
         </section>
 
         {/* Turnos de hoy: pendientes (confirmados) o completados (vinieron / no vinieron). */}
-        <section className={cn(PANEL, "home-enter flex min-h-[28rem] flex-col")} style={order(3)}>
+        <section className={cn(PANEL, "home-enter flex min-h-[28rem] lg:min-h-96 flex-col")} style={order(3)}>
           <h2 className="text-title-2 font-medium">{T.todayListTitle}</h2>
           <div role="radiogroup" aria-label={T.todayTabs} className="mt-4 flex gap-2">
             {(["pending", "done"] as const).map((value) => (
@@ -313,7 +314,7 @@ export function HomeClient({
         </section>
 
         {/* Turnos esperando la seña: «Registrar seña» los confirma; «Cancelar», con Deshacer. */}
-        <section className={cn(PANEL, "home-enter flex min-h-[28rem] flex-col lg:col-span-2")} style={order(4)}>
+        <section className={cn(PANEL, "home-enter flex min-h-[28rem] lg:min-h-96 flex-col lg:col-span-2")} style={order(4)}>
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-title-2 font-medium">{T.awaitingTitle}</h2>
             <Button

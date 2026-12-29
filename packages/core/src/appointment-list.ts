@@ -458,12 +458,10 @@ export const APPOINTMENT_LIST_TEXT = {
   },
   readOnly: {
     payments: "Pagos",
-    cancelledBy: "Canceló",
-    byPatient: "La paciente",
-    byProfessional: "Vos",
+    byPatient: "Canceló la paciente",
+    byProfessional: "Cancelaste vos",
     byDepositExpiry: "Se canceló sola: no se pagó la seña",
     cancelReason: "Motivo de cancelación",
-    noCancelReason: "Sin motivo",
   },
   monthNav: {
     label: "Mes",

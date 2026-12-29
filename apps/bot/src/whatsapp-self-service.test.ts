@@ -100,7 +100,7 @@ it("lets two owners operate independent WhatsApp sessions through the panel and 
     connectWhatsAppAction: () => Promise<void>; disconnectWhatsAppAction: () => Promise<void>;
   }>("../../web/src/app/(panel)/ajustes/whatsapp/actions");
   const { default: WhatsAppStatusPage } = await vi.importActual<{ default: () => Promise<ReactNode> }>(
-    "../../web/src/app/(panel)/ajustes/whatsapp/page",
+    "../../web/src/app/(panel)/ajustes/whatsapp/whatsapp-screen",
   );
   const scratch = await realpath(await mkdtemp(path.join(os.tmpdir(), "nutribot-wa-acceptance-")));
   const rows = fakeBotStatus();

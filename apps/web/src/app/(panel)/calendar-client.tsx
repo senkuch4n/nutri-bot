@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useSearchParams } from "next/navigation";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -42,6 +41,7 @@ import { BrandSurface } from "@/components/brand-surface";
 import { usePendingDeletions } from "@/lib/deferred-delete";
 import { notify } from "@/lib/notify";
 import { replaceUrlInRouter } from "@/lib/patient-tab-route";
+import { useScreenSearchParams } from "@/lib/use-screen-search-params";
 import { NewAppointmentModal, type ServiceOption } from "./new-appointment-modal";
 import { AppointmentDetailSheet, type SelectedAppointment } from "./appointment-detail-sheet";
 import { AppointmentDetailDialog } from "./turnos/appointment-detail-dialog";
@@ -209,7 +209,7 @@ export function CalendarClient({
   slotMin: string;
   slotMax: string;
 }) {
-  const searchParams = useSearchParams();
+  const searchParams = useScreenSearchParams();
   const searchString = searchParams.toString();
 
   const calRef = useRef<FullCalendar>(null);
@@ -635,7 +635,6 @@ export function CalendarClient({
         <AppointmentDetailDialog
           appt={selected}
           origin={detailOrigin}
-          anchored
           tz={tz}
           currency={currency}
           onClose={() => setSelected(null)}

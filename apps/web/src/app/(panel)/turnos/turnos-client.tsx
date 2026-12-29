@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CalendarX, Plus, SearchX } from "lucide-react";
 import {
   APPOINTMENT_LIST_TEXT,
@@ -28,6 +28,7 @@ import { usePendingDeletions } from "@/lib/deferred-delete";
 import { replaceUrlInRouter } from "@/lib/patient-tab-route";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
+import { useScreenSearchParams } from "@/lib/use-screen-search-params";
 import { appointmentCancelKey, useScheduleAppointmentCancel } from "../appointment-cancel";
 import type { SelectedAppointment } from "../appointment-detail-sheet";
 import { NewAppointmentModal, type ServiceOption } from "../new-appointment-modal";
@@ -89,7 +90,7 @@ export function TurnosClient({
   filterServices: { id: string; name: string }[];
 }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = useScreenSearchParams();
   const wide = useMediaQuery("(min-width: 640px)", true);
   const [creating, setCreating] = useState(false);
   const [createOrigin, setCreateOrigin] = useState<HTMLElement | null>(null);
@@ -320,6 +321,7 @@ export function TurnosClient({
       <AppointmentDetailDialog
         appt={selected}
         origin={origin}
+        centered
         tz={tz}
         currency={currency}
         onClose={() => setSelectedId(null)}

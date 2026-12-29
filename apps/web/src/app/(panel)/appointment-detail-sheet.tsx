@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useState, useTransition, type RefObject } from "react";
+import { useEffect, useRef, useState, useTransition, type RefObject } from "react";
 import {
   Banknote,
   Bell,
   CalendarCheck,
-  CalendarDays,
   Check,
   ChevronDown,
   CircleSlash,
@@ -15,7 +14,6 @@ import {
   FileText,
   Loader2,
   MessageCircle,
-  Phone,
   Trash2,
   User,
   UserX,
@@ -31,17 +29,18 @@ import {
   appointmentDayAtTime,
   appointmentDayTime,
   appointmentDurationMinutes,
-  appointmentShortDate,
   capitalizeFirst,
   classifyWhatsappJid,
   formatInTimeZone,
   formatPhone,
   formatPrice,
-  formatTime,
   isUnpaidDepositCancellation,
+  patientInitials,
   whatsappChatUrl,
   type AppointmentStatusLike,
 } from "@nutri-bot/core";
+import { BlurredPhone } from "@/components/blurred-phone";
+import { BrandSurface } from "@/components/brand-surface";
 import { buttonVariants } from "@/components/primitives/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip";
 import {
@@ -53,7 +52,8 @@ import {
 } from "@/components/primitives/sheet";
 import { useConfirm } from "@/components/confirm";
 import { RescheduleDialog } from "@/components/reschedule-dialog";
-import { Badge, Button, ButtonLink, FormError, Textarea, cn, filledInputClass } from "@/components/ui";
+import { SmoothSwap } from "@/components/smooth-swap";
+import { Button, ButtonLink, FormError, Textarea, cn, filledInputClass } from "@/components/ui";
 import { notify } from "@/lib/notify";
 import {
   getAppointmentRemindersAction,
@@ -62,6 +62,7 @@ import {
   setStatusAction,
 } from "./actions";
 import { AppointmentPaymentModal } from "./appointment-payment-modal";
+import { PatientAvatar } from "./pacientes/patient-card";
 
 export interface SelectedAppointment {
   id: string;
@@ -100,28 +101,21 @@ const T = AGENDA_TEXT.sheet;
 
 const statusBadge: Record<
   AppointmentStatusLike,
-  { tone: "info" | "success" | "danger" | "neutral" | "warning"; icon: LucideIcon; text: string }
+  { icon: LucideIcon; text: string }
 > = {
-  CONFIRMED: { tone: "info", icon: CalendarCheck, text: APPOINTMENT_STATUS_TEXT.CONFIRMED },
-  COMPLETED: { tone: "success", icon: Check, text: APPOINTMENT_STATUS_TEXT.COMPLETED },
-  NO_SHOW: { tone: "danger", icon: UserX, text: APPOINTMENT_STATUS_TEXT.NO_SHOW },
+  CONFIRMED: { icon: CalendarCheck, text: APPOINTMENT_STATUS_TEXT.CONFIRMED },
+  COMPLETED: { icon: Check, text: APPOINTMENT_STATUS_TEXT.COMPLETED },
+  NO_SHOW: { icon: UserX, text: APPOINTMENT_STATUS_TEXT.NO_SHOW },
   // HU-021: solo los muestra el detalle en modo lectura de /turnos.
-  CANCELLED: { tone: "neutral", icon: CircleSlash, text: APPOINTMENT_LIST_TEXT.status.cancelled },
-  AWAITING_PAYMENT: { tone: "warning", icon: Clock, text: APPOINTMENT_LIST_TEXT.status.awaiting_deposit },
+  CANCELLED: { icon: CircleSlash, text: APPOINTMENT_LIST_TEXT.status.cancelled },
+  AWAITING_PAYMENT: { icon: Clock, text: APPOINTMENT_LIST_TEXT.status.awaiting_deposit },
 };
 
-function StatusBadge({ status }: { status: AppointmentStatusLike }) {
-  const badge = statusBadge[status];
-  const BadgeIcon = badge.icon;
-  return (
-    <Badge tone={badge.tone}>
-      <span className="inline-flex items-center gap-1">
-        <BadgeIcon className="size-3.5" strokeWidth={2.25} aria-hidden />
-        {badge.text}
-      </span>
-    </Badge>
-  );
-}
+const statusIconTone: Partial<Record<AppointmentStatusLike, string>> = {
+  CONFIRMED: "text-muted-foreground",
+  COMPLETED: "text-success",
+  NO_SHOW: "text-destructive",
+};
 
 type AppointmentDetailBodyProps = {
   appt: SelectedAppointment;
@@ -185,7 +179,7 @@ export function AppointmentDetailSheet({
     >
       <SheetContent
         side="right"
-        className="w-full sm:max-w-sm [&_[data-appointment-header]]:pr-10"
+        className="ink-accent w-full bg-[#f9f8fa] sm:max-w-sm [&_[data-appointment-header]]:pr-10"
         onInteractOutside={(e) => {
           // Un clic dentro del calendario elige otro turno o una franja: no cierra el panel.
           if (interactionAreaRef?.current?.contains(e.target as Node)) e.preventDefault();
@@ -224,40 +218,27 @@ export function AppointmentDetailSheet({
 }
 
 
-// Diseño de la referencia (2026-10-31): secciones con etiqueta suave y filas con una línea debajo. Dos
-// columnas cuando entran (diálogo); una sola en la hoja angosta.
-const SECTIONS = "mt-6 grid gap-x-10 gap-y-7 [grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))]";
-const FIELD = "flex min-h-12 items-center gap-3 border-b border-black/[0.06] py-2.5 text-body";
+// Cada dato aparece una sola vez: quién, cuándo y qué van en la nube; lo que se puede hacer con el turno, en una sola lista.
+const ROW = "flex min-h-14 items-center gap-3.5 py-2.5 text-body";
+const LIST = "mt-4 divide-y divide-black/[0.06] overflow-clip rounded-[1.25rem] bg-background px-4 py-1";
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ icon: Icon, action, children }: { icon?: LucideIcon; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="min-w-0">
-      <h3 className="text-callout font-normal text-muted-foreground/80">{label}</h3>
-      {children}
-    </section>
+    <div className={ROW}>
+      {Icon ? <Icon className="size-[1.125rem] shrink-0 text-muted-foreground" strokeWidth={2} aria-hidden /> : null}
+      <div className="flex min-w-0 flex-1 items-center">{children}</div>
+      {action ? <div className="shrink-0">{action}</div> : null}
+    </div>
   );
 }
 
-function Field({
-  icon: Icon,
-  action,
-  className,
-  as: Tag = "div",
-  children,
-}: {
-  icon?: LucideIcon;
-  action?: React.ReactNode;
-  className?: string;
-  /** "span": la fila va adentro de un <button> (HU-022, "Fecha y hora" que abre "Cambiar horario"). */
-  as?: "div" | "span";
-  children: React.ReactNode;
-}) {
+/** El precio del turno y en qué está el pago. */
+function PriceAndPayment({ price, children }: { price: string; children: React.ReactNode }) {
   return (
-    <Tag className={cn(FIELD, className)}>
-      {Icon ? <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={2} aria-hidden /> : null}
-      <Tag className="flex min-w-0 flex-1 items-center">{children}</Tag>
-      {action ? <Tag className="shrink-0">{action}</Tag> : null}
-    </Tag>
+    <span className="min-w-0">
+      <span className="font-medium tabular-nums">{price}</span>
+      <span className="text-muted-foreground"> · {children}</span>
+    </span>
   );
 }
 
@@ -306,43 +287,66 @@ function HeaderAction({
   );
 }
 
-/** "Paciente:", el nombre (título del diálogo) y los chips de servicio, fecha y hora. */
-function AppointmentHeading({ appt, tz, whenLabel }: { appt: SelectedAppointment; tz: string; whenLabel: string }) {
-  const start = new Date(appt.start);
+/** Quién (avatar, nombre y teléfono), cuándo y qué, sobre la nube de la marca. `action`: "Cambiar" el horario. */
+function AppointmentHeading({
+  appt,
+  whenLabel,
+  action,
+}: {
+  appt: SelectedAppointment;
+  whenLabel: string;
+  action?: React.ReactNode;
+}) {
+  const when = capitalizeFirst(whenLabel);
+  const what = `${appt.serviceName} · ${T.minutes(appointmentDurationMinutes(appt.start, appt.end))}`;
   return (
-    <>
-      <p className="mt-4 text-callout text-muted-foreground">{T.patient}</p>
-      <SheetTitle
-        data-appointment-title=""
-        tabIndex={-1}
-        className="mt-0.5 rounded-md text-title-1 font-semibold outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
-        {appt.patientLabel}
-      </SheetTitle>
-      <SheetDescription className="sr-only">
-        {appt.serviceName} · {capitalizeFirst(whenLabel)}
-      </SheetDescription>
-      <div className="mt-3 flex items-center gap-2 border-b border-black/[0.06] pb-4">
-        <div aria-hidden className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-          {[appt.serviceName, appointmentShortDate(start, tz), formatTime(start, tz)].map((chip, i) => (
-            <span key={i} className="rounded-lg bg-black/[0.04] px-2.5 py-1 text-callout tabular-nums">
-              {chip}
-            </span>
-          ))}
+    <BrandSurface as="div" className="mt-4 rounded-[1.25rem] p-5">
+      <div className="flex items-center gap-3.5">
+        <PatientAvatar patientId={appt.patientId} initials={patientInitials(appt.patientName) || "?"} className="size-12" />
+        <div className="min-w-0">
+          <SheetTitle
+            data-appointment-title=""
+            tabIndex={-1}
+            className="break-words rounded-md text-title-2 font-semibold outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {appt.patientLabel}
+          </SheetTitle>
+          <p className="text-callout tabular-nums text-foreground/75">
+            <span className="sr-only">{T.phone}: </span>
+            {classifyWhatsappJid(appt.patientJid) === "phone" ? (
+              <BlurredPhone label={formatPhone(appt.patientPhone)} />
+            ) : (
+              HIDDEN_NUMBER_TEXT
+            )}
+          </p>
         </div>
-        {appt.googleSynced ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span tabIndex={0} className="grid size-8 place-items-center rounded-full text-muted-foreground">
-                <Cloud className="size-[1.125rem]" strokeWidth={2} aria-hidden />
-                <span className="sr-only">{T.inGoogle}</span>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>{T.inGoogle}</TooltipContent>
-          </Tooltip>
-        ) : null}
       </div>
-    </>
+      <SheetDescription className="sr-only">
+        {what} · {when}
+      </SheetDescription>
+      <div className="mt-6 flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p aria-hidden className="text-title-3 font-semibold tabular-nums">
+            {when}
+          </p>
+          <div className="mt-0.5 flex items-center gap-1.5 text-callout text-foreground/75">
+            <span aria-hidden>{what}</span>
+            {appt.googleSynced ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span tabIndex={0} className="grid size-6 place-items-center rounded-full">
+                    <Cloud className="size-4" strokeWidth={2} aria-hidden />
+                    <span className="sr-only">{T.inGoogle}</span>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>{T.inGoogle}</TooltipContent>
+              </Tooltip>
+            ) : null}
+          </div>
+        </div>
+        {action}
+      </div>
+    </BrandSurface>
   );
 }
 
@@ -366,6 +370,7 @@ function ActiveAppointmentBody({
   const confirm = useConfirm();
   // HU-013 (D5): edición del motivo en línea.
   const [editingReason, setEditingReason] = useState(false);
+  const reasonFormRef = useRef<HTMLFormElement>(null);
   const [reasonDraft, setReasonDraft] = useState(appt.reason ?? "");
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [savingReason, startSavingReason] = useTransition();
@@ -504,8 +509,6 @@ function ActiveAppointmentBody({
 
   const disabled = busy !== null || savingReason;
   const chatUrl = whatsappChatUrl({ whatsappJid: appt.patientJid, phone: appt.patientPhone });
-  const phoneLine =
-    classifyWhatsappJid(appt.patientJid) === "phone" ? formatPhone(appt.patientPhone) : HIDDEN_NUMBER_TEXT;
   const canPay = (appt.status === "CONFIRMED" || appt.status === "COMPLETED") && !appt.hasFullPayment;
   const whenLabel = appointmentDayTime(start, now, tz);
   const canReschedule = isReschedulable(appt.status, start, now);
@@ -519,6 +522,7 @@ function ActiveAppointmentBody({
     else if (next === "NO_SHOW") run("no_show", () => setStatusAction(appt.id, "NO_SHOW"), T.toastNoShow);
     else if (next === "CONFIRMED") void backToConfirmed();
   }
+  const StatusIcon = statusBadge[appt.status].icon;
   const statusBusy = busy === "completed" || busy === "no_show" || busy === "confirm";
 
   return (
@@ -533,104 +537,107 @@ function ActiveAppointmentBody({
         ) : null}
       </div>
 
-      <AppointmentHeading appt={appt} tz={tz} whenLabel={whenLabel} />
-
-      <div className={SECTIONS}>
-        <Section label={T.sections.when}>
-          {canReschedule ? (
-            // HU-022 (S1): las mismas filas, tocables; abren "Cambiar horario" en su lugar.
-            <button
+      <AppointmentHeading
+        appt={appt}
+        whenLabel={whenLabel}
+        action={
+          canReschedule ? (
+            // HU-022 (S1): abre "Cambiar horario", que crece desde acá.
+            <Button
               type="button"
+              variant="ghost"
               aria-label={RESCHEDULE_TEXT.openLabel(whenLabel)}
               disabled={disabled}
               onClick={(e) => {
                 setRescheduleOrigin(e.currentTarget);
                 setRescheduling(true);
               }}
-              className="-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 text-left transition-colors duration-150 hover:bg-black/[0.03] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:hover:bg-transparent motion-reduce:transition-none"
+              className="h-10 shrink-0 rounded-full bg-white/75 px-4 hover:bg-white"
             >
-              <WhenRows appt={appt} start={start} tz={tz} as="span" />
-            </button>
+              {AGENDA_TEXT.create.change}
+            </Button>
+          ) : null
+        }
+      />
+
+      <div className={LIST}>
+        <div className="relative">
+          <StatusIcon
+            className={cn("pointer-events-none absolute left-0 top-1/2 size-[1.125rem] -translate-y-1/2", statusIconTone[appt.status])}
+            strokeWidth={2}
+            aria-hidden
+          />
+          <select
+            aria-label={T.statusLabel}
+            value={appt.status}
+            disabled={disabled}
+            onChange={(e) => changeStatus(e.target.value as AppointmentStatusLike)}
+            className={cn(ROW, "w-full cursor-pointer appearance-none bg-transparent pl-8 pr-8 disabled:cursor-default")}
+          >
+            {statusOptions.map((s) => (
+              <option key={s} value={s}>
+                {APPOINTMENT_STATUS_TEXT[s]}
+              </option>
+            ))}
+          </select>
+          {statusBusy ? (
+            <Loader2 className="pointer-events-none absolute right-1 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" aria-hidden />
           ) : (
-            <WhenRows appt={appt} start={start} tz={tz} />
+            <ChevronDown className="pointer-events-none absolute right-1 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           )}
-        </Section>
-
-        <Section label={T.sections.status}>
-          <div className="relative">
-            <select
-              aria-label={T.statusLabel}
-              value={appt.status}
-              disabled={disabled}
-              onChange={(e) => changeStatus(e.target.value as AppointmentStatusLike)}
-              className={cn(FIELD, "w-full cursor-pointer appearance-none bg-transparent pr-8 disabled:cursor-default")}
-            >
-              {statusOptions.map((s) => (
-                <option key={s} value={s}>
-                  {APPOINTMENT_STATUS_TEXT[s]}
-                </option>
-              ))}
-            </select>
-            {statusBusy ? (
-              <Loader2 className="pointer-events-none absolute right-1 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" aria-hidden />
-            ) : (
-              <ChevronDown className="pointer-events-none absolute right-1 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            )}
-          </div>
-          {appt.status === "CONFIRMED" ? (
-            <Field
-              icon={Bell}
-              action={
-                isPast ? null : (
-                  <Button variant="plain" size="sm" className="-mr-3" disabled={disabled} loading={busy === "reminder"} onClick={sendReminder}>
-                    {T.sendReminderShort}
-                  </Button>
-                )
-              }
-            >
-              <span aria-live="polite" className={cn("min-w-0", (isPast || remindersText === null) && "text-muted-foreground")}>
-                <span className="sr-only">{T.reminders}: </span>
-                {isPast ? T.pastAppointment : (remindersText ?? "…")}
-              </span>
-            </Field>
-          ) : null}
-          {appt.status === "COMPLETED" && appt.consultation ? (
-            <Field
-              icon={ClipboardList}
-              action={
-                <ButtonLink variant="plain" size="sm" className="-mr-3" href={`/pacientes/${appt.patientId}/consultas/${appt.consultation.id}`}>
-                  {T.openConsultation}
-                </ButtonLink>
-              }
-            >
-              <span className="text-muted-foreground">{T.consultation}</span>
-            </Field>
-          ) : null}
-        </Section>
-
-        <Section label={T.sections.finance}>
-          <Field action={<span className="font-medium tabular-nums">{formatPrice(appt.price, currency)}</span>}>
-            <span className="min-w-0 truncate">{appt.serviceName}</span>
-          </Field>
+        </div>
+        {appt.status === "CONFIRMED" ? (
           <Field
-            icon={Banknote}
+            icon={Bell}
             action={
-              canPay ? (
-                <Button variant="plain" size="sm" className="-mr-3" disabled={disabled} onClick={() => setPaying(true)}>
-                  {T.registerPayment}
+              isPast ? null : (
+                <Button variant="plain" size="sm" className="-mr-3" disabled={disabled} loading={busy === "reminder"} onClick={sendReminder}>
+                  {T.sendReminderShort}
                 </Button>
-              ) : null
+              )
             }
           >
-            <span className={cn("min-w-0", !appt.hasFullPayment && "text-muted-foreground")}>
-              {appt.paymentText ?? (appt.hasFullPayment ? T.paid : AGENDA_TEXT.dayPanel.pendingPayment)}
+            <span aria-live="polite" className={cn("min-w-0", (isPast || remindersText === null) && "text-muted-foreground")}>
+              <span className="sr-only">{T.reminders}: </span>
+              {isPast ? T.pastAppointment : (remindersText ?? "…")}
             </span>
           </Field>
-        </Section>
-
-        <Section label={T.sections.more}>
+        ) : null}
+        {appt.status === "COMPLETED" && appt.consultation ? (
+          <Field
+            icon={ClipboardList}
+            action={
+              <ButtonLink variant="plain" size="sm" className="-mr-3" href={`/pacientes/${appt.patientId}/consultas/${appt.consultation.id}`}>
+                {T.openConsultation}
+              </ButtonLink>
+            }
+          >
+            <span className="text-muted-foreground">{T.consultation}</span>
+          </Field>
+        ) : null}
+        <Field
+          icon={Banknote}
+          action={
+            canPay ? (
+              <Button variant="plain" size="sm" className="-mr-3" disabled={disabled} onClick={() => setPaying(true)}>
+                {T.registerPayment}
+              </Button>
+            ) : null
+          }
+        >
+          <PriceAndPayment price={formatPrice(appt.price, currency)}>
+            {appt.paymentText ?? (appt.hasFullPayment ? T.paid : AGENDA_TEXT.dayPanel.pendingPayment)}
+          </PriceAndPayment>
+        </Field>
+        <SmoothSwap
+          id={editingReason ? "edit" : "read"}
+          // Si el diálogo no tiene más lugar para crecer, "Guardar" queda igual a la vista.
+          onSettled={() => {
+            if (editingReason) reasonFormRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          }}
+        >
           {editingReason ? (
-            <form onSubmit={submitReason} className="space-y-2 pt-2">
+            <form ref={reasonFormRef} onSubmit={submitReason} className="space-y-2 py-3">
               <label htmlFor={`motivo-${appt.id}`} className="sr-only">
                 Motivo de consulta
               </label>
@@ -638,7 +645,7 @@ function ActiveAppointmentBody({
                 id={`motivo-${appt.id}`}
                 rows={4}
                 maxLength={BOOKING_REASON_MAX}
-                className={`${filledInputClass} h-auto bg-background px-4 py-3`}
+                className={`${filledInputClass} h-auto px-4 py-3`}
                 autoFocus
                 value={reasonDraft}
                 onChange={(e) => setReasonDraft(e.target.value)}
@@ -688,13 +695,7 @@ function ActiveAppointmentBody({
               </span>
             </Field>
           )}
-          <Field icon={Phone}>
-            <span className="tabular-nums">
-              <span className="sr-only">{T.phone}: </span>
-              {phoneLine}
-            </span>
-          </Field>
-        </Section>
+        </SmoothSwap>
       </div>
 
       <FormError message={error} />
@@ -741,26 +742,6 @@ function ActiveAppointmentBody({
   );
 }
 
-/** "Fecha y hora": día, hora y duración. `as="span"` cuando van adentro del botón de "Cambiar horario". */
-function WhenRows({ appt, start, tz, as }: { appt: SelectedAppointment; start: Date; tz: string; as?: "div" | "span" }) {
-  const Row = as ?? "div";
-  return (
-    <>
-      <Field icon={CalendarDays} as={as}>
-        {appointmentShortDate(start, tz)}
-      </Field>
-      <Row className="flex gap-6">
-        <Field icon={Clock} className="flex-1" as={as}>
-          <span className="tabular-nums">{formatTime(start, tz)}</span>
-        </Field>
-        <Field className="flex-1" as={as}>
-          <span className="tabular-nums">{T.minutes(appointmentDurationMinutes(appt.start, appt.end))}</span>
-        </Field>
-      </Row>
-    </>
-  );
-}
-
 /** HU-021 (D8). Turno CANCELLED o AWAITING_PAYMENT abierto desde /turnos: solo lectura, sin acciones de
  *  estado, recordatorio, motivo, cancelación ni "Registrar pago". */
 function ReadOnlyAppointmentBody({
@@ -774,7 +755,8 @@ function ReadOnlyAppointmentBody({
 }) {
   const L = APPOINTMENT_LIST_TEXT.readOnly;
   const whenLabel = appointmentDayTime(new Date(appt.start), new Date(), tz);
-  const cancelledByText = isUnpaidDepositCancellation(appt.cancelReason)
+  const unpaidDeposit = appt.status === "CANCELLED" && isUnpaidDepositCancellation(appt.cancelReason);
+  const cancelledByText = unpaidDeposit
     ? L.byDepositExpiry
     : appt.cancelledBy === "PATIENT"
       ? L.byPatient
@@ -788,42 +770,32 @@ function ReadOnlyAppointmentBody({
         <HeaderAction label={T.seeProfile} href={`/pacientes/${appt.patientId}`} icon={User} />
       </div>
 
-      <AppointmentHeading appt={appt} tz={tz} whenLabel={whenLabel} />
+      <AppointmentHeading appt={appt} whenLabel={whenLabel} />
 
-      <div className={SECTIONS}>
-        <Section label={T.sections.status}>
-          <Field>
-            <StatusBadge status={appt.status} />
-          </Field>
-          {appt.status === "CANCELLED" && cancelledByText ? <Field>{cancelledByText}</Field> : null}
-          {appt.status === "CANCELLED" ? (
-            <Field>
-              <span className={cn("min-w-0 break-words", !appt.cancelReason && "text-muted-foreground")}>
-                <span className="sr-only">{L.cancelReason}: </span>
-                {appt.cancelReason ?? L.noCancelReason}
+      <div className={LIST}>
+        <Field icon={statusBadge[appt.status].icon}>
+          <span className="min-w-0 break-words">
+            {cancelledByText ?? statusBadge[appt.status].text}
+            {/* La seña vencida ya se explica sola. */}
+            {appt.status === "CANCELLED" && appt.cancelReason && !unpaidDeposit ? (
+              <span className="text-muted-foreground">
+                <span className="sr-only"> {L.cancelReason}: </span>
+                <span aria-hidden> · </span>
+                {appt.cancelReason}
               </span>
-            </Field>
-          ) : null}
-        </Section>
-
-        <Section label={T.sections.finance}>
-          <Field action={<span className="font-medium tabular-nums">{formatPrice(appt.price, currency)}</span>}>
-            <span className="min-w-0 truncate">{appt.serviceName}</span>
-          </Field>
-          <Field icon={Banknote}>
-            <span className="sr-only">{L.payments}: </span>
-            {appt.paymentText ?? "—"}
-          </Field>
-        </Section>
-
-        <Section label={T.sections.more}>
-          <Field icon={FileText}>
-            <span className={cn("min-w-0 whitespace-pre-wrap break-words", !appt.reason && "text-muted-foreground")}>
-              <span className="sr-only">{T.reason}: </span>
-              {appt.reason ?? T.noReason}
-            </span>
-          </Field>
-        </Section>
+            ) : null}
+          </span>
+        </Field>
+        <Field icon={Banknote}>
+          <span className="sr-only">{L.payments}: </span>
+          <PriceAndPayment price={formatPrice(appt.price, currency)}>{appt.paymentText ?? "—"}</PriceAndPayment>
+        </Field>
+        <Field icon={FileText}>
+          <span className={cn("min-w-0 whitespace-pre-wrap break-words", !appt.reason && "text-muted-foreground")}>
+            <span className="sr-only">{T.reason}: </span>
+            {appt.reason ?? T.noReason}
+          </span>
+        </Field>
       </div>
     </>
   );

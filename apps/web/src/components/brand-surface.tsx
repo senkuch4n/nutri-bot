@@ -19,7 +19,7 @@ export function BrandSurface({
   children,
 }: {
   /** "span" cuando va adentro de un botón. */
-  as?: "section" | "span";
+  as?: "section" | "div" | "span";
   className?: string;
   style?: CSSProperties;
   /** Elemento cuyo puntero sigue la nube, cuando la superficie es un fondo que no lo recibe. */

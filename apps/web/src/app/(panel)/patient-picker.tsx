@@ -1,25 +1,34 @@
 "use client";
 
-import { useId, useMemo, useState, type Ref } from "react";
+import { useId, useMemo, useState, type ReactNode, type Ref } from "react";
 import { ChevronDown, Plus, Search } from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
 import {
   AGENDA_TEXT,
   HIDDEN_NUMBER_TEXT,
+  PATIENT_SUMMARY_TEXT,
   PHONE_INPUT_TEXT,
   firstName,
   formatPhone,
   matchesPatientQuery,
   parsePhoneInput,
   recentPatients,
+  repeatedPatientNames,
 } from "@nutri-bot/core";
-import { Button, Field, Input, cn, filledInputClass, filledSurfaceClass } from "@/components/ui";
+import { BlurredPhone } from "@/components/blurred-phone";
+import { SmoothSwap } from "@/components/smooth-swap";
+import { Button, Field, Input, cn, filledInputClass } from "@/components/ui";
+import { fades, springs } from "@/lib/motion";
 import type { AppointmentPatientOption } from "./actions";
+import { PatientAvatar } from "./pacientes/patient-card";
 
 const T = AGENDA_TEXT.create;
 const MAX_RESULTS = 8;
 /** Con el buscador vacío y "Ver recientes" abierto: las de actividad más reciente; al resto se llega escribiendo. */
 const MAX_RECENT = 5;
 const UNNAMED = "Sin nombre";
+/** Campo sobre la nube: blanco translúcido en vez de gris. */
+const CLOUD_INPUT = `${filledInputClass} bg-white/75 placeholder:text-foreground/60`;
 
 /** Para quién es el turno: buscando, una paciente existente o una nueva (nombre + teléfono escrito a mano). */
 export type PatientChoice =
@@ -37,6 +46,16 @@ export function patientChoiceReady(choice: PatientChoice): boolean {
   if (choice.kind === "existing") return true;
   if (choice.kind === "new") return choice.name.trim().length >= 2 && parsePhoneInput(choice.phone).ok;
   return false;
+}
+
+/** Lo que identifica a una paciente además del nombre: la edad y el teléfono, con el medio desenfocado. */
+export function PatientIdentity({ option: o }: { option: Pick<AppointmentPatientOption, "ageYears" | "phoneLabel"> }) {
+  return (
+    <>
+      {o.ageYears === null ? null : `${PATIENT_SUMMARY_TEXT.ageYears(o.ageYears)} · `}
+      {o.phoneLabel ? <BlurredPhone label={o.phoneLabel} /> : HIDDEN_NUMBER_TEXT}
+    </>
+  );
 }
 
 /**
@@ -63,42 +82,49 @@ export function PatientPicker({
   showErrors: boolean;
   searchRef?: Ref<HTMLInputElement>;
 }) {
+  let content: ReactNode;
   if (choice.kind === "existing") {
     const o = choice.option;
-    return (
-      <div className={cn(filledSurfaceClass, "flex min-h-[3.25rem] items-center justify-between gap-3 py-2 pl-5 pr-3")}>
-        <p className="min-w-0 text-callout">
-          <span className="font-semibold">{o.name ?? UNNAMED}</span>
-          <span className="text-muted-foreground"> · {o.phoneLabel ?? HIDDEN_NUMBER_TEXT}</span>
+    content = (
+      <div className="flex min-h-[3.25rem] items-center gap-3">
+        <PatientAvatar patientId={o.id} initials={o.initials || "?"} />
+        <p className="min-w-0 flex-1">
+          <span className="block truncate text-headline">{optionLabel(o)}</span>
+          <span className="block text-footnote tabular-nums text-foreground/75">
+            <PatientIdentity option={o} />
+          </span>
         </p>
         <Button type="button" variant="plain" size="sm" onClick={() => onChange({ kind: "search" })}>
           {T.change}
         </Button>
       </div>
     );
+  } else if (choice.kind === "new") {
+    content = <NewPatientFields choice={choice} options={options ?? []} onChange={onChange} showErrors={showErrors} />;
+  } else {
+    content = <PatientSearch options={options} loadError={loadError} onRetry={onRetry} onChange={onChange} searchRef={searchRef} />;
   }
-  if (choice.kind === "new") {
-    return <NewPatientFields choice={choice} options={options ?? []} onChange={onChange} showErrors={showErrors} />;
-  }
-  return <PatientSearch options={options} loadError={loadError} onRetry={onRetry} onChange={onChange} searchRef={searchRef} />;
+  return <SmoothSwap id={choice.kind}>{content}</SmoothSwap>;
 }
 
-function PatientSearch({
+export function PatientSearch({
   options,
   loadError,
   onRetry,
   onChange,
   searchRef,
+  initialQuery = "",
 }: {
   options: AppointmentPatientOption[] | null;
   loadError: boolean;
   onRetry: () => void;
+  initialQuery?: string;
   onChange: (choice: PatientChoice) => void;
   searchRef?: Ref<HTMLInputElement>;
 }) {
   const id = useId();
   const listId = `${id}-lista`;
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [active, setActive] = useState(0);
   // Las recientes quedan escondidas hasta que se piden ("Ver recientes" o flecha abajo en el buscador vacío).
   const [showRecent, setShowRecent] = useState(false);
@@ -108,6 +134,7 @@ function PatientSearch({
     if (!query.trim()) return showRecent ? recentPatients(options, MAX_RECENT) : [];
     return options.filter((o) => matchesPatientQuery(o, query)).slice(0, MAX_RESULTS);
   }, [options, query, showRecent]);
+  const repeated = useMemo(() => repeatedPatientNames(options ?? []), [options]);
   const hasRecent = options !== null && recentPatients(options, 1).length > 0;
   const activeIndex = Math.min(active, Math.max(results.length - 1, 0));
 
@@ -157,11 +184,11 @@ function PatientSearch({
           aria-expanded={expanded}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={expanded ? `${id}-op-${activeIndex}` : undefined}
+          aria-activedescendant={expanded ? `${id}-op-${results[activeIndex]?.id}` : undefined}
           autoComplete="off"
           enterKeyHint="search"
           placeholder={T.searchPlaceholder}
-          className={`${filledInputClass} pl-12`}
+          className={`${CLOUD_INPUT} pl-12 [&::-webkit-search-cancel-button]:appearance-none`}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -186,66 +213,109 @@ function PatientSearch({
         )
       ) : (
         <>
-          {!query.trim() && hasRecent ? (
-            <button
-              type="button"
-              aria-expanded={showRecent}
-              aria-controls={listId}
-              onClick={() => {
-                setShowRecent((v) => !v);
-                setActive(0);
-              }}
-              className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-footnote font-medium text-muted-foreground press-none transition-colors duration-hover hover:bg-overlay-hover hover:text-foreground pressed:bg-overlay-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              {showRecent ? T.recent : "Ver recientes"}
-              <ChevronDown
-                className={cn("size-3.5 transition-transform duration-hover", showRecent && "rotate-180")}
-                strokeWidth={2}
-                aria-hidden
-              />
-            </button>
-          ) : null}
           <ul
             id={listId}
             role="listbox"
             aria-label={query.trim() ? T.who : T.recent}
-            className={cn(filledSurfaceClass, "divide-y divide-[#f9f8fa] overflow-hidden empty:hidden")}
+            className="relative -mx-1 space-y-0.5 empty:hidden"
           >
-            {results.map((o, i) => (
-              <li
-                key={o.id}
-                id={`${id}-op-${i}`}
-                role="option"
-                aria-selected={i === activeIndex}
-                className={cn(
-                  "flex min-h-[3.25rem] cursor-pointer flex-col justify-center px-5 py-2 text-callout",
-                  i === activeIndex ? "bg-overlay-hover" : "hover:bg-overlay-hover",
-                )}
-                // mousedown: elige antes de que el input pierda el foco.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onChange({ kind: "existing", option: o })}
-                onMouseMove={() => i !== activeIndex && setActive(i)}
-              >
-                <span className="font-medium">{o.name ?? UNNAMED}</span>
-                <span className="text-footnote text-muted-foreground">
-                  {o.phoneLabel ?? HIDDEN_NUMBER_TEXT}
-                  {o.statusLine ? ` · ${o.statusLine}` : ""}
-                </span>
-              </li>
-            ))}
+            <AnimatePresence initial={false} mode="popLayout">
+              {results.map((o, i) => (
+                <m.li
+                  key={o.id}
+                  id={`${id}-op-${o.id}`}
+                  layout="position"
+                  layoutDependency={results}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0, transition: { ...springs.standard, delay: i * 0.03 } }}
+                  exit={{ opacity: 0, pointerEvents: "none", transition: fades.fast }}
+                  transition={springs.quick}
+                  role="option"
+                  aria-selected={i === activeIndex}
+                  className={cn(
+                    "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl px-2 py-1.5 transition-colors duration-hover",
+                    i === activeIndex && "bg-white/70",
+                  )}
+                  // mousedown: elige antes de que el input pierda el foco.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onChange({ kind: "existing", option: o })}
+                  onMouseMove={() => i !== activeIndex && setActive(i)}
+                >
+                  <PatientAvatar patientId={o.id} initials={o.initials || "?"} className="size-10" />
+                  <OptionText option={o} repeated={repeated.has(o.searchName)} />
+                </m.li>
+              ))}
+            </AnimatePresence>
           </ul>
           {query.trim() && results.length === 0 ? (
-            <p role="status" className="text-callout text-muted-foreground">
+            <m.p
+              role="status"
+              className="text-callout text-muted-foreground"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={fades.scrim}
+            >
               {T.noResults(query.trim())}
-            </p>
+            </m.p>
           ) : null}
-          <Button type="button" variant="tinted" className="h-12 rounded-full px-5" onClick={startNew}>
-            <Plus aria-hidden />
-            {T.newPatient}
-          </Button>
+          <m.div
+            layout="position"
+            layoutDependency={results}
+            transition={springs.quick}
+            className="flex min-h-10 items-center justify-between gap-2"
+          >
+            {!query.trim() && hasRecent ? (
+              <button
+                type="button"
+                aria-expanded={showRecent}
+                aria-controls={listId}
+                onClick={() => {
+                  setShowRecent((v) => !v);
+                  setActive(0);
+                }}
+                className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-footnote font-medium text-foreground/75 press-none transition-colors duration-hover hover:bg-overlay-hover hover:text-foreground pressed:bg-overlay-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                {showRecent ? T.recent : "Ver recientes"}
+                <ChevronDown
+                  className={cn("size-3.5 transition-transform duration-hover", showRecent && "rotate-180")}
+                  strokeWidth={2}
+                  aria-hidden
+                />
+              </button>
+            ) : null}
+            <Button type="button" variant="ghost" className="ml-auto h-10 rounded-full bg-white/75 px-4 hover:bg-white" onClick={startNew}>
+              <Plus aria-hidden />
+              {T.newPatient}
+            </Button>
+          </m.div>
         </>
       )}
     </div>
+  );
+}
+
+function OptionText({ option: o, repeated }: { option: AppointmentPatientOption; repeated: boolean }) {
+  return (
+    <span className="min-w-0">
+      <span className="block truncate text-callout font-semibold">{optionLabel(o)}</span>
+      {/* Dos con el mismo nombre se distinguen por la edad y el final del teléfono; al apuntarlo se lee entero. */}
+      {repeated ? (
+        <span className="block truncate text-footnote font-medium tabular-nums">
+          <PatientIdentity option={o} />
+        </span>
+      ) : null}
+      {o.name ? (
+        <span className="block truncate text-footnote text-foreground/70">
+          {repeated || !o.phoneLabel ? null : (
+            <>
+              <BlurredPhone label={o.phoneLabel} />
+              {o.statusLine ? " · " : ""}
+            </>
+          )}
+          {o.statusLine}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -281,7 +351,7 @@ function NewPatientFields({
       </div>
       <Field label={T.nameLabel} error={nameError}>
         <Input
-          className={filledInputClass}
+          className={CLOUD_INPUT}
           autoComplete="name"
           value={choice.name}
           aria-invalid={nameError ? true : undefined}
@@ -292,7 +362,7 @@ function NewPatientFields({
       <div>
         <Field label={T.phoneLabel} error={phoneError} hint={PHONE_INPUT_TEXT.foreignHint}>
           <Input
-            className={filledInputClass}
+            className={CLOUD_INPUT}
             type="tel"
             inputMode="tel"
             autoComplete="tel"

@@ -9,7 +9,7 @@ import {
   prepInstructionsMessage,
   reminderMessage,
 } from "./messages";
-import { shiftDayKey } from "./reschedule-clock";
+import { shiftDayKey } from "./reschedule";
 import {
   formatReminderLead,
   relativeDayPhrase,

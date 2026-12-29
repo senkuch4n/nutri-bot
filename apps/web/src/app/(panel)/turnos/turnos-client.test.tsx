@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 let search = "";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
+  usePathname: () => "/turnos",
   useSearchParams: () => new URLSearchParams(search),
 }));
 vi.mock("@/lib/deferred-delete", () => ({ usePendingDeletions: () => new Set() }));
