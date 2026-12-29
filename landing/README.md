@@ -17,9 +17,10 @@ npm run check     # tipos (astro check)
 npm test          # lógica pura (vitest)
 ```
 
-## Precio, links y dominio
+## Precio, prueba gratis, links y dominio
 
-- El precio y los links salen de `src/config/site.ts`. El precio se escribe una sola vez, como número.
+- El precio, la prueba gratis y los links salen de `src/config/site.ts`. El precio y los días de prueba
+  se escriben una sola vez, como número.
 - `PUBLIC_APP_URL`: el panel al que llevan "Creá tu cuenta", "Ingresar" y "Privacidad". Por defecto,
   `https://numa.arzium.com.ar`.
 - `PUBLIC_SITE_URL`: el dominio de esta página, para el canonical y la imagen de Open Graph. No tiene
@@ -30,13 +31,16 @@ Las dos se leen al construir. En producción las pone `deploy/compose.yml`.
 El precio de la página no sale de la base: si cambia el plan que cobra la app (`SubscriptionPlan`), hay que cambiarlo
 también acá.
 
+Los días de prueba tampoco se leen de la app: si cambia `NUMA_TRIAL_MS` (`packages/core/src/numa-trial.ts`), hay que
+cambiar `TRIAL_DAYS` (y su test).
+
 ## Dónde corre
 
 En el mismo servidor que la app, en https://numa.arzium.online. Es el servicio `landing` de `deploy/compose.yml`:
 `Dockerfile` construye el sitio y lo sirve con un Caddy (`Caddyfile` de esta carpeta: un año de caché para `/_astro/`,
 el HTML se revalida y lo que no existe da 404). El Caddy de `deploy/` pone el HTTPS.
 
-- **Precio:** `MONTHLY_PRICE_ARS` en `src/config/site.ts` (y su test), por PR. Sale con el deploy siguiente.
+- **Precio y prueba:** `MONTHLY_PRICE_ARS` y `TRIAL_DAYS` en `src/config/site.ts` (y su test), por PR. Sale con el deploy siguiente.
 - **Dominio:** `LANDING_DOMAIN` en `deploy/.env` del servidor, y reconstruir.
 - **Bajarla sin tocar la app:** apagar el servicio `landing` en el servidor.
 
