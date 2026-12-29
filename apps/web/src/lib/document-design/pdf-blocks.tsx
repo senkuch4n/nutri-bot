@@ -13,6 +13,7 @@ import {
   professionalSignatureLines,
 } from "@nutri-bot/core";
 import {
+  footerTextLine,
   formatIssueDate,
   pageNumberText,
   professionalBlockLines,
@@ -30,6 +31,8 @@ import {
   type LogoBlock,
   type MealsBlock,
   type PageNumberBlock,
+  type PatientDataBlock,
+  type PlanHeadingBlock,
   type PlanNotesBlock,
   type PlanSectionsBlock,
   type ProfessionalBlock,
@@ -41,6 +44,7 @@ import type { MealItemView, MealView } from "@/components/meals-editor";
 import type { RecipeItemView } from "@/components/recipe-picker/types";
 import { DEFAULT_PDF_ACCENT, pdfColors } from "@/lib/pdf-theme";
 import { planItemLabel, planItemQuantityText, planRecipeDetailText } from "@/lib/plan-pdf-text";
+import { FORMAL, bodyLines, formalMeals, patientDataColumns, type FormalItem } from "./formal-layout";
 import { MEALS_PT, mealGroups, mealsPalette, mealsTotals, pairs, weekColumns, type MealGroup } from "./meals-layout";
 import { designFontFamily, designFontWeight } from "./pdf-fonts";
 import type { DesignAssets, DesignBranding, DesignedPlanPdfInput } from "./types";
@@ -136,9 +140,7 @@ function Professional({ ctx, block }: { ctx: DesignRenderContext; block: Profess
 }
 
 function FooterTextView({ ctx, block }: { ctx: DesignRenderContext; block: FooterTextBlock }) {
-  const text =
-    ctx.branding.footerText?.trim() ||
-    `Generado el ${formatIssueDate(ctx.input.issuedAt, "short", ctx.branding.timeZone)}`;
+  const text = footerTextLine(block, { ...ctx.branding, issuedAt: ctx.input.issuedAt });
   return (
     // P9: el pie trunca a 2 líneas (maxLines es una propiedad de estilo en react-pdf 4.9).
     <Text style={{ maxLines: 2, textOverflow: "ellipsis", fontSize: block.sizePt, color: colorOf(ctx, block.color), textAlign: TEXT_ALIGN[block.align] }}>
@@ -303,6 +305,7 @@ function PerDayMeal({ ctx, block, meal }: { ctx: DesignRenderContext; block: Mea
 }
 
 function Meals({ ctx, block }: { ctx: DesignRenderContext; block: MealsBlock }) {
+  if (block.layout === "formal") return <FormalMealsView ctx={ctx} block={block} />;
   if (block.layout && block.layout !== "list") return <StyledMeals ctx={ctx} block={block} layout={block.layout} />;
   const meals = ctx.input.meals;
   const weekly = computeWeeklyTotals(meals);
@@ -529,7 +532,7 @@ function StyledMeals({ ctx, block, layout }: MealsProps & { layout: "editorial" 
 
 // ─── Textos, notas, firma, imagen ───────────────────────────────────────────────
 
-function SectionTitle({ ctx, style, children }: { ctx: DesignRenderContext; style: PlanSectionsBlock["titleStyle"]; children: string }) {
+function SectionTitle({ ctx, style, children }: { ctx: DesignRenderContext; style: Exclude<PlanSectionsBlock["titleStyle"], "rule">; children: string }) {
   const text = (
     <Text
       minPresenceAhead={40}
@@ -551,14 +554,202 @@ function Unavailable({ marginTop }: { marginTop: number }) {
   return <Text style={{ marginTop, fontSize: 9, lineHeight: LINE_HEIGHT, color: pdfColors.muted }}>{resolveMissingText(null, "showUnavailable")}</Text>;
 }
 
+// ─── Diseño formal ──────────────────────────────────────────────────────────────
+
+const formalText = (ctx: DesignRenderContext): Style => ({ fontSize: ctx.design.theme.baseSizePt, lineHeight: LINE_HEIGHT, color: FORMAL.ink });
+
+/** Título de sección con una línea negra debajo. */
+function FormalHead({ ctx, children }: { ctx: DesignRenderContext; children: string }) {
+  return (
+    <Text
+      minPresenceAhead={48}
+      style={{
+        ...font(ctx, "heading", "bold"),
+        fontSize: ctx.design.theme.baseSizePt + FORMAL.headExtra,
+        lineHeight: 1.2,
+        color: FORMAL.ink,
+        paddingBottom: 4,
+        borderBottomWidth: 0.75,
+        borderBottomColor: FORMAL.ink,
+        marginBottom: 7,
+      }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+/** Un renglón más largo que esto (casi media hoja) se puede partir; uno más corto, no. */
+const FORMAL_WHOLE_TEXT = 1500;
+
+/** Un texto con su título, que nunca queda solo al pie de la hoja: va pegado al primer renglón. */
+function FormalSection({ ctx, title, body, marginTop }: { ctx: DesignRenderContext; title: string; body: string; marginTop: number }) {
+  const [first, ...rest] = bodyLines(body);
+  return (
+    <View style={{ marginTop }}>
+      <View wrap={(first?.text.length ?? 0) > FORMAL_WHOLE_TEXT}>
+        <FormalHead ctx={ctx}>{title}</FormalHead>
+        <FormalLines ctx={ctx} lines={first ? [first] : []} />
+      </View>
+      <FormalLines ctx={ctx} lines={rest} />
+    </View>
+  );
+}
+
+function FormalLines({ ctx, lines }: { ctx: DesignRenderContext; lines: ReturnType<typeof bodyLines> }) {
+  return lines.map((line, i) =>
+    line.bullet ? (
+      <View key={i} wrap={line.text.length > FORMAL_WHOLE_TEXT} style={{ flexDirection: "row" }}>
+        <Text style={{ ...formalText(ctx), width: 12 }}>•</Text>
+        <Text style={{ ...formalText(ctx), flex: 1 }}>{line.text}</Text>
+      </View>
+    ) : (
+      <Text key={i} style={formalText(ctx)}>{line.text || " "}</Text>
+    ),
+  );
+}
+
+function PlanHeading({ ctx, block }: { ctx: DesignRenderContext; block: PlanHeadingBlock }) {
+  const [name, ...rest] = professionalBlockLines(ctx.branding.professional, { showTitle: true, showLicense: true, layout: "stacked", ifMissing: "hide" });
+  const side: Style = { fontSize: FORMAL.sideSize, lineHeight: LINE_HEIGHT, color: FORMAL.soft, textAlign: "right" };
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginTop: block.marginTopPt }}>
+      <View style={{ flex: 1, paddingRight: 20 }}>
+        <Text style={{ ...font(ctx, "heading", "bold"), fontSize: FORMAL.nameSize, lineHeight: 1.15, letterSpacing: -0.5, color: FORMAL.ink }}>{ctx.input.patientName}</Text>
+        <Text style={{ fontSize: FORMAL.planSize, lineHeight: 1.35, marginTop: 3, color: FORMAL.ink }}>{ctx.input.planTitle}</Text>
+      </View>
+      <View style={{ maxWidth: ctx.contentWidth * 0.42, paddingTop: 4, alignItems: "flex-end" }}>
+        {block.showLogo && ctx.branding.logo ? (
+          <View style={{ marginBottom: 6 }}>
+            <Logo ctx={ctx} block={{ id: block.id, type: "logo", heightPt: FORMAL.logoHeight, align: "right" }} />
+          </View>
+        ) : null}
+        {name ? <Text style={{ ...side, ...font(ctx, "body", "bold"), color: FORMAL.ink }}>{name}</Text> : null}
+        {rest.map((line) => (
+          <Text key={line} style={side}>{line}</Text>
+        ))}
+        {block.showDate ? <Text style={side}>{formatIssueDate(ctx.input.issuedAt, "long", ctx.branding.timeZone)}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+function PatientData({ ctx, block }: { ctx: DesignRenderContext; block: PatientDataBlock }) {
+  const columns = patientDataColumns(block, ctx.input, ctx.branding.timeZone);
+  if (columns.length === 0) return null;
+  return (
+    <View style={{ marginTop: block.marginTopPt }} wrap={false}>
+      <FormalHead ctx={ctx}>{block.title}</FormalHead>
+      <View style={{ flexDirection: "row" }}>
+        {columns.map((rows, i) => (
+          <View key={i} style={{ width: "50%", paddingRight: 10 }}>
+            {rows.map((r) => (
+              <Text key={r.label} style={formalText(ctx)}>
+                <Text style={font(ctx, "body", "bold")}>{`${r.label}: `}</Text>
+                {r.value}
+              </Text>
+            ))}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function FormalItemRow({ ctx, item, quantityColumn }: { ctx: DesignRenderContext; item: FormalItem; quantityColumn: number }) {
+  return (
+    <View style={{ flexDirection: "row", paddingVertical: 0.6 }} wrap={false}>
+      {quantityColumn ? <Text style={{ ...formalText(ctx), width: quantityColumn, paddingRight: 6 }}>{item.quantity}</Text> : null}
+      <View style={{ flex: 1 }}>
+        <Text style={formalText(ctx)}>{item.name}</Text>
+        {item.details.map((d) => (
+          <Text key={d} style={{ fontSize: 9, lineHeight: LINE_HEIGHT, color: FORMAL.soft }}>{d}</Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Más renglones que esto no entran seguro en una hoja: la fila se parte. */
+const FORMAL_MAX_ITEMS = 24;
+
+function FormalMealsView({ ctx, block }: MealsProps) {
+  const layout = formalMeals(ctx.input.meals, block);
+  const totals = block.showTotals ? mealsTotals(ctx.input.meals) : null;
+  const strong: Style = { ...formalText(ctx), ...font(ctx, "heading", "bold"), paddingRight: 8 };
+  const rows =
+    layout.kind === "daily"
+      ? layout.meals.map((m) => ({
+          id: m.id,
+          whole: m.items.length <= FORMAL_MAX_ITEMS,
+          view: (
+            <View style={{ flexDirection: "row", marginBottom: 9 }}>
+              <Text style={{ ...strong, width: FORMAL.mealColumn }}>{m.name}</Text>
+              <View style={{ flex: 1 }}>
+                {m.isOptions ? <Text style={{ ...formalText(ctx), color: FORMAL.soft }}>Elegí una:</Text> : null}
+                {m.items.map((item) => (
+                  <FormalItemRow key={item.id} ctx={ctx} item={item} quantityColumn={block.showQuantities ? layout.quantityColumn : 0} />
+                ))}
+              </View>
+            </View>
+          ),
+        }))
+      : layout.days.map((d) => ({
+          id: d.id,
+          // Con unas 65 letras por renglón: un día que ocupa más de media hoja se parte entre comidas.
+          whole: d.meals.reduce((lines, m) => lines + Math.ceil(m.text.length / 65), 0) <= FORMAL_MAX_ITEMS,
+          view: (
+            <View style={{ flexDirection: "row", marginBottom: 10 }}>
+              <Text style={{ ...strong, width: FORMAL.dayColumn }}>{d.label}</Text>
+              <View style={{ flex: 1 }}>
+                {d.meals.map((m) => (
+                  <View key={m.id} wrap={m.text.length > FORMAL_WHOLE_TEXT} style={{ flexDirection: "row", paddingVertical: 0.6 }}>
+                    <Text style={{ ...formalText(ctx), width: FORMAL.dayMealColumn, paddingRight: 6, color: FORMAL.soft }}>{m.name}</Text>
+                    <Text style={{ ...formalText(ctx), flex: 1 }}>{m.text}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ),
+        }));
+  if (rows.length === 0) return null;
+  return (
+    <View style={{ marginTop: block.marginTopPt }}>
+      {rows.map((r, i) => (
+        // El título va pegado a la primera fila: nunca queda solo al pie de la hoja.
+        <View key={r.id} wrap={!r.whole}>
+          {i === 0 ? <FormalHead ctx={ctx}>Plan de comidas</FormalHead> : null}
+          {r.view}
+        </View>
+      ))}
+      {totals?.macros ? (
+        <Text style={formalText(ctx)}>
+          <Text style={font(ctx, "body", "bold")}>{`${totals.label}: `}</Text>
+          {formatMacrosLine(totals.macros)}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function PlanSections({ ctx, block }: { ctx: DesignRenderContext; block: PlanSectionsBlock }) {
   const sections = selectPlanSections(ctx.input.sections ?? [], block);
   if (sections.length === 0) return block.ifMissing === "showUnavailable" ? <Unavailable marginTop={block.marginTopPt + 16} /> : null;
+  const { titleStyle } = block;
+  if (titleStyle === "rule") {
+    return (
+      <View style={{ marginTop: block.marginTopPt }}>
+        {sections.map((s, i) => (
+          <FormalSection key={`${i}-${s.title}`} ctx={ctx} title={s.title} body={s.body} marginTop={FORMAL.sectionGap} />
+        ))}
+      </View>
+    );
+  }
   return (
     <View style={{ marginTop: block.marginTopPt }}>
       {sections.map((s, i) => (
         <View key={`${i}-${s.title}`}>
-          <SectionTitle ctx={ctx} style={block.titleStyle}>
+          <SectionTitle ctx={ctx} style={titleStyle}>
             {s.title}
           </SectionTitle>
           <Text style={{ fontSize: 9, lineHeight: LINE_HEIGHT, color: pdfColors.muted }}>{s.body}</Text>
@@ -571,6 +762,9 @@ function PlanSections({ ctx, block }: { ctx: DesignRenderContext; block: PlanSec
 function PlanNotes({ ctx, block }: { ctx: DesignRenderContext; block: PlanNotesBlock }) {
   const notes = resolveMissingText(ctx.input.planNotes, block.ifMissing);
   if (notes === null) return null;
+  if (block.titleStyle === "rule") {
+    return <FormalSection ctx={ctx} title={block.title} body={notes} marginTop={block.marginTopPt + FORMAL.sectionGap} />;
+  }
   return (
     <View style={{ marginTop: block.marginTopPt }} wrap={false}>
       <Text style={{ ...font(ctx, "heading", "bold"), fontSize: 9, lineHeight: LINE_HEIGHT, marginTop: 16, marginBottom: 2 }}>{block.title}</Text>
@@ -637,6 +831,10 @@ export function BodyBlockView({ ctx, block }: { ctx: DesignRenderContext; block:
           {ctx.input.planTitle}
         </Text>
       );
+    case "planHeading":
+      return <PlanHeading ctx={ctx} block={block} />;
+    case "patientData":
+      return <PatientData ctx={ctx} block={block} />;
     case "patientName":
       return (
         <Text style={{ marginTop: block.marginTopPt, fontSize: block.sizePt, lineHeight: LINE_HEIGHT, color: colorOf(ctx, block.color), textAlign: TEXT_ALIGN[block.align] }}>

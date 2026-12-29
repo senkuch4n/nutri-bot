@@ -1,6 +1,6 @@
 // HU-032a-2 (SDD 8.2, 13.4): server actions de "Diseños de PDF". Dominio, render y sesión mockeados.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CLASSIC_PLAN_DESIGN, DESIGN_TEXT, blankFreeDesign, blankPlanDesign, type DocumentDesignV1, type FreeDesign } from "@nutri-bot/core/document-design";
+import { NUMA_PLAN_DESIGN, DESIGN_TEXT, blankFreeDesign, blankPlanDesign, type DocumentDesignV1, type FreeDesign } from "@nutri-bot/core/document-design";
 
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
@@ -175,9 +175,9 @@ describe("crear y duplicar", () => {
     expect(mocks.createDocumentDesign).toHaveBeenCalledWith(CTX, expect.objectContaining({ content: blankFreeDesign(), origin: "BLANK" }));
   });
 
-  it("classic → copy of Clásico with origin SYSTEM_COPY", async () => {
+  it("classic → copy of the Numa design with origin SYSTEM_COPY", async () => {
     await actions.createDocumentDesignAction({ name: "Plan verde", start: "classic" });
-    expect(mocks.createDocumentDesign).toHaveBeenCalledWith(CTX, expect.objectContaining({ origin: "SYSTEM_COPY", content: CLASSIC_PLAN_DESIGN }));
+    expect(mocks.createDocumentDesign).toHaveBeenCalledWith(CTX, expect.objectContaining({ origin: "SYSTEM_COPY", content: NUMA_PLAN_DESIGN }));
   });
 
   it.each(["", "   ", "x".repeat(81)])("invalid name %j → nameInvalid without calling the domain", async (name) => {
@@ -187,12 +187,12 @@ describe("crear y duplicar", () => {
     expect(mocks.renameDocumentDesign).not.toHaveBeenCalled();
   });
 
-  it("duplicate Clásico names it with copyDesignName over all the tenant's designs", async () => {
-    mocks.listDocumentDesigns.mockImplementation(async (_t, q) => (q.status === "ACTIVE" ? [{ name: "Clásico (copia)" }] : []));
+  it("duplicate the Numa design names it with copyDesignName over all the tenant's designs", async () => {
+    mocks.listDocumentDesigns.mockImplementation(async (_t, q) => (q.status === "ACTIVE" ? [{ name: "Numa (copia)" }] : []));
     expect(await actions.duplicateClassicAction()).toEqual({ ok: true, id: "new-design" });
     expect(mocks.listDocumentDesigns).toHaveBeenCalledWith(CTX, { kind: "PLAN", status: "ACTIVE" });
     expect(mocks.listDocumentDesigns).toHaveBeenCalledWith(CTX, { kind: "PLAN", status: "ARCHIVED" });
-    expect(mocks.createDocumentDesign).toHaveBeenCalledWith(CTX, expect.objectContaining({ name: "Clásico (copia 2)", origin: "SYSTEM_COPY" }));
+    expect(mocks.createDocumentDesign).toHaveBeenCalledWith(CTX, expect.objectContaining({ name: "Numa (copia 2)", origin: "SYSTEM_COPY" }));
   });
 
   it("design limit → designLimit", async () => {
@@ -292,7 +292,7 @@ describe("vista previa sin pacientes", () => {
     expect(res).toEqual({ ok: true, pdfBase64: Buffer.from("%PDF-1.4 fake").toString("base64") });
     expect(mocks.loadDesignBranding).toHaveBeenCalledWith(CTX);
     const [design, input, branding] = mocks.renderDesignedPlanPdf.mock.calls[0]!;
-    expect(design).toEqual(CLASSIC_PLAN_DESIGN);
+    expect(design).toEqual(NUMA_PLAN_DESIGN);
     expect(input).toMatchObject({ ...SAMPLE_PLAN_INPUT, issuedAt: expect.any(Date) });
     expect(input.patientName).toBe("Paciente de ejemplo");
     expect(branding).toEqual({ branding: true });

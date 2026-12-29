@@ -1,6 +1,6 @@
 // Plantillas › Diseños de PDF. Las hojas se dibujan acá (RSC) con el lienzo HTML del editor: sin render de PDF.
 import type { ReactNode } from "react";
-import { CLASSIC_DESIGN_ID, CLASSIC_PLAN_DESIGN, isFreeDesign, type DesignContent } from "@nutri-bot/core/document-design";
+import { NUMA_PLAN_DESIGN, SYSTEM_DESIGN_ID, isFreeDesign, type DesignContent } from "@nutri-bot/core/document-design";
 import { listDocumentAssets, listDocumentDesigns } from "@nutri-bot/db/domain/documentDesigns";
 import { CanvasStaticPage, canvasContext } from "@/components/document-designer/canvas-blocks";
 import { FreeStaticPage } from "@/components/free-designer/free-page";
@@ -27,7 +27,7 @@ export default async function DisenosPage() {
   ) : (
     <CanvasStaticPage ctx={canvasContext({ design, input: SAMPLE_PLAN_INPUT, issuedAt, branding, assets: assetMap, scale: 1 })} />
   );
-  const sheets: Record<string, ReactNode> = { [CLASSIC_DESIGN_ID]: draw(CLASSIC_PLAN_DESIGN) };
+  const sheets: Record<string, ReactNode> = { [SYSTEM_DESIGN_ID]: draw(NUMA_PLAN_DESIGN) };
   for (const { id, content } of [...active, ...archived]) if (content) sheets[id] = draw(content);
 
   return <DesignsView designs={toDesignViews({ active, archived, timeZone: branding.timeZone })} sheets={sheets} />;

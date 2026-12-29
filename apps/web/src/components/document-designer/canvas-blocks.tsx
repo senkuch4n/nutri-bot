@@ -7,6 +7,7 @@ import "./designer-fonts.css";
 import type { CSSProperties, ReactNode } from "react";
 import { WEEKDAYS, WEEKDAY_LABELS, computeWeeklyTotals, formatMacrosLine, itemsForDay, professionalSignatureLines } from "@nutri-bot/core";
 import {
+  footerTextLine,
   formatIssueDate,
   pageNumberText,
   professionalBlockLines,
@@ -24,6 +25,7 @@ import {
   type ZoneBlock,
 } from "@nutri-bot/core/document-design";
 import type { MealItemView, MealView } from "@/components/meals-editor";
+import { FORMAL, bodyLines, formalMeals, patientDataColumns } from "@/lib/document-design/formal-layout";
 import { MEALS_PT, mealGroups, mealsPalette, mealsTotals, pairs, weekColumns, type MealGroup } from "@/lib/document-design/meals-layout";
 import { DEFAULT_PDF_ACCENT, pdfColors } from "@/lib/pdf-theme";
 import { planItemLabel, planItemQuantityText, planRecipeDetailText } from "@/lib/plan-pdf-text";
@@ -187,8 +189,7 @@ export function CanvasZoneBlock({ ctx, block }: { ctx: CanvasContext; block: Zon
     case "text":
       return <TextView ctx={ctx} block={block} inZone />;
     case "footerText": {
-      const text =
-        ctx.branding.footerText?.trim() || `Generado el ${formatIssueDate(ctx.issuedAt, "short", ctx.branding.timeZone)}`;
+      const text = footerTextLine(block, { ...ctx.branding, issuedAt: ctx.issuedAt });
       return (
         <p
           style={{
@@ -306,6 +307,7 @@ function PerDayMeal({ ctx, block, meal }: { ctx: CanvasContext; block: MealsBloc
 }
 
 export function Meals({ ctx, block }: { ctx: CanvasContext; block: MealsBlock }) {
+  if (block.layout === "formal") return <FormalMealsView ctx={ctx} block={block} />;
   if (block.layout && block.layout !== "list") return <StyledMeals ctx={ctx} block={block} layout={block.layout} />;
   const meals = ctx.input.meals;
   const weekly = computeWeeklyTotals(meals);
@@ -576,6 +578,133 @@ function ImageView({ ctx, block }: { ctx: CanvasContext; block: Extract<BodyBloc
   );
 }
 
+// ─── Diseño formal (mismas medidas que pdf-blocks.tsx) ───────────────────────────
+
+const formalText = (ctx: CanvasContext): CSSProperties => ({ fontSize: pt(ctx, ctx.design.theme.baseSizePt), color: FORMAL.ink });
+
+function FormalHead({ ctx, children }: { ctx: CanvasContext; children: ReactNode }) {
+  return (
+    <div
+      style={{
+        ...font(ctx, "heading", "bold"),
+        fontSize: pt(ctx, ctx.design.theme.baseSizePt + FORMAL.headExtra),
+        lineHeight: 1.2,
+        color: FORMAL.ink,
+        paddingBottom: pt(ctx, 4),
+        borderBottom: `${Math.max(pt(ctx, 0.75), 0.5)}px solid ${FORMAL.ink}`,
+        marginBottom: pt(ctx, 7),
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function FormalBody({ ctx, children }: { ctx: CanvasContext; children: string }) {
+  return bodyLines(children).map((line, i) => (
+    <div key={i} style={{ ...formalText(ctx), display: "flex" }}>
+      {line.bullet ? <span style={{ width: pt(ctx, 12), flexShrink: 0 }}>•</span> : null}
+      <span>{line.text || "\u00a0"}</span>
+    </div>
+  ));
+}
+
+function PlanHeading({ ctx, block }: { ctx: CanvasContext; block: Extract<BodyBlock, { type: "planHeading" }> }) {
+  const [name, ...rest] = professionalBlockLines(ctx.branding.professional, { showTitle: true, showLicense: true, layout: "stacked", ifMissing: "hide" });
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginTop: pt(ctx, block.marginTopPt), color: FORMAL.ink }}>
+      <div style={{ flex: 1, minWidth: 0, paddingRight: pt(ctx, 20) }}>
+        <div style={{ ...font(ctx, "heading", "bold"), fontSize: pt(ctx, FORMAL.nameSize), lineHeight: 1.15, letterSpacing: pt(ctx, -0.5) }}>{ctx.input.patientName}</div>
+        <div style={{ fontSize: pt(ctx, FORMAL.planSize), lineHeight: 1.35, marginTop: pt(ctx, 3) }}>{ctx.input.planTitle}</div>
+      </div>
+      <div style={{ maxWidth: "42%", paddingTop: pt(ctx, 4), textAlign: "right", fontSize: pt(ctx, FORMAL.sideSize), color: FORMAL.soft }}>
+        {block.showLogo && ctx.branding.hasLogo ? (
+          <div style={{ marginBottom: pt(ctx, 6) }}>
+            <Logo ctx={ctx} block={{ id: block.id, type: "logo", heightPt: FORMAL.logoHeight, align: "right" }} />
+          </div>
+        ) : null}
+        {name ? <div style={{ ...font(ctx, "body", "bold"), color: FORMAL.ink }}>{name}</div> : null}
+        {rest.map((line) => (
+          <div key={line}>{line}</div>
+        ))}
+        {block.showDate ? <div>{formatIssueDate(ctx.issuedAt, "long", ctx.branding.timeZone)}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+function PatientData({ ctx, block }: { ctx: CanvasContext; block: Extract<BodyBlock, { type: "patientData" }> }) {
+  const columns = patientDataColumns(block, ctx.input, ctx.branding.timeZone);
+  if (columns.length === 0) return <Ghost ctx={ctx}>Peso, altura y macros (sin datos: no se imprime)</Ghost>;
+  return (
+    <div style={{ marginTop: pt(ctx, block.marginTopPt) }}>
+      <FormalHead ctx={ctx}>{written(ctx, block.id, block.title)}</FormalHead>
+      <div style={{ ...formalText(ctx), display: "flex" }}>
+        {columns.map((rows, i) => (
+          <div key={i} style={{ width: "50%", paddingRight: pt(ctx, 10) }}>
+            {rows.map((r) => (
+              <div key={r.label}>
+                <span style={font(ctx, "body", "bold")}>{r.label}:</span> {r.value}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FormalMealsView({ ctx, block }: MealsProps) {
+  const layout = formalMeals(ctx.input.meals, block);
+  const totals = block.showTotals ? mealsTotals(ctx.input.meals) : null;
+  const row = (gap: number): CSSProperties => ({ display: "flex", marginBottom: pt(ctx, gap) });
+  const strong = (width: number): CSSProperties => ({ ...font(ctx, "heading", "bold"), width: pt(ctx, width), flexShrink: 0, paddingRight: pt(ctx, 8) });
+  const line: CSSProperties = { display: "flex", padding: `${pt(ctx, 0.6)}px 0` };
+  return (
+    <div style={{ ...formalText(ctx), marginTop: pt(ctx, block.marginTopPt) }}>
+      <FormalHead ctx={ctx}>Plan de comidas</FormalHead>
+      {layout.kind === "daily"
+        ? layout.meals.map((m) => (
+            <div key={m.id} style={row(9)}>
+              <div style={strong(FORMAL.mealColumn)}>{m.name}</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {m.isOptions ? <div style={{ color: FORMAL.soft }}>Elegí una:</div> : null}
+                {m.items.map((item) => (
+                  <div key={item.id} style={line}>
+                    {block.showQuantities ? <div style={{ width: pt(ctx, layout.quantityColumn), flexShrink: 0, paddingRight: pt(ctx, 6) }}>{item.quantity}</div> : null}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div>{item.name}</div>
+                      {item.details.map((d) => (
+                        <div key={d} style={{ fontSize: pt(ctx, 9), color: FORMAL.soft }}>{d}</div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))
+        : layout.days.map((d) => (
+            <div key={d.id} style={row(10)}>
+              <div style={strong(FORMAL.dayColumn)}>{d.label}</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {d.meals.map((m) => (
+                  <div key={m.id} style={line}>
+                    <div style={{ width: pt(ctx, FORMAL.dayMealColumn), flexShrink: 0, paddingRight: pt(ctx, 6), color: FORMAL.soft }}>{m.name}</div>
+                    <div style={{ flex: 1, minWidth: 0 }}>{m.text}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+      {totals?.macros ? (
+        <div>
+          <span style={font(ctx, "body", "bold")}>{totals.label}:</span> {formatMacrosLine(totals.macros)}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** «Paciente: Ana»: la etiqueta la escribe la profesional; el dato sale del plan. */
 function Labelled({ ctx, block, value }: { ctx: CanvasContext; block: { id: string; label: string }; value: string }) {
   if (ctx.editing?.id !== block.id) return block.label ? `${block.label} ${value}` : value;
@@ -610,6 +739,10 @@ export function CanvasBodyBlock({ ctx, block }: { ctx: CanvasContext; block: Bod
           {input.planTitle}
         </div>
       );
+    case "planHeading":
+      return <PlanHeading ctx={ctx} block={block} />;
+    case "patientData":
+      return <PatientData ctx={ctx} block={block} />;
     case "patientName":
       return (
         <div style={{ marginTop: pt(ctx, block.marginTopPt), fontSize: pt(ctx, block.sizePt), color: color(ctx, block.color), textAlign: block.align }}>
@@ -635,11 +768,24 @@ export function CanvasBodyBlock({ ctx, block }: { ctx: CanvasContext; block: Bod
           <Ghost ctx={ctx}>Textos del plan (ninguno coincide: no se imprime)</Ghost>
         );
       }
+      const { titleStyle } = block;
+      if (titleStyle === "rule") {
+        return (
+          <div style={{ marginTop: pt(ctx, block.marginTopPt) }}>
+            {sections.map((s, i) => (
+              <div key={`${i}-${s.title}`} style={{ marginTop: pt(ctx, FORMAL.sectionGap) }}>
+                <FormalHead ctx={ctx}>{s.title}</FormalHead>
+                <FormalBody ctx={ctx}>{s.body}</FormalBody>
+              </div>
+            ))}
+          </div>
+        );
+      }
       return (
         <div style={{ marginTop: pt(ctx, block.marginTopPt) }}>
           {sections.map((s, i) => (
             <div key={`${i}-${s.title}`}>
-              <SectionTitle ctx={ctx} style={block.titleStyle}>
+              <SectionTitle ctx={ctx} style={titleStyle}>
                 {s.title}
               </SectionTitle>
               <div style={{ fontSize: pt(ctx, 9), color: pdfColors.muted, whiteSpace: "pre-wrap" }}>{s.body}</div>
@@ -651,6 +797,14 @@ export function CanvasBodyBlock({ ctx, block }: { ctx: CanvasContext; block: Bod
     case "planNotes": {
       const notes = resolveMissingText(input.planNotes, block.ifMissing);
       if (notes === null) return <Ghost ctx={ctx}>Notas del plan (sin notas: no se imprime)</Ghost>;
+      if (block.titleStyle === "rule") {
+        return (
+          <div style={{ marginTop: pt(ctx, block.marginTopPt + FORMAL.sectionGap) }}>
+            <FormalHead ctx={ctx}>{written(ctx, block.id, block.title)}</FormalHead>
+            <FormalBody ctx={ctx}>{notes}</FormalBody>
+          </div>
+        );
+      }
       return (
         <div style={{ marginTop: pt(ctx, block.marginTopPt) }}>
           <div style={{ ...font(ctx, "heading", "bold"), fontSize: pt(ctx, 9), marginTop: pt(ctx, 16), marginBottom: pt(ctx, 2) }}>{written(ctx, block.id, block.title)}</div>

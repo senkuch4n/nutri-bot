@@ -11,7 +11,7 @@ export function menuPlanInput(template: Pick<Template, "title" | "notes" | "meal
     planTitle: template.title,
     planNotes: template.notes,
     patientName: SAMPLE_PLAN_INPUT.patientName,
-    generatedAtLabel: SAMPLE_PLAN_INPUT.generatedAtLabel,
+    patientData: SAMPLE_PLAN_INPUT.patientData,
     meals: toMealView(template.meals),
     sections: template.sections.map(({ title, body }) => ({ title, body })),
   };

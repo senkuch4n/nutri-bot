@@ -8,7 +8,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
-  CLASSIC_PLAN_DESIGN,
+  NUMA_PLAN_DESIGN,
   DESIGN_TEXT,
   blankPlanDesign,
   blankFreeDesign,
@@ -135,7 +135,7 @@ export async function createDocumentDesignAction(input: {
       kind: "PLAN",
       origin: classic ? "SYSTEM_COPY" : "BLANK",
       sourceDesignId: null,
-      content: classic ? (structuredClone(CLASSIC_PLAN_DESIGN) as DocumentDesignV1) : parsed.data.start === "free" ? blankFreeDesign() : blankPlanDesign(),
+      content: classic ? (structuredClone(NUMA_PLAN_DESIGN) as DocumentDesignV1) : parsed.data.start === "free" ? blankFreeDesign() : blankPlanDesign(),
     });
     revalidatePath(GALLERY);
     return { ok: true, id };
@@ -148,13 +148,13 @@ export async function duplicateClassicAction(): Promise<DesignActionResult<{ id:
   const ctx = await context("write");
   if (!ctx) return fail("error", TEXT_NO_ACCESS);
   try {
-    const name = copyDesignName(DESIGN_TEXT.classicName, await allDesignNames(ctx));
+    const name = copyDesignName(DESIGN_TEXT.systemName, await allDesignNames(ctx));
     const { id } = await createDocumentDesign(ctx, {
       name,
       kind: "PLAN",
       origin: "SYSTEM_COPY",
       sourceDesignId: null,
-      content: structuredClone(CLASSIC_PLAN_DESIGN) as DocumentDesignV1,
+      content: structuredClone(NUMA_PLAN_DESIGN) as DocumentDesignV1,
     });
     revalidatePath(GALLERY);
     return { ok: true, id };
@@ -362,7 +362,7 @@ export async function previewDocumentDesignAction(
   if (!parsedInput.success) return fail("invalid", DESIGN_TEXT.invalidContent);
   let design: DesignContent;
   if ("system" in parsedInput.data) {
-    design = CLASSIC_PLAN_DESIGN;
+    design = NUMA_PLAN_DESIGN;
   } else {
     const parsed = parseDesignContent(parsedInput.data.content);
     if (!parsed.ok) return fail("invalid", DESIGN_TEXT.invalidContent);

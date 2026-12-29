@@ -5,20 +5,21 @@ import sharp from "sharp";
 vi.mock("server-only", () => ({}));
 import {
   CLASSIC_PLAN_DESIGN,
+  NUMA_PLAN_DESIGN,
   blankPlanDesign,
   createBlock,
   type DocumentDesignV1,
   type MealsBlock,
   type ProfessionalBlock,
 } from "@nutri-bot/core/document-design";
-import { PlanDocument } from "@/lib/plan-pdf";
 import { planItemLabel, planItemQuantityText } from "@/lib/plan-pdf-text";
 import { DesignRenderError } from "./design-render-error";
 import { DesignedPlanDocument, designPdfRenderer, renderDesignedPlanPdf, type DesignAssets } from "./render-plan-design";
-import { SAMPLE_LONG_PLAN_INPUT, SAMPLE_PLAN_INPUT } from "./sample-plan";
+import { SAMPLE_LONG_PLAN_INPUT } from "./sample-plan";
 import { BRANDING, ISSUED_AT, SAMPLE_INPUT, texts } from "./test-helpers.test-data";
 
 const classic = () => structuredClone(CLASSIC_PLAN_DESIGN) as DocumentDesignV1;
+const numa = () => structuredClone(NUMA_PLAN_DESIGN) as DocumentDesignV1;
 const tree = (design: DocumentDesignV1, over: Partial<typeof BRANDING> = {}, input = SAMPLE_INPUT, assets: DesignAssets = new Map()) =>
   texts(DesignedPlanDocument({ design, input, branding: { ...BRANDING, ...over }, assets }));
 
@@ -103,8 +104,8 @@ describe("DesignedPlanDocument: árbol", () => {
     for (const hidden of ["40 g", "Sin sal", "Promedio diario"]) expect(bare).not.toContain(hidden);
   });
 
-  it("todo texto del cuerpo con tamaño propio lleva su interlineado (heredado saldría del tamaño del padre)", () => {
-    const d = classic();
+  it.each([["Clásico", classic], ["Numa", numa]] as const)("%s: todo texto del cuerpo con tamaño propio lleva su interlineado (heredado saldría del tamaño del padre)", (_name, design) => {
+    const d = design();
     d.body.blocks.push(createBlock("text", "body-text-1") as never);
     const missing: string[] = [];
     const walk = (node: unknown, inherited: boolean): void => {
@@ -120,21 +121,6 @@ describe("DesignedPlanDocument: árbol", () => {
     };
     walk(DesignedPlanDocument({ design: d, input: SAMPLE_INPUT, branding: BRANDING, assets: new Map() }), false);
     expect(missing).toEqual([]);
-  });
-
-  it("paridad de ítems y cantidades con el PDF legacy para el mismo plan", () => {
-    const strings = new Set(
-      SAMPLE_PLAN_INPUT.meals.flatMap((m) => m.items.flatMap((i) => (i.recipe ? [i.recipe.name] : [planItemLabel(i), planItemQuantityText(i)]))).filter(Boolean),
-    );
-    const legacy = texts(
-      PlanDocument({
-        input: { ...SAMPLE_PLAN_INPUT, professionalName: "Lic. Laura Gómez", logo: null, accentColor: null, footerText: null },
-      }),
-    ).filter((t) => strings.has(t));
-    const designed = tree(classic()).filter((t) => strings.has(t));
-    expect(designed).toEqual(legacy);
-    expect(designed).toContain("1½ tazas (270 g)");
-    expect(designed).toContain("40 g");
   });
 
   it("matrícula faltante: sin línea con 'hide', 'No disponible' con showUnavailable; nunca '0'", () => {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { Archive, Copy, Pencil } from "lucide-react";
-import { CLASSIC_DESIGN_ID } from "@nutri-bot/core/document-design";
+import { SYSTEM_DESIGN_ID } from "@nutri-bot/core/document-design";
 import { DESIGN_TEXT } from "@nutri-bot/core/document-design/text";
 import { useConfirm } from "@/components/confirm";
 import { usePdfPreview } from "@/components/document-designer/preview-dialog";
@@ -125,7 +125,7 @@ export function DesignsView({ designs, sheets }: { designs: readonly DesignView[
   }
   const duplicate = () =>
     run(
-      () => (current === CLASSIC_DESIGN_ID ? duplicateClassicAction() : duplicateDocumentDesignAction(current)),
+      () => (current === SYSTEM_DESIGN_ID ? duplicateClassicAction() : duplicateDocumentDesignAction(current)),
       ({ id }) => {
         notify.saved("Copia creada");
         pick(id);
@@ -147,7 +147,7 @@ export function DesignsView({ designs, sheets }: { designs: readonly DesignView[
             <div className="flex min-h-11 items-center justify-between gap-3 lg:min-h-9">
               <h1 className="sr-only">Plantillas</h1>
               <PlantillasTabs active="disenos" />
-              <NewDesignDialog classic={sheets[CLASSIC_DESIGN_ID]} className="max-lg:hidden" />
+              <NewDesignDialog classic={sheets[SYSTEM_DESIGN_ID]} className="max-lg:hidden" />
             </div>
           </header>
           <DesignList designs={designs} current={current} onPick={pick} onKeyDown={onListKey} listRef={listRef} />

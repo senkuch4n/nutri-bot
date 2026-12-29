@@ -48,6 +48,10 @@ const leche = (weekday: Weekday | null): MealItemView =>
 
 const WEEKDAYS_MON_FRI: Weekday[] = ["MON", "TUE", "WED", "THU", "FRI"];
 
+/** Datos ficticios; el próximo control, siempre de acá a cuatro semanas. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PATIENT_DATA = { ageYears: 34, weightKg: 68.4, heightCm: 165, nextAppointment: new Date((Math.floor(Date.now() / DAY_MS) + 28) * DAY_MS + DAY_MS / 2) };
+
 function buildSample(): SamplePlanInput {
   const meals: MealView[] = [
     {
@@ -76,7 +80,7 @@ function buildSample(): SamplePlanInput {
     planNotes: "Tomá entre 2 y 2,5 litros de agua por día. Ante cualquier duda, escribime.",
     patientName: "Paciente de ejemplo",
     meals,
-    generatedAtLabel: "27 nov 2026",
+    patientData: PATIENT_DATA,
     sections: [
       { title: "Recomendaciones", body: "Comé despacio, sin pantallas, y respetá los horarios de las comidas." },
       { title: "Reemplazos", body: "La merluza se puede cambiar por otro pescado blanco; el arroz, por quinoa o fideos integrales." },
@@ -110,7 +114,7 @@ function buildLong(): SamplePlanInput {
     planNotes: `Notas del plan. ${LOREM.repeat(4)}`,
     patientName: "Paciente de ejemplo",
     meals,
-    generatedAtLabel: "27 nov 2026",
+    patientData: PATIENT_DATA,
     sections: Array.from({ length: 4 }, (_, i) => ({ title: `Recomendación ${i + 1}`, body: LOREM.repeat(42) })),
   };
 }

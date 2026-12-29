@@ -1,6 +1,6 @@
 "use client";
 
-// Lo propio de «Comidas del plan»: elegir cómo se ven (cuatro formas, dibujadas con las comidas que están en la hoja) y con
+// Lo propio de «Comidas del plan»: elegir cómo se ven (sus formas, dibujadas con las comidas que están en la hoja) y con
 // qué menú mirar la hoja. El menú es solo para ver: cada plan imprime las suyas.
 import { ChevronDown, LoaderCircle } from "lucide-react";
 import { MEALS_LAYOUTS, type MealsBlock, type MealsLayout } from "@nutri-bot/core/document-design";

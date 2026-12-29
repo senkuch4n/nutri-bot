@@ -147,6 +147,16 @@ export function savePlanPdf(
   });
 }
 
+/** Último PDF generado del plan. null si el plan no es de ese paciente y consultorio, o si no tiene PDF. */
+export async function getPlanPdf(t: TenantRef, planId: string, patientId: string): Promise<{ data: Buffer; fileName: string } | null> {
+  const row = await prisma.nutritionPlan.findUnique({
+    where: { id: planId, patientId, ...ownedPlanWhere(t.tenantId) },
+    select: { pdfData: true, pdfFileName: true },
+  });
+  if (!row?.pdfData) return null;
+  return { data: Buffer.from(row.pdfData), fileName: row.pdfFileName ?? "plan.pdf" };
+}
+
 /**
  * HU-032a (SDD 6.2): diseño del último PDF del plan y predeterminado actual del consultorio (para la
  * tarjeta "Enviar al paciente"). null si el plan no es del consultorio. El predeterminado se lee acá

@@ -1,12 +1,12 @@
 // Lo que comparten el lienzo HTML (canvas-blocks.tsx) y el PDF (pdf-blocks.tsx) para dibujar «Comidas del plan» en sus
-// cuatro formas: medidas en pt, colores que salen del acento y cómo se reparten comidas y días. Puro.
+// formas: medidas en pt, colores que salen del acento y cómo se reparten comidas y días. Puro.
 import { WEEKDAYS, WEEKDAY_LABELS, computeWeeklyTotals, itemsForDay, type Weekday } from "@nutri-bot/core";
 import type { MealsLayout } from "@nutri-bot/core/document-design";
 import type { MealItemView, MealView } from "@/components/meals-editor";
 import { compositeOver, contrastRatio } from "@/lib/contrast";
 import { pdfColors } from "@/lib/pdf-theme";
 
-export const MEALS_LAYOUT_LABEL: Record<MealsLayout, string> = { list: "Lista", editorial: "Editorial", cards: "Tarjetas", week: "Semana" };
+export const MEALS_LAYOUT_LABEL: Record<MealsLayout, string> = { list: "Lista", editorial: "Editorial", cards: "Tarjetas", week: "Semana", formal: "Formal" };
 
 export const MEALS_PT = {
   /** Editorial: columna del nombre de la comida. */

@@ -22,8 +22,10 @@ const BODY: readonly DesignZone[] = ["body"];
 const ZONES: readonly DesignZone[] = ["header", "footer"];
 
 export const DESIGN_BLOCK_CATALOG: readonly BlockCatalogEntry[] = Object.freeze([
+  { type: "planHeading", label: "Encabezado formal", group: "plan", zones: BODY, icon: "panel-top" },
   { type: "planTitle", label: "Título del plan", group: "plan", zones: BODY, icon: "heading" },
   { type: "patientName", label: "Datos de la paciente", group: "plan", zones: BODY, icon: "user-round" },
+  { type: "patientData", label: "Peso, altura y macros", group: "plan", zones: BODY, icon: "clipboard-list" },
   { type: "issueDate", label: "Fecha de emisión", group: "plan", zones: BODY, icon: "calendar" },
   { type: "meals", label: "Comidas del plan", group: "plan", zones: BODY, icon: "utensils" },
   { type: "planSections", label: "Textos del plan", group: "plan", zones: BODY, icon: "file-text" },
@@ -68,6 +70,10 @@ export function createBlock(type: DesignBlockType, id: string, opts?: { assetId?
       };
     case "planTitle":
       return { id, type, sizePt: 18, weight: "bold", color: "text", align: "left", marginTopPt: 12 };
+    case "planHeading":
+      return { id, type, showLogo: true, showDate: true, marginTopPt: 0 };
+    case "patientData":
+      return { id, type, title: "Datos", showPatient: true, showMacros: true, marginTopPt: 18 };
     case "patientName":
       return { id, type, label: "Paciente:", sizePt: 10, color: "muted", align: "left", marginTopPt: 4 };
     case "issueDate":

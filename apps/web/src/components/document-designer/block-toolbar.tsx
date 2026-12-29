@@ -39,6 +39,8 @@ const SOURCE: Partial<Record<DesignBlock["type"], string>> = {
   professional: "Sale de Ajustes",
   footerText: "Sale de Ajustes › PDF",
   signature: "Sale de Ajustes",
+  planHeading: "Sale del plan y de Ajustes",
+  patientData: "Sale de la ficha y del plan",
   planTitle: "Es el título de cada plan",
   meals: "Cada plan trae las suyas",
   planSections: "Salen de cada plan",
@@ -138,6 +140,29 @@ export function BlockToolbar({ block, ctx, onChange, onEditText, actions, row, m
     case "planTitle":
       controls = <><MenuPick menu={menu} />{size(block.sizePt, 10, 36)}{weight(block.weight)}{color(block.color)}{align(block.align)}{space}</>;
       break;
+    case "planHeading":
+      controls = (
+        <>
+          <MenuPick menu={menu} />
+          <ToolPopover label="Qué mostrar" text="Mostrar">
+            <SwitchProp label="Logo" checked={block.showLogo} onChange={(v) => set("showLogo", v)} />
+            <SwitchProp label="Fecha" checked={block.showDate} onChange={(v) => set("showDate", v)} />
+          </ToolPopover>
+          {space}
+        </>
+      );
+      break;
+    case "patientData":
+      controls = (
+        <>
+          <ToolPopover label="Qué mostrar" text="Mostrar">
+            <SwitchProp label="Edad, peso, altura y próximo control" checked={block.showPatient} onChange={(v) => set("showPatient", v)} />
+            <SwitchProp label="Energía y macros" checked={block.showMacros} onChange={(v) => set("showMacros", v)} />
+          </ToolPopover>
+          {space}
+        </>
+      );
+      break;
     case "patientName":
       controls = <>{size(block.sizePt, 7, 24)}{color(block.color)}{align(block.align)}{space}</>;
       break;
@@ -168,7 +193,7 @@ export function BlockToolbar({ block, ctx, onChange, onEditText, actions, row, m
     case "pageNumber":
       controls = (
         <>
-          <ToolPick label="Formato" value={block.format} options={[["short", "1 / 3"], ["long", "Página 1 de 3"]]} onChange={(v) => set("format", v)} />
+          <ToolPick label="Formato" value={block.format} options={[["short", "1 / 3"], ["long", "Página 1 de 3"], ["of", "1 de 3"]]} onChange={(v) => set("format", v)} />
           {size(block.sizePt, 6, 12)}{color(block.color)}{align(block.align)}
         </>
       );
@@ -206,7 +231,7 @@ export function BlockToolbar({ block, ctx, onChange, onEditText, actions, row, m
             {block.mode === "selected" ? <Titles titles={block.titles} onChange={(titles) => set("titles", titles)} /> : null}
             {missing(block.ifMissing)}
           </ToolPopover>
-          <ToolPick label="Estilo de los títulos" value={block.titleStyle} options={[["plain", "Simple"], ["bar", "Con barra"], ["accent", "En color"]]} onChange={(v) => set("titleStyle", v)} />
+          <ToolPick label="Estilo de los títulos" value={block.titleStyle} options={[["plain", "Simple"], ["bar", "Con barra"], ["accent", "En color"], ["rule", "Con línea"]]} onChange={(v) => set("titleStyle", v)} />
           {space}
         </>
       );
@@ -216,6 +241,7 @@ export function BlockToolbar({ block, ctx, onChange, onEditText, actions, row, m
         <ToolPopover label="Opciones" text="Opciones">
           <div className="space-y-3">
             {spacing}
+            <SwitchProp label="Título con línea" checked={block.titleStyle === "rule"} onChange={(v) => set("titleStyle", v ? "rule" : "plain")} />
             {missing(block.ifMissing)}
           </div>
         </ToolPopover>
@@ -272,7 +298,7 @@ export function BlockToolbar({ block, ctx, onChange, onEditText, actions, row, m
         {source ? <p className="whitespace-nowrap text-caption text-muted-foreground">{source}</p> : null}
       </div>
       {onEditText ? (
-        <ToolButton label={block.type === "text" ? "Escribir" : block.type === "planNotes" ? "Cambiar el título" : "Cambiar la etiqueta"} onClick={onEditText}>
+        <ToolButton label={block.type === "text" ? "Escribir" : block.type === "planNotes" || block.type === "patientData" ? "Cambiar el título" : "Cambiar la etiqueta"} onClick={onEditText}>
           <PencilLine strokeWidth={1.75} aria-hidden />
         </ToolButton>
       ) : null}

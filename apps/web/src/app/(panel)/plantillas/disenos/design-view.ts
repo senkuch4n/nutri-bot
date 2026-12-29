@@ -1,4 +1,4 @@
-import { CLASSIC_DESIGN_ID, DESIGN_TEXT, isFreeDesign, type DesignContent } from "@nutri-bot/core/document-design";
+import { SYSTEM_DESIGN_ID, DESIGN_TEXT, isFreeDesign, type DesignContent } from "@nutri-bot/core/document-design";
 
 export type DesignState = "system" | "active" | "archived";
 
@@ -54,7 +54,7 @@ export function toDesignViews({ active, archived, timeZone }: { active: readonly
   return [
     ...own.filter(({ free }) => !free),
     {
-      id: CLASSIC_DESIGN_ID, name: DESIGN_TEXT.classicName, state: "system", free: false, blank: false, edited: null, editedLong: null, content: null,
+      id: SYSTEM_DESIGN_ID, name: DESIGN_TEXT.systemName, state: "system", free: false, blank: false, edited: null, editedLong: null, content: null,
       isDefault: !own.some(({ isDefault }) => isDefault),
     },
     ...own.filter(({ free }) => free),

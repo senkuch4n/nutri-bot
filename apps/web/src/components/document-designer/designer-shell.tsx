@@ -95,7 +95,7 @@ function inlineTarget(block: DesignBlock): (InlineTarget & { key: "text" | "labe
   if (block.type === "text") return { key: "text", label: "Texto", value: block.text, multiline: true, required: true, maxLength: L.textMax, placeholder: "Escribí algo" };
   if (block.type === "patientName" || block.type === "issueDate")
     return { key: "label", label: "Etiqueta", value: block.label, multiline: false, required: false, maxLength: L.labelMax, placeholder: "Etiqueta" };
-  if (block.type === "planNotes") return { key: "title", label: "Título", value: block.title, multiline: false, required: true, maxLength: L.labelMax, placeholder: "Título" };
+  if (block.type === "planNotes" || block.type === "patientData") return { key: "title", label: "Título", value: block.title, multiline: false, required: true, maxLength: L.labelMax, placeholder: "Título" };
   return null;
 }
 const canEditInline = (block: DesignBlock) => inlineTarget(block) !== null;

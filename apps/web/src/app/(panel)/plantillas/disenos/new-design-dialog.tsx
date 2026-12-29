@@ -17,7 +17,7 @@ import { DesignSheet } from "./design-sheet";
 
 const focusName = (content: HTMLElement) => content.querySelector<HTMLInputElement>("input[name=name]")?.focus({ preventScroll: true });
 
-/** El «+» de la lista: nombre y para qué es: una ficha que se arma a mano o el diseño de los planes. `classic`: la hoja de Clásico, para verla antes de elegir. */
+/** El «+» de la lista: nombre y para qué es: una ficha que se arma a mano o el diseño de los planes. `classic`: la hoja del diseño de Numa, para verla antes de elegir. */
 export function NewDesignDialog({ classic, className }: { classic: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
@@ -47,7 +47,7 @@ export function NewDesignDialog({ classic, className }: { classic: ReactNode; cl
 }
 
 const PLAN_START = [
-  { value: "classic", label: "Copia de Clásico" },
+  { value: "classic", label: "Copia del de Numa" },
   { value: "blank", label: "En blanco" },
 ] as const;
 

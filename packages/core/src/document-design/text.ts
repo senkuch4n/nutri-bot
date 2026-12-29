@@ -3,12 +3,12 @@
 // arrastrar zod al bundle. El nombre de una copia ("X (copia)", "X (copia 2)") lo arma copyDesignName (helpers.ts).
 
 export const DESIGN_TEXT = {
-  classicName: "Clásico",
+  systemName: "Numa",
   systemBadge: "Del sistema · solo lectura",
   defaultBadge: "Predeterminado",
-  emptyGallery: "Todavía no creaste diseños. Empezá desde cero o duplicá Clásico.",
+  emptyGallery: "Todavía no creaste diseños. Empezá desde cero o duplicá el de Numa.",
   newDesign: "Nuevo diseño",
-  duplicateClassic: "Duplicar Clásico",
+  duplicateClassic: "Duplicar el de Numa",
   nameInvalid: "El nombre tiene que tener entre 1 y 80 caracteres.",
   imageInvalid: "La imagen tiene que ser PNG o JPG de hasta 2 MB.",
   assetQuota: "Llegaste al máximo de 30 imágenes. Eliminá alguna que no uses.",
@@ -30,13 +30,13 @@ export const DESIGN_TEXT = {
   reload: "Recargar",
   saveAsCopy: "Guardar como copia",
   archiveDefault:
-    "Este es tu diseño predeterminado. Si lo archivás, los PDF nuevos salen con el diseño Clásico.",
+    "Este es tu diseño predeterminado. Si lo archivás, los PDF nuevos salen con el diseño de Numa.",
   previewLoading: "Generando vista previa…",
   smallScreen: "Para editar diseños usá una pantalla más grande",
   notAvailable: "No disponible",
   renderFailed: (name: string) =>
-    `No pudimos generar el PDF con el diseño ${name}. Revisá el diseño o generalo con el diseño Clásico.`,
-  generateWithClassic: "Generar con Clásico",
+    `No pudimos generar el PDF con el diseño ${name}. Revisá el diseño o generalo con el diseño de Numa.`,
+  generateWithSystem: "Generar con el de Numa",
   planDesignLine: (name: string) => `Diseño: ${name}`,
   changeDesign: "Cambiar",
   lastPdfLine: (date: string, name: string | null) =>

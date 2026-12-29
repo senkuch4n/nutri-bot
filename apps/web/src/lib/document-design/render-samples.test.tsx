@@ -14,8 +14,7 @@ vi.hoisted(() => {
 vi.mock("server-only", () => ({}));
 
 import sharp from "sharp";
-import { CLASSIC_PLAN_DESIGN, MEALS_LAYOUTS, type DocumentDesignV1 } from "@nutri-bot/core/document-design";
-import { renderPlanPdf } from "@/lib/plan-pdf";
+import { CLASSIC_PLAN_DESIGN, MEALS_LAYOUTS, NUMA_PLAN_DESIGN, type DocumentDesignV1 } from "@nutri-bot/core/document-design";
 import { renderDesignedPlanPdf, type DesignAssets } from "./render-plan-design";
 import { SAMPLE_LONG_PLAN_INPUT, SAMPLE_PLAN_INPUT } from "./sample-plan";
 import { BRANDING, ISSUED_AT } from "./test-helpers.test-data";
@@ -59,7 +58,7 @@ async function measure<T>(fn: () => Promise<T>, runs: number): Promise<{ result:
 }
 
 describe.runIf(OUT)("muestras de PDF (HU-032a)", () => {
-  it("escribe clasico-corto.pdf, diseno-largo.pdf y legacy-largo.pdf y mide tiempos", async () => {
+  it("escribe clasico-corto.pdf, diseno-largo.pdf y numa-largo.pdf y mide tiempos", async () => {
     const logo = await sharp({ create: { width: 120, height: 60, channels: 3, background: { r: 71, g: 120, b: 99 } } }).png().toBuffer();
     const image = await sharp({ create: { width: 600, height: 200, channels: 3, background: { r: 230, g: 200, b: 120 } } }).png().toBuffer();
     const branding = { ...BRANDING, logo: { data: logo, mimeType: "image/png" } };
@@ -68,24 +67,22 @@ describe.runIf(OUT)("muestras de PDF (HU-032a)", () => {
 
     const short = await measure(() => renderDesignedPlanPdf(structuredClone(CLASSIC_PLAN_DESIGN), { ...SAMPLE_PLAN_INPUT, issuedAt: ISSUED_AT }, branding, new Map()), 4);
     const long = await measure(() => renderDesignedPlanPdf(longDesign(), { ...SAMPLE_LONG_PLAN_INPUT, issuedAt: ISSUED_AT }, branding, assets), 4);
-    const legacy = await measure(
-      () => renderPlanPdf({ ...SAMPLE_LONG_PLAN_INPUT, professionalName: "Lic. Laura Gómez", logo: branding.logo, accentColor: BRANDING.accentColor, footerText: null }),
-      4,
-    );
+    const numa = await measure(() => renderDesignedPlanPdf(NUMA_PLAN_DESIGN, { ...SAMPLE_LONG_PLAN_INPUT, issuedAt: ISSUED_AT }, branding, new Map()), 4);
+    fs.writeFileSync(path.join(OUT!, "numa-corto.pdf"), await renderDesignedPlanPdf(NUMA_PLAN_DESIGN, { ...SAMPLE_PLAN_INPUT, issuedAt: ISSUED_AT }, BRANDING, new Map()));
 
     fs.writeFileSync(path.join(OUT!, "clasico-corto.pdf"), short.result);
     fs.writeFileSync(path.join(OUT!, "diseno-largo.pdf"), long.result);
-    fs.writeFileSync(path.join(OUT!, "legacy-largo.pdf"), legacy.result);
+    fs.writeFileSync(path.join(OUT!, "numa-largo.pdf"), numa.result);
     const report = {
       node: process.version,
       baseRssMB: baseRss,
       clasicoCorto: { msColdThenWarm: short.times, bytes: short.result.length, peakRssMB: short.peakRssMB },
       disenoLargo: { msColdThenWarm: long.times, bytes: long.result.length, peakRssMB: long.peakRssMB },
-      legacyLargo: { msColdThenWarm: legacy.times, bytes: legacy.result.length, peakRssMB: legacy.peakRssMB },
+      numaLargo: { msColdThenWarm: numa.times, bytes: numa.result.length, peakRssMB: numa.peakRssMB },
     };
     fs.writeFileSync(path.join(OUT!, "medicion.json"), JSON.stringify(report, null, 2));
     console.info(`[design-samples] ${JSON.stringify(report)}`);
-    for (const b of [short.result, long.result, legacy.result]) expect(b.subarray(0, 5).toString()).toBe("%PDF-");
+    for (const b of [short.result, long.result, numa.result]) expect(b.subarray(0, 5).toString()).toBe("%PDF-");
   }, 180_000);
 
   it.each(MEALS_LAYOUTS)("escribe las comidas en forma %s, con el plan corto y el largo", async (layout) => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { blankPlanDesign } from "./catalog";
 import { CLASSIC_PLAN_DESIGN } from "./classic";
+import { NUMA_PLAN_DESIGN } from "./numa";
 import { DOCUMENT_DESIGN_LIMITS, MEALS_LAYOUTS } from "./contract";
 import { parseDocumentDesign, parseDocumentDesignForSave } from "./migrate";
 import { designWithEveryBlock } from "./test-fixtures.test-data";
@@ -18,8 +19,8 @@ const reasonOf = (raw: unknown) => {
 };
 
 describe("contrato v1: documentos válidos", () => {
-  it("Clásico, en blanco y uno con cada tipo de bloque parsean", () => {
-    for (const doc of [CLASSIC_PLAN_DESIGN, blankPlanDesign(), designWithEveryBlock()]) {
+  it("el de Numa, Clásico, en blanco y uno con cada tipo de bloque parsean", () => {
+    for (const doc of [NUMA_PLAN_DESIGN, CLASSIC_PLAN_DESIGN, blankPlanDesign(), designWithEveryBlock()]) {
       const r = parseDocumentDesign(clone(doc));
       expect(r.ok).toBe(true);
       if (r.ok) {
@@ -116,8 +117,9 @@ describe("contrato v1: documentos inválidos", () => {
     expect(reasonOf(withLayout("grid"))).toBe("invalid");
   });
 
-  it("Clásico está congelado", () => {
+  it("los diseños en código están congelados", () => {
     expect(Object.isFrozen(CLASSIC_PLAN_DESIGN)).toBe(true);
+    expect(Object.isFrozen(NUMA_PLAN_DESIGN.body.blocks[0])).toBe(true);
     expect(Object.isFrozen(CLASSIC_PLAN_DESIGN.body.blocks[0])).toBe(true);
     expect(() => {
       (CLASSIC_PLAN_DESIGN.body.blocks as unknown as unknown[]).push({});
