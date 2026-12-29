@@ -34,6 +34,16 @@ it("profesional, nombre, servicios y turnos salen del tenant del contexto", asyn
   expect((el as { props: { greetingName: string } }).props.greetingName).toBe("Profesional");
 });
 
+it("pide la semana una sola vez y saca de ahí los turnos de hoy", async () => {
+  const now = new Date();
+  const other = new Date(now.getTime() + 86_400_000 * (now.getUTCDay() === 0 ? -1 : 1));
+  const week = [now, other].map((d, i) => ({ id: String(i), status: "CONFIRMED", startsAt: d.toISOString() }));
+  mocks.loadTurnos.mockResolvedValueOnce(week);
+  const el = (await HomePage()) as { props: { today: { id: string }[]; week: { total: number } } };
+  expect(el.props.today.map((a) => a.id)).toEqual(["0"]);
+  expect(el.props.week.total).toBe(2);
+});
+
 it("sin contexto no lee nada", async () => {
   mocks.ctx.mockRejectedValue(new Error("NEXT_REDIRECT"));
   await expect(HomePage()).rejects.toThrow("NEXT_REDIRECT");

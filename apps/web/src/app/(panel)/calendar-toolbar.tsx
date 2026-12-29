@@ -1,11 +1,12 @@
 "use client";
 
-import type { ReactNode, Ref } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import { ArrowLeft, ArrowRight, Columns4, Grid3x3, PanelTop, type LucideIcon } from "lucide-react";
 import { AGENDA_TEXT, calendarNavLabels, type CalendarView } from "@nutri-bot/core";
 import { Button } from "@/components/primitives/button";
 import { Skeleton } from "@/components/primitives/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip";
+import { cn } from "@/lib/utils";
 import { SegmentedControl, type SegmentedOption } from "@/components/segmented-control";
 
 // Orden de la referencia visual (2026-10-31): día, semana y después mes.
@@ -20,7 +21,9 @@ const VIEW_OPTIONS: ReadonlyArray<SegmentedOption<CalendarView>> = (["dia", "sem
 // Debajo de 640 px: título arriba y los controles abajo, a lo ancho. Desde 640 px: un renglón
 // (título a la izquierda; Filtros, vistas, Hoy y ← → a la derecha).
 const ROW = "flex flex-wrap items-center justify-between gap-x-3 gap-y-3";
-const ROUND = "size-11 rounded-full bg-secondary hover:bg-secondary/80";
+// La flecha se corre hacia donde va el calendario.
+const NUDGE = "transition-transform duration-200 ease-out-soft motion-reduce:transform-none";
+const ROUND = "group size-11 rounded-full bg-secondary hover:bg-secondary/80";
 
 /**
  * Barra propia del calendario (HU-017b-1, SDD 4.4): reemplaza la de FullCalendar. Controles de 44 px
@@ -30,6 +33,7 @@ export function CalendarToolbar({
   view,
   title,
   titleRef,
+  titleFrom,
   onPrev,
   onNext,
   onToday,
@@ -39,6 +43,8 @@ export function CalendarToolbar({
   view: CalendarView;
   title: string;
   titleRef?: Ref<HTMLHeadingElement>;
+  /** De qué lado entra el título al cambiar de período (p. ej. "1.25rem"); sin valor, no se anima. */
+  titleFrom?: string | null;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
@@ -55,7 +61,13 @@ export function CalendarToolbar({
         aria-live="polite"
         className="min-h-9 min-w-0 rounded-md text-balance text-[1.75rem] font-semibold leading-9 tracking-tight focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
-        {title}
+        <span
+          key={title}
+          className={cn("inline-block", titleFrom && "home-swap")}
+          style={{ "--from": titleFrom } as CSSProperties}
+        >
+          {title}
+        </span>
       </h2>
       <div className="flex flex-wrap items-center gap-2">
         {filters}
@@ -76,10 +88,10 @@ export function CalendarToolbar({
           {AGENDA_TEXT.today}
         </Button>
         <NavButton label={labels.prev} onClick={onPrev}>
-          <ArrowLeft aria-hidden />
+          <ArrowLeft aria-hidden className={cn(NUDGE, "group-hover:-translate-x-0.5 group-active:-translate-x-1")} />
         </NavButton>
         <NavButton label={labels.next} onClick={onNext}>
-          <ArrowRight aria-hidden />
+          <ArrowRight aria-hidden className={cn(NUDGE, "group-hover:translate-x-0.5 group-active:translate-x-1")} />
         </NavButton>
       </div>
     </div>

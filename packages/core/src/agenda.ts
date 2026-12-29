@@ -101,7 +101,7 @@ export const HOME_TEXT = {
   todayYouHave: "Hoy tenés",
   todayCount: (n: number) => (n === 0 ? "Sin turnos" : turnos(n)),
   newAppointment: "Nuevo turno",
-  todayLabel: "Hoy:",
+  weekLabel: "Esta semana:",
   nextLabel: "Tu próximo turno:",
   todayListTitle: "Turnos de hoy",
   todayTabs: "Turnos de hoy por estado",

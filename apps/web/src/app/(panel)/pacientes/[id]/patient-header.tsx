@@ -53,6 +53,7 @@ export function PatientHeader({
   return (
     <div className={cn("relative rounded-[1.75rem] bg-[#f6f5f8] p-5 sm:p-7", className)}>
       <PatientHeaderIdentity
+        patientId={patientId}
         initials={initials}
         stage={stage}
         archived={archived}
