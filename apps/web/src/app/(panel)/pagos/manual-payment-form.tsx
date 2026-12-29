@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { PAYMENT_TEXT, formatPrice } from "@nutri-bot/core";
 import { SegmentedControl } from "@/components/segmented-control";
 import { Button, EmptyState, Field, FormError, Input, Select } from "@/components/ui";
@@ -62,22 +62,24 @@ export function ManualPaymentForm({
   const [kind, setKind] = useState<Kind>(first?.defaultKind ?? "FULL");
   const [amount, setAmount] = useState(() => defaultAmount(first, first?.defaultKind ?? "FULL"));
 
-  // El turno elegido se canceló y ya no está en la lista refrescada: se pasa a uno que sigue.
+  // El turno elegido ya no está en la lista refrescada: se pasa a uno que sigue, con su propio monto.
   const next = appointments[0];
-  if (state.cancelled && next && !appointments.some((a) => a.id === appointmentId)) {
+  if (next && !appointments.some((a) => a.id === appointmentId)) {
     setAppointmentId(next.id);
     setAmount(defaultAmount(next, kind));
   }
 
   // Se lee en el efecto sin ser dependencia: los consumidores pasan callbacks inline.
-  const latest = useRef({ onDone, appointments, appointmentId, currency });
-  latest.current = { onDone, appointments, appointmentId, currency };
+  const latest = useRef({ onDone, appointments, currency });
+  latest.current = { onDone, appointments, currency };
+  /** El turno que se mandó (el select puede cambiar de turno antes de que llegue la respuesta). */
+  const submittedId = useRef("");
 
   useEffect(() => {
     // Solo la identidad de `state`: cada action devuelve un objeto nuevo.
     if (!state.ok) return;
-    const { onDone: done, appointments: list, appointmentId: id, currency: cur } = latest.current;
-    const patientLabel = list.find((a) => a.id === id)?.patientLabel;
+    const { onDone: done, appointments: list, currency: cur } = latest.current;
+    const patientLabel = list.find((a) => a.id === submittedId.current)?.patientLabel;
     const paidKind = state.kind ?? "FULL";
     const paid = state.amount ?? 0;
     notify.saved(patientLabel && cur ? PAYMENT_TEXT.registered(formatPrice(paid, cur), patientLabel) : "Pago registrado");
@@ -96,7 +98,16 @@ export function ManualPaymentForm({
   const selected = appointments.find((a) => a.id === appointmentId);
 
   return (
-    <form action={action} className="grid gap-4">
+    <form
+      // Sin `action={…}`: React 19 reinicia el formulario después de cada envío y el select saltaba a otro turno.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        submittedId.current = appointmentId;
+        startTransition(() => action(data));
+      }}
+      className="grid gap-4"
+    >
       <Field label="Turno">
         <Select
           name="appointmentId"

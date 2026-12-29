@@ -742,6 +742,21 @@ describe("cancelAppointment de un turno que espera la seña", () => {
     expectNothingChanged();
   });
 
+  it("sin expectedStatus, la profesional cancela igual uno que espera la seña", async () => {
+    await expect(cancelAppointment(T, { id: appt.id, by: "PROFESSIONAL" })).resolves.toMatchObject({ status: "CANCELLED" });
+    expect(locks).toEqual(["payments", "appointment"]);
+    expect(updatePayments).toHaveBeenCalledTimes(1);
+    expect(mocks.enqueueMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin expectedStatus, sobre uno ya cancelado no toca nada e informa que ya estaba cancelado", async () => {
+    row = { ...row, status: "CANCELLED" };
+    await expect(cancelAppointment(T, { id: appt.id, by: "PROFESSIONAL" })).rejects.toMatchObject({
+      code: "APPOINTMENT_NOT_CANCELLED", status: "CANCELLED",
+    });
+    expectNothingChanged();
+  });
+
   it("la paciente sigue sin poder cancelar un turno que espera la seña", async () => {
     await expect(cancelAppointment(T, { id: appt.id, by: "PATIENT", notifyPatient: false })).resolves.toEqual(row);
     expect(locks).toEqual([]);

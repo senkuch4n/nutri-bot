@@ -101,3 +101,20 @@ describe("turno cancelado mientras se registraba", () => {
     expect(render([]).html).toContain(cancelled.error);
   });
 });
+
+describe("el formulario no se reinicia después de un envío", () => {
+  // Con `action={…}`, React 19 reinicia el <form> después de cada envío: el select saltaba a otro paciente.
+  // El HTML estático no muestra el reinicio; esto cuida que no vuelva el `action` en el formulario.
+  it("el <form> se envía con onSubmit, sin action", () => {
+    const { html } = render([base]);
+    expect(html).toContain("<form");
+    expect(html).not.toMatch(/<form[^>]*\saction=/);
+  });
+
+  it("si el turno elegido sale de la lista (sin error todavía), pasa a otro con su propio monto", () => {
+    const other: AppointmentOption = { id: "a2", label: "Beto (TEST)", priceSnapshot: "18000" };
+    render([base, other]);
+    render([other]); // ajusta la selección
+    expect(render([other])).toMatchObject({ selected: "a2", amount: "18000" });
+  });
+});

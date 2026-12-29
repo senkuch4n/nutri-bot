@@ -22,9 +22,8 @@ import {
 import { useConfirm } from "@/components/confirm";
 import { Button, cn } from "@/components/ui";
 import { useDeferredDelete, usePendingDeletions } from "@/lib/deferred-delete";
-import { cancelAppointmentAction } from "../actions";
 import type { SelectedAppointment } from "../appointment-detail-sheet";
-import { appointmentCancelKey, useScheduleAppointmentCancel } from "../appointment-cancel";
+import { appointmentCancelKey, commitAppointmentCancel, useScheduleAppointmentCancel } from "../appointment-cancel";
 import { AppointmentPaymentModal } from "../appointment-payment-modal";
 import { NewAppointmentModal, type ServiceOption } from "../new-appointment-modal";
 import { AppointmentDetailDialog } from "../turnos/appointment-detail-dialog";
@@ -110,7 +109,7 @@ export function HomeClient({
       key: appointmentCancelKey(dto.id),
       message: AGENDA_TEXT.cancel.scheduled(firstName(dto.patient.name)),
       undoneMessage: AGENDA_TEXT.cancel.undone,
-      commit: () => cancelAppointmentAction(dto.id, undefined, "AWAITING_PAYMENT"),
+      commit: () => commitAppointmentCancel(dto.id, "AWAITING_PAYMENT"),
       guardUnload: true,
       errorMessage: CANCEL_AWAITING_ERROR,
       onCommitted: () => router.refresh(),

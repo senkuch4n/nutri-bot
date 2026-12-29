@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 const mocks = vi.hoisted(() => ({
   ctx: vi.fn(), professional: vi.fn(), displayName: vi.fn(), listServices: vi.fn(), loadTurnos: vi.fn(),
   deferredDelete: vi.fn(), scheduleCancel: vi.fn(), cancelAction: vi.fn(), cancelAppointment: vi.fn(),
-  revalidatePath: vi.fn(), refresh: vi.fn(), paymentModal: vi.fn(),
+  revalidatePath: vi.fn(), refresh: vi.fn(), paymentModal: vi.fn(), info: vi.fn(),
   buttons: [] as { children?: ReactNode; onClick?: (e: unknown) => void }[],
   slots: [] as unknown[], cursor: 0,
 }));
@@ -35,8 +35,9 @@ vi.mock("@/components/ui", () => ({
   },
 }));
 vi.mock("../actions", () => ({ cancelAppointmentAction: mocks.cancelAction }));
-vi.mock("../appointment-cancel", () => ({
-  appointmentCancelKey: (id: string) => `appointment-cancel:${id}`,
+vi.mock("@/lib/notify", () => ({ notify: { info: mocks.info } }));
+vi.mock("../appointment-cancel", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../appointment-cancel")>()),
   useScheduleAppointmentCancel: () => mocks.scheduleCancel,
 }));
 vi.mock("../appointment-payment-modal", () => ({
@@ -114,6 +115,7 @@ describe("turnos que esperan la seña", () => {
 
   beforeEach(() => {
     mocks.slots = [];
+    mocks.cancelAction.mockResolvedValue({ ok: true });
   });
 
   it("«Registrar seña» abre el pago en «Seña» con el monto de la seña", async () => {
@@ -141,6 +143,14 @@ describe("turnos que esperan la seña", () => {
     expect(mocks.cancelAction).toHaveBeenCalledWith("appt-1", undefined, "AWAITING_PAYMENT");
     options.onCommitted();
     expect(mocks.refresh).toHaveBeenCalled();
+  });
+
+  it("«Cancelar» un turno que ya estaba cancelado lo dice, sin el aviso de error", async () => {
+    mocks.cancelAction.mockResolvedValue({ ok: false, alreadyCancelled: true, error: "El turno ya estaba cancelado. No se mandó otro aviso." });
+    await renderHome();
+    await click("Cancelar");
+    await expect(mocks.deferredDelete.mock.calls[0]![0].commit()).resolves.toEqual({ ok: true });
+    expect(mocks.info).toHaveBeenCalledWith("El turno ya estaba cancelado. No se mandó otro aviso.");
   });
 
   it("si no se canceló nada, la action no informa éxito y refresca", async () => {

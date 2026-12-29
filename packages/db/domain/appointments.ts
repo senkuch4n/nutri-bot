@@ -39,7 +39,8 @@ export class RescheduleError extends Error {
 /** La profesional pidió cancelar y no se canceló nada: el turno cambió mientras tanto (se confirmó o ya estaba cancelado). */
 export class AppointmentNotCancelledError extends Error {
   readonly code = "APPOINTMENT_NOT_CANCELLED";
-  constructor() {
+  /** `status`: cómo estaba el turno (CANCELLED = ya lo habían cancelado). */
+  constructor(readonly status: AppointmentStatus) {
     super("El turno cambió y no se canceló.");
     this.name = "AppointmentNotCancelledError";
   }
@@ -308,7 +309,7 @@ export async function cancelAppointment(t: TenantRef, params: {
     return { appt, updated, pro, scope };
   });
   if (!updated) {
-    if (params.by === "PROFESSIONAL") throw new AppointmentNotCancelledError();
+    if (params.by === "PROFESSIONAL") throw new AppointmentNotCancelledError(appt.status);
     return appt;
   }
 
