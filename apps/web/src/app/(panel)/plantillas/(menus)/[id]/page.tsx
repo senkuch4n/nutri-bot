@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getTemplate, getTenantProfessional, listFoods, listMeasuresForPicker } from "@nutri-bot/db/domain";
 import { parseTemplateHints, planEditedText } from "@nutri-bot/core";
 import { TemplateEditor } from "@/components/template-editor/template-editor";
+import { toFoodOption } from "@/lib/food-option";
 import { requirePageContext } from "@/lib/tenant-context";
 import { importedLabel, templateMeals } from "../../template-view";
 
@@ -29,7 +30,7 @@ export default async function TemplateDetailPage({ params }: { params: Promise<{
         edited: planEditedText(template.updatedAt, timezone),
       }}
       meals={templateMeals(template.meals)}
-      foods={foods.map((f) => ({ id: f.id, name: f.name, group: f.group, source: f.source, kcalPer100: Number(f.kcalPer100) }))}
+      foods={foods.map(toFoodOption)}
       measures={measures}
       sections={template.sections.map(({ id: sectionId, title, body }) => ({ id: sectionId, title, body }))}
       hints={parseTemplateHints(template.importHints)}

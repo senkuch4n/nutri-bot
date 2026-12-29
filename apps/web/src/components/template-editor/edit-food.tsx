@@ -24,8 +24,13 @@ const STEPPER =
   "-ml-0.5 gap-0 rounded-full bg-background p-0.5 shadow-card [&_button]:size-9 [&_button]:bg-transparent [&_button:hover]:bg-muted [&_button_svg]:size-4 [&>span]:min-w-24 [&>span]:px-1 [&>span]:text-callout [&>span]:font-medium max-md:[&_button]:size-11 [@media(pointer:coarse)]:[&_button]:size-11";
 
 /** Cómo se cambia la cantidad; null si es un texto o son gramos sueltos (se quita y se agrega de nuevo). */
-function Quantity({ item: { recipe, measure }, name, onQuantity }: { item: TemplateItem; name: string; onQuantity: (quantity: number) => void }) {
-  if (recipe) return <PortionStepper value={recipe.portions} onChange={onQuantity} recipeName={recipe.name} className={STEPPER} />;
+export function Quantity({ item: { recipe, measure }, name, onQuantity, className }: {
+  item: Pick<TemplateItem, "recipe" | "measure">;
+  name: string;
+  onQuantity: (quantity: number) => void;
+  className?: string;
+}) {
+  if (recipe) return <PortionStepper value={recipe.portions} onChange={onQuantity} recipeName={recipe.name} className={cn(STEPPER, className)} />;
   if (!measure) return null;
   return (
     <StepperControl
@@ -38,9 +43,19 @@ function Quantity({ item: { recipe, measure }, name, onQuantity }: { item: Templ
       groupLabel={MEASURE_TEXT.qtyGroupAria.replace("{food}", name)}
       minusLabel={measureStepperAriaLabel(-1, name)}
       plusLabel={measureStepperAriaLabel(1, name)}
-      className={STEPPER}
+      className={cn(STEPPER, className)}
     />
   );
+}
+
+/** Lo que hay que saber de una receta: "receta, archivada". */
+export function recipeNotes(recipe: TemplateItem["recipe"]) {
+  if (!recipe) return "";
+  return [
+    RECIPE_PICKER_TEXT.itemBadge,
+    recipe.status === "ARCHIVED" ? RECIPE_PICKER_TEXT.archivedBadge.toLocaleLowerCase("es-AR") : null,
+    recipe.macrosIncomplete ? RECIPE_PICKER_TEXT.macrosIncomplete.toLocaleLowerCase("es-AR") : null,
+  ].filter(Boolean).join(", ");
 }
 
 /**
@@ -62,11 +77,7 @@ export function EditFood({ item, food, where, share, open, onToggle, onQuantity,
   const present = useIsPresent();
   const height = useOpenHeight();
   const { macros, recipe } = item;
-  const about = [
-    recipe ? RECIPE_PICKER_TEXT.itemBadge : null,
-    recipe?.status === "ARCHIVED" ? RECIPE_PICKER_TEXT.archivedBadge.toLocaleLowerCase("es-AR") : null,
-    recipe?.macrosIncomplete ? RECIPE_PICKER_TEXT.macrosIncomplete.toLocaleLowerCase("es-AR") : null,
-  ].filter(Boolean).join(", ");
+  const about = recipeNotes(recipe);
 
   function onKeyDown(event: KeyboardEvent<HTMLLIElement>) {
     // Lo que se abre encima («Ver la cuenta») cierra lo suyo.

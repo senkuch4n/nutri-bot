@@ -9,13 +9,14 @@ vi.mock("@/components/recipe-picker/use-recipe-item-actions", () => ({ useRecipe
 vi.mock("@/app/(panel)/recipe-picker-actions", () => ({ getRecipePreviewAction: vi.fn() }));
 
 import { AddRecipe } from "./add-recipe";
+import { MenuOwnerContext, type MenuOwner } from "./menu-owner";
 
 const card = (id: string, name: string, moments: string[]) =>
   ({ id, name, type: null, moments, tags: [], portionHousehold: "1 plato", perPortion: { kcal: 312, protein: 1, carbs: 1, fat: 1 }, macrosIncomplete: false, photoId: null, photoUrl: null, searchText: name.toLowerCase() }) as unknown as RecipeCardView;
 const item = (recipeId: string, weekday: string | null) => ({ weekday, recipe: { id: recipeId } });
 const meal = (mode: string, items: unknown[] = []) => ({ id: "m1", name: "Almuerzo", mode, items }) as unknown as TemplateMeal;
 const render = (m: TemplateMeal, day: "MON" | null = null) =>
-  renderToStaticMarkup(<AddRecipe templateId="t1" meal={m} day={day} hidden={false} />);
+  renderToStaticMarkup(<MenuOwnerContext.Provider value={{ kind: "template", id: "t1" } as MenuOwner}><AddRecipe meal={m} day={day} hidden={false} /></MenuOwnerContext.Provider>);
 
 describe("AddRecipe", () => {
   beforeEach(() => {

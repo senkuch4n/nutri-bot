@@ -20,12 +20,12 @@ import { useRecipeItemActions } from "@/components/recipe-picker/use-recipe-item
 import { RecipePhoto } from "@/components/recipes/recipe-photo";
 import { Button, Field, Input, cn } from "@/components/ui";
 import type { RecipeCardView } from "@/lib/recipe-view";
+import { useMenuOwner } from "./menu-owner";
 
 const T = RECIPE_PICKER_TEXT;
 const LINK = "font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-current";
 
 interface AddRecipeProps {
-  templateId: string;
   meal: TemplateMeal;
   /** Día elegido de una semana; null si el menú es un solo día. */
   day: Weekday | null;
@@ -37,7 +37,7 @@ interface AddRecipeProps {
  * el «+» la suma y la lista queda abierta para seguir. Es de Plantillas: en el plan de un paciente, que se mide contra su objetivo, está
  * RecipePickerSheet.
  */
-export function AddRecipe({ templateId, meal, day, hidden }: AddRecipeProps) {
+export function AddRecipe({ meal, day, hidden }: AddRecipeProps) {
   const recipes = usePickerRecipes(true);
   const [query, setQuery] = useState("");
   /** La receta que se está mirando, y la fila de la que nace. Se conserva al cerrar, para volver a ella. */
@@ -57,7 +57,6 @@ export function AddRecipe({ templateId, meal, day, hidden }: AddRecipeProps) {
         <RecipeRow
           key={card.id}
           card={card}
-          templateId={templateId}
           meal={meal}
           scope={scope}
           withPhoto={withPhotos}
@@ -132,7 +131,7 @@ export function AddRecipe({ templateId, meal, day, hidden }: AddRecipeProps) {
         titleId="name"
         className="w-[min(100%,36rem)] [--tall:39rem]"
       >
-        {seen ? <Recipe key={seen.card.id} card={seen.card} templateId={templateId} meal={meal} scope={scope} onDone={() => setReading(false)} /> : null}
+        {seen ? <Recipe key={seen.card.id} card={seen.card} meal={meal} scope={scope} onDone={() => setReading(false)} /> : null}
       </MorphModal>
     </div>
   );
@@ -186,14 +185,14 @@ function Days({ focus, days, onChange }: { focus: Weekday; days: readonly Weekda
 
 interface RecipeTarget {
   card: RecipeCardView;
-  templateId: string;
   meal: TemplateMeal;
   scope: PickerScope;
 }
 
 /** Sumar una porción de la receta en los días elegidos que todavía no la tienen. */
-function useAddRecipe({ card, templateId, meal, scope }: RecipeTarget, onAdded?: () => void) {
-  const actions = useRecipeItemActions("template", templateId);
+function useAddRecipe({ card, meal, scope }: RecipeTarget, onAdded?: () => void) {
+  const owner = useMenuOwner();
+  const actions = useRecipeItemActions(owner.kind, owner.id);
   const [pending, startAdd] = useTransition();
   const [error, setError] = useState<string | null>(null);
   // «Agregada» sale de la comida que volvió del servidor: si se quita, se puede sumar de nuevo.

@@ -2,40 +2,39 @@
 
 import { useEffect, useImperativeHandle, useRef, useState, useTransition, type FormEvent, type Ref } from "react";
 import { Plus } from "lucide-react";
-import { addTemplateMealAction } from "@/app/(panel)/plantillas/actions";
 import { SAVE_ERROR } from "@/app/(panel)/plantillas/save-tracker";
 import { Button, Input, cn } from "@/components/ui";
 import { useUnsent } from "@/lib/track-save";
 import { QUIET_BUTTON } from "./add-food";
+import { useMenuOwner, type MenuOwner } from "./menu-owner";
 
 /** Las de siempre, a un toque. */
 const USUAL = ["Desayuno", "Colación", "Almuerzo", "Merienda", "Cena"];
 
 /** Agrega la comida, o dice qué falta: la action ignora un nombre en blanco sin avisar. */
 export async function addMealNamed(
-  templateId: string,
+  owner: Pick<MenuOwner, "id" | "field" | "addMeal">,
   name: string,
-  add: (formData: FormData) => Promise<void>,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const clean = name.trim();
   if (!clean) return { ok: false, error: "Poné un nombre." };
   const form = new FormData();
-  form.set("templateId", templateId);
+  form.set(owner.field, owner.id);
   form.set("name", clean);
-  await add(form);
+  await owner.addMeal(form);
   return { ok: true };
 }
 
 /** La próxima comida, en el lugar donde va a quedar. En un menú sin comidas ya está abierto: es lo primero que hay que hacer. */
-export function AddMeal({ ref, templateId, names, onAdded }: {
+export function AddMeal({ ref, names, onAdded }: {
   /** Lo abre desde otro lado. */
   ref?: Ref<{ open: () => void }>;
-  templateId: string;
   /** Las que ya tiene. */
   names: readonly string[];
   /** Se llama antes de que la nueva aparezca. */
   onAdded: () => void;
 }) {
+  const owner = useMenuOwner();
   const first = names.length === 0;
   const [opened, setOpened] = useState(false);
   const open = opened || first;
@@ -57,10 +56,10 @@ export function AddMeal({ ref, templateId, names, onAdded }: {
   const unsent = (wanted: string) => ({
     lost: `No se agregó la comida «${wanted.trim()}».`,
     action: "Agregar",
-    send: () => addMealNamed(templateId, wanted, addTemplateMealAction),
+    send: () => addMealNamed(owner, wanted),
   });
   const send = useUnsent(
-    `${templateId}/agregar-comida`,
+    `${owner.id}/agregar-comida`,
     () => (open && name.trim() ? unsent(name) : null),
     () => {
       setError("Todavía no la agregaste. Tocá Agregar, o borrá el nombre.");

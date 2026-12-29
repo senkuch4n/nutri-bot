@@ -11,7 +11,12 @@ const ROW = "press-none -mx-2.5 w-[calc(100%+1.25rem)] rounded-xl px-2.5 text-le
  * La semana entera, para verla de un vistazo: primero lo que es igual todos los días y después cada día con lo suyo. Tocar una comida
  * lleva a ese día con esa comida a la vista.
  */
-export function TemplateWeek({ menu, onSelect }: { menu: MenuView; onSelect: (day: Weekday, mealId: string | null) => void }) {
+export function TemplateWeek({ menu, dayNote, onSelect }: {
+  menu: MenuView;
+  /** Lo que se dice de un día cargado, además de sus kcal: cómo viene contra el objetivo. */
+  dayNote?: (day: Weekday) => string | null;
+  onSelect: (day: Weekday, mealId: string | null) => void;
+}) {
   const everyDay = menu.meals.filter((meal) => !meal.perDay);
   const perDay = menu.meals.filter((meal) => meal.perDay);
   return (
@@ -29,13 +34,15 @@ export function TemplateWeek({ menu, onSelect }: { menu: MenuView; onSelect: (da
         const kcal = menu.days![i]!.kcal;
         const loaded = isDayLoaded(menu, day);
         const total = kcal !== null ? `${formatPlanKcal(kcal)} kcal` : loaded ? PLAN_SHAPE_TEXT.missing.QUANTITIES : "Sin cargar";
+        const note = loaded ? (dayNote?.(day) ?? null) : null;
         return (
           <section key={day} data-part data-tool className="menu-meal">
             <h3 className="min-w-0">
-              <button type="button" onClick={() => onSelect(day, null)} aria-label={`${long}, ${total}. Ir a editar`} className={cn(ROW, "group -my-1.5 flex items-start justify-between gap-2 py-1.5")}>
+              <button type="button" onClick={() => onSelect(day, null)} aria-label={`${long}, ${total}${note ? `, ${note}` : ""}. Ir a editar`} className={cn(ROW, "group -my-1.5 flex items-start justify-between gap-2 py-1.5")}>
                 <span className="min-w-0">
                   <span className="block text-body font-semibold leading-6">{long}</span>
                   <span className="block text-subheadline tabular-nums text-muted-foreground">{total}</span>
+                  {note ? <span className="block text-subheadline tabular-nums text-muted-foreground">{note}</span> : null}
                 </span>
                 <ChevronRight aria-hidden strokeWidth={1.75} className="mt-1 size-3.5 shrink-0 text-muted-foreground" />
               </button>

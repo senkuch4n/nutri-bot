@@ -52,7 +52,7 @@ export function MorphModal({ open, onClose, origin, title, titleId, onOpenAutoFo
         )}
       >
         <div className="flex h-[min(var(--tall),calc(85dvh-3rem))] flex-col max-md:h-[min(var(--tall),calc(85dvh-2rem-var(--keyboard)))]">
-          <MorphDialogTitle className="flex min-h-10 shrink-0 items-center pl-14 text-lg font-semibold leading-6">
+          <MorphDialogTitle className="relative z-[1] flex min-h-10 shrink-0 items-center pl-14 text-lg font-semibold leading-6">
             <span data-morph-id={titleId} className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
           </MorphDialogTitle>
           {children}

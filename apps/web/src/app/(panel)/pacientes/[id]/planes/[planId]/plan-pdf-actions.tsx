@@ -11,20 +11,16 @@ import { PlanPdfDesignChanged, PlanPdfDesignLine, planPdfLastLine, type PlanPdfD
 type PdfActionResult = { ok: boolean; error?: string; code?: string };
 type PdfAction = (id: string, opts?: { useLegacy?: boolean }) => Promise<PdfActionResult>;
 
-export function PlanPdfActions({
-  planId,
-  hasPdf,
-  pdfGeneratedAtLabel,
-  patientPhone,
-  design,
-}: {
-  planId: string;
+export interface PlanPdfView {
   hasPdf: boolean;
-  pdfGeneratedAtLabel: string | null;
+  generatedAtLabel: string | null;
   patientPhone: string;
-  /** HU-032a: diseño de PDF predeterminado y del último PDF (SDD 7.8). Sin él, la tarjeta es la de siempre. */
-  design?: PlanPdfDesignView;
-}) {
+  /** HU-032a: diseño de PDF predeterminado y del último PDF (SDD 7.8). */
+  design: PlanPdfDesignView;
+}
+
+/** Generar y enviar el PDF. `ready`: espera a que se guarde lo que se está cambiando y dice si se puede seguir; el PDF sale de la base. */
+export function usePlanPdf(planId: string, { patientPhone }: Pick<PlanPdfView, "patientPhone">, ready: () => Promise<boolean>) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState<"pdf" | "whatsapp" | null>(null);
@@ -36,59 +32,81 @@ export function PlanPdfActions({
     setRetryLegacy(null);
     setRunning(kind);
     startTransition(async () => {
-      const res = await action(planId, opts);
-      if (!res.ok) {
-        setError(res.error ?? "Ocurrió un error");
-        if (res.code === "design_render_failed") {
-          setRetryLegacy(() => () => run(kind, action, onSuccess, { useLegacy: true }));
+      if (await ready()) {
+        const res = await action(planId, opts);
+        if (res.ok) onSuccess();
+        else {
+          setError(res.error ?? "Ocurrió un error");
+          if (res.code === "design_render_failed") {
+            setRetryLegacy(() => () => run(kind, action, onSuccess, { useLegacy: true }));
+          }
         }
-      } else onSuccess();
+      } else setError("Hay un cambio sin guardar. Revisalo y probá de nuevo.");
       setRunning(null);
     });
   }
 
-  const generate = () => run("pdf", generatePlanPdfAction, () => notify.saved("PDF generado"));
+  return {
+    pending,
+    running: pending ? running : null,
+    error,
+    retryLegacy,
+    generate: () => run("pdf", generatePlanPdfAction, () => notify.saved("PDF generado")),
+    send: () => run("whatsapp", sendPlanWhatsAppAction, () => notify.info(`Encolado para enviar por WhatsApp a ${patientPhone}.`)),
+  };
+}
+type PlanPdf = ReturnType<typeof usePlanPdf>;
 
+export function PlanPdfButtons({ pdf: { pending, running, generate, send } }: { pdf: PlanPdf }) {
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="rounded-full hover:bg-black/[0.05]"
-          disabled={pending}
-          loading={pending && running === "pdf"}
-          onClick={generate}
-        >
-          {pending && running === "pdf" ? null : <FileDown aria-hidden />}
-          {pending && running === "pdf" ? "Generando…" : "Generar PDF"}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          className="rounded-full bg-foreground text-background hover:bg-foreground/85 pressed:bg-foreground/75"
-          disabled={pending}
-          loading={pending && running === "whatsapp"}
-          onClick={() =>
-            run("whatsapp", sendPlanWhatsAppAction, () =>
-              notify.info(`Encolado para enviar por WhatsApp a ${patientPhone}.`),
-            )
-          }
-        >
-          {pending && running === "whatsapp" ? null : <Send aria-hidden />}
-          {pending && running === "whatsapp" ? "Enviando…" : "Enviar por WhatsApp"}
-        </Button>
-      </div>
-      {design ? <PlanPdfDesignLine design={design} /> : null}
-      <p className="break-words text-footnote text-muted-foreground">{planPdfLastLine(hasPdf, pdfGeneratedAtLabel, design)}</p>
-      {design ? <PlanPdfDesignChanged design={design} disabled={pending} onRegenerate={generate} /> : null}
-      <FormError message={error} />
-      {retryLegacy ? (
-        <Button type="button" variant="ghost" size="sm" className="rounded-full hover:bg-black/[0.05]" disabled={pending} onClick={retryLegacy}>
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        className="shrink-0 rounded-full px-3.5 font-normal hover:bg-black/[0.05] max-md:h-11"
+        disabled={pending}
+        loading={running === "pdf"}
+        onClick={generate}
+      >
+        {running === "pdf" ? null : <FileDown aria-hidden className="max-sm:hidden" />}
+        {running === "pdf" ? "Generando…" : <span><span className="max-sm:sr-only">Generar </span>PDF</span>}
+      </Button>
+      <Button
+        type="button"
+        className="shrink-0 rounded-full bg-foreground px-4 text-background hover:bg-foreground/85 pressed:bg-foreground/75 max-md:h-11"
+        disabled={pending}
+        loading={running === "whatsapp"}
+        onClick={send}
+      >
+        {running === "whatsapp" ? null : <Send aria-hidden className="max-sm:hidden" />}
+        {running === "whatsapp" ? "Enviando…" : <span>Enviar<span className="max-sm:sr-only"> por WhatsApp</span></span>}
+      </Button>
+    </>
+  );
+}
+
+/** Lo que hay que atender del PDF: una falla, o que el diseño cambió. Si está todo bien, nada. */
+export function PlanPdfNotices({ pdf, design }: { pdf: PlanPdf; design: PlanPdfDesignView }) {
+  if (!pdf.error && design.status !== "designChanged") return null;
+  return (
+    <div className="mb-3 space-y-2">
+      <PlanPdfDesignChanged design={design} disabled={pdf.pending} onRegenerate={pdf.generate} />
+      <FormError message={pdf.error} />
+      {pdf.retryLegacy ? (
+        <Button type="button" variant="ghost" size="sm" className="rounded-full hover:bg-black/[0.05]" disabled={pdf.pending} onClick={pdf.retryLegacy}>
           {DESIGN_TEXT.generateWithClassic}
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+/** "Último PDF: …" y con qué diseño sale el próximo. */
+export function PlanPdfAbout({ hasPdf, generatedAtLabel, design }: PlanPdfView) {
+  return (
+    <div className="space-y-0.5 sm:text-right">
+      <p className="break-words text-footnote text-muted-foreground">{planPdfLastLine(hasPdf, generatedAtLabel, design)}</p>
+      <PlanPdfDesignLine design={design} />
     </div>
   );
 }

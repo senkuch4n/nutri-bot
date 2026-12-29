@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useMenus } from "@/app/(panel)/plantillas/menus-context";
 import type { DraftRules } from "@/app/(panel)/plantillas/save-tracker";
+import { useMenuOwner } from "./menu-owner";
 
 /**
  * Textos que se escriben en su lugar (InlineText) y se guardan solos: al terminar, en una pausa y al irse. Quien los cuida es
  * plantillas/save-tracker.ts; esto los muestra. `stored`: lo que dice el servidor.
  */
 export function useDraft<V extends Record<string, string>>(key: string, stored: V, rules: DraftRules<V>) {
-  const { saves } = useMenus();
+  const { saves } = useMenuOwner();
   const [draft] = useState(() => saves.draft(key, stored, rules));
   const { value, problems } = useSyncExternalStore(draft.subscribe, draft.get, draft.get);
   const inputs = useRef(new Map<keyof V, HTMLTextAreaElement>());

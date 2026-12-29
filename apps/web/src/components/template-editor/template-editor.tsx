@@ -1,22 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   PLAN_IMPORT_TEXT, WEEKDAY_LABELS, computeWeeklyTotals, formatPlanKcal, type TemplateImportHint, type Weekday,
 } from "@nutri-bot/core";
-import { setMeasureItemQtyAction } from "@/app/(panel)/food-measure-actions";
-import { deleteTemplateMealItemAction } from "@/app/(panel)/plantillas/actions";
+import {
+  addTemplateMealAction, addTemplateMealItemAction, deleteTemplateMealAction, deleteTemplateMealItemAction,
+} from "@/app/(panel)/plantillas/actions";
 import { readerHref } from "@/app/(panel)/plantillas/library";
 import { MENU_COLUMN, MenuPane } from "@/app/(panel)/plantillas/menu-pane";
 import { MenuKcal, WeekDays } from "@/app/(panel)/plantillas/menu-parts";
 import { isBlank } from "@/app/(panel)/plantillas/menu-view";
 import { useMenus } from "@/app/(panel)/plantillas/menus-context";
 import { DaySwap } from "@/app/(panel)/plantillas/swap";
-import {
-  applyEdit, templateMealShapes, templateShape, type TemplateItem, type TemplateMeal,
-} from "@/app/(panel)/plantillas/template-view";
+import { templateMealShapes, templateShape, type TemplateMeal } from "@/app/(panel)/plantillas/template-view";
 import { menuViewOf } from "@/app/(panel)/plantillas/to-menu-view";
-import { setRecipeItemPortionsAction } from "@/app/(panel)/recipe-picker-actions";
 import { copyDayAction } from "@/app/(panel)/weekly-menu-actions";
 import { FoodCatalogProvider, type FoodOption } from "@/components/food-catalog";
 import type { FoodMeasureView } from "@/components/food-measures/types";
@@ -28,17 +26,17 @@ import { CopyDayDialog } from "@/components/weekly-menu/copy-day-dialog";
 import { copiedDayMessage, withArticle } from "@/components/weekly-menu/labels";
 import { useMenuUndo } from "@/components/weekly-menu/use-menu-undo";
 import { isPlainLeftClick } from "@/lib/motion";
-import { notify } from "@/lib/notify";
-import { useTrackSave } from "@/lib/track-save";
 import { QUIET_BUTTON } from "./add-food";
 import { AddMeal } from "./add-meal";
 import { EditMeal } from "./edit-meal";
 import { InlineText } from "./inline-text";
 import { MacrosLine } from "./macros-line";
 import { useMenuHeading } from "./menu-heading";
+import { MenuOwnerContext, type MenuOwner } from "./menu-owner";
 import { SaveNote } from "./save-note";
 import { TemplateMenu } from "./template-menu";
 import { TemplateWeek } from "./template-week";
+import { useGoToMeal, useMealEdits } from "./use-meal-edits";
 
 const integer = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
 
@@ -54,15 +52,29 @@ export interface TemplateEditorProps {
 
 /**
  * El menú que se estaba leyendo, para cambiarlo en el lugar: la misma columna (plantillas/menu-reader.tsx), con los controles que hacen
- * falta. Todo se guarda solo, con las mismas acciones que el editor de un plan (components/meals-editor.tsx).
+ * falta. Todo se guarda solo, con las mismas piezas que el plan de un paciente (planes/[planId]/plan-editor.tsx).
  */
-export function TemplateEditor({ template, meals: stored, foods, measures, sections, hints }: TemplateEditorProps) {
+export function TemplateEditor(props: TemplateEditorProps) {
+  const { id } = props.template;
+  const { saves } = useMenus();
+  const owner = useMemo((): MenuOwner => ({
+    kind: "template", id, field: "templateId", saves,
+    addMeal: addTemplateMealAction, deleteMeal: deleteTemplateMealAction,
+    addItem: addTemplateMealItemAction, deleteItem: deleteTemplateMealItemAction,
+  }), [id, saves]);
+  return (
+    <MenuOwnerContext.Provider value={owner}>
+      <Editor {...props} />
+    </MenuOwnerContext.Provider>
+  );
+}
+
+function Editor({ template, meals: stored, foods, measures, sections, hints }: TemplateEditorProps) {
   const { id, title, notes, draft, imported, edited } = template;
   const { day: chosen, setDay, done, saves } = useMenus();
-  const track = useTrackSave();
   // Un cambio de cantidad o un alimento que se quita se ven ya, en todas las cifras; si el servidor no lo acepta, vuelven.
-  const [meals, showEdit] = useOptimistic(stored, applyEdit);
-  const [, startEdit] = useTransition();
+  const { meals, changeQuantity, removeItem } = useMealEdits(stored);
+  const usedIds = useMemo(() => meals.flatMap(({ items }) => items.flatMap(({ foodId }) => foodId ?? [])), [meals]);
   const { view, shape } = useMemo(() => ({
     view: menuViewOf({ id, title, notes, draft, imported: imported !== null, notices: hints.length, texts: sections }, meals),
     shape: templateShape(draft ? "DRAFT" : "PUBLISHED", meals),
@@ -86,32 +98,6 @@ export function TemplateEditor({ template, meals: stored, foods, measures, secti
   const addMealRef = useRef<{ open: () => void }>(null);
   const { goTo, goToNext } = useGoToMeal(meals, day, showWeek ? () => setDay("MON") : null);
 
-  const quantities = useLatest((item, quantity) => {
-    const owner = { kind: "template" as const, ownerId: id, itemId: item.id };
-    return item.recipe ? setRecipeItemPortionsAction({ ...owner, portions: quantity }) : setMeasureItemQtyAction({ ...owner, qty: quantity });
-  });
-  function changeQuantity(item: TemplateItem, quantity: number) {
-    startEdit(async () => {
-      showEdit({ kind: "quantity", itemId: item.id, quantity });
-      await quantities.save(item, quantity);
-    });
-  }
-
-  function removeItem(itemId: string) {
-    startEdit(async () => {
-      showEdit({ kind: "remove", itemId });
-      // Lo que faltaba guardar de su cantidad ya no importa.
-      const removal = quantities.drop(itemId);
-      const form = new FormData();
-      form.set("itemId", itemId);
-      form.set("templateId", id);
-      const result = await track(deleteTemplateMealItemAction(form).then(() => ({ ok: true as const })));
-      if (result.ok) return;
-      removal.undo();
-      notify.error("No se pudo quitar. Probá de nuevo.");
-    });
-  }
-
   const [leaving, setLeaving] = useState(false);
   const here = useRef(true);
   useEffect(() => {
@@ -132,7 +118,7 @@ export function TemplateEditor({ template, meals: stored, foods, measures, secti
   const [firstMeal] = meals;
 
   return (
-    <FoodCatalogProvider foods={foods} measures={measures}>
+    <FoodCatalogProvider foods={foods} measures={measures} usedIds={usedIds}>
       <MenuPane
         title={
           <>
@@ -142,7 +128,7 @@ export function TemplateEditor({ template, meals: stored, foods, measures, secti
         }
         actions={
           <>
-            <SaveNote menu={id} />
+            <SaveNote />
             <TemplateMenu id={id} onAddMeal={() => addMealRef.current?.open()} />
             <ButtonLink
               href={readerHref(id, day)}
@@ -243,7 +229,6 @@ export function TemplateEditor({ template, meals: stored, foods, measures, secti
               meals.map((meal, i) => (
                 <EditMeal
                   key={meal.id}
-                  templateId={id}
                   meal={meal}
                   view={view.meals[i]!}
                   shape={shapes[i]!}
@@ -259,7 +244,7 @@ export function TemplateEditor({ template, meals: stored, foods, measures, secti
                 />
               ))
             )}
-            <AddMeal ref={addMealRef} templateId={id} names={meals.map(({ name }) => name)} onAdded={goToNext} />
+            <AddMeal ref={addMealRef} names={meals.map(({ name }) => name)} onAdded={goToNext} />
             <div data-part data-flip={sections.length > 0 ? "texts" : undefined} className="border-t border-border pt-5">
               <PlanSectionsEditor kind="template" ownerId={id} sections={sections} variant="plain" />
             </div>
@@ -282,83 +267,4 @@ export function TemplateEditor({ template, meals: stored, foods, measures, secti
       ) : null}
     </FoodCatalogProvider>
   );
-}
-
-/**
- * Tocando «+» varias veces seguidas se guarda de a una: mientras una está en camino solo cuenta la última. Todas esperan a que quede
- * guardada, y si no se puede se avisa una vez.
- */
-function useLatest(send: (item: TemplateItem, quantity: number) => Promise<{ ok: true } | { ok: false; error: string }>) {
-  const track = useTrackSave();
-  const going = useRef(new Map<string, { latest: number; saved: Promise<void> }>());
-  const dropped = useRef(new Map<string, (() => void) | null>());
-  const save = (item: TemplateItem, quantity: number): Promise<void> => {
-    const now = going.current.get(item.id);
-    if (now) {
-      now.latest = quantity;
-      return now.saved;
-    }
-    const next = { latest: quantity, saved: Promise.resolve() };
-    const untilLatest = async () => {
-      for (;;) {
-        const sent = next.latest;
-        const result = await send(item, sent);
-        if (dropped.current.has(item.id)) {
-          if (!result.ok || next.latest !== sent) dropped.current.set(item.id, () => void save(item, next.latest));
-          return { ok: true as const };
-        }
-        if (!result.ok || next.latest === sent) return result;
-      }
-    };
-    going.current.set(item.id, next);
-    next.saved = track(untilLatest()).then((result) => {
-      going.current.delete(item.id);
-      if (!result.ok) notify.error(result.error);
-    });
-    return next.saved;
-  };
-  return {
-    save,
-    /** Se quita el alimento; `undo` si al final no se pudo, y guarda la cantidad que había quedado. */
-    drop(itemId: string) {
-      dropped.current.set(itemId, null);
-      return {
-        undo() {
-          const resume = dropped.current.get(itemId);
-          dropped.current.delete(itemId);
-          resume?.();
-        },
-      };
-    },
-  };
-}
-
-/** Lleva a una comida: la trae a la vista y deja el foco en su «Agregar», o lo abre. `goToNext`: a la próxima que aparezca. */
-function useGoToMeal(meals: readonly TemplateMeal[], day: Weekday | null, leaveWeek: (() => void) | null) {
-  const [target, setTarget] = useState<{ id: string; open: boolean } | null>(null);
-  const known = useRef<ReadonlySet<string> | null>(null);
-  useEffect(() => {
-    const added = known.current && meals.find(({ id }) => !known.current!.has(id));
-    if (!added) return;
-    known.current = null;
-    setTarget({ id: added.id, open: false });
-    leaveWeek?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando aparece una comida.
-  }, [meals]);
-  useEffect(() => {
-    if (!target) return;
-    const meal = document.getElementById(`meal-${target.id}`);
-    const add = meal?.querySelector<HTMLButtonElement>("[data-add-to-meal]");
-    if (!meal || !add) return;
-    setTarget(null);
-    if (target.open) return add.click();
-    meal.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    add.focus({ preventScroll: true });
-  }, [target, day, meals]);
-  return {
-    goTo: (id: string | null, open = false) => setTarget(id === null ? null : { id, open }),
-    goToNext: () => {
-      known.current = new Set(meals.map(({ id }) => id));
-    },
-  };
 }

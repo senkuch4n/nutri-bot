@@ -183,7 +183,7 @@ describe("private template pages", () => {
 
 describe("SARA2-only new food selections", () => {
   it("passes only active SARA2 to the plan picker while retaining historical meals", async () => {
-    mocks.getPlan.mockResolvedValue({ id: "plan", patientId: "patient", title: "Plan", sections: [], meals: [{
+    mocks.getPlan.mockResolvedValue({ id: "plan", patientId: "patient", title: "Plan", updatedAt: new Date(0), sections: [], meals: [{
       id: "meal", name: "Historical", items: [{ id: "item", foodId: "own", food: { ...own, fiberPer100: null, alcoholPer100: null, nutrients: null, sodiumMgPer100: null }, quantityGrams: 100, customLabel: null, notes: null }],
     }] });
     // La página delega en PlanDetail (compartido con el modal de la ficha).
@@ -192,8 +192,8 @@ describe("SARA2-only new food selections", () => {
     expect(isValidElement(pageEl) && pageEl.props).toMatchObject({ id: "patient", planId: "plan", variant: "page" });
     const page = await PlanDetail({ id: "patient", planId: "plan", dia: undefined, variant: "page" });
     expect(mocks.listFoods).toHaveBeenCalledWith(ANY_TENANT, { activeOnly: true, source: "SARA2" });
-    const editor = propsWith(page, "ownerField")[0]!;
-    expect(editor.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100 }]);
+    const editor = propsWith(page, "foods")[0]!;
+    expect(editor.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100, macrosPer100: { protein: 1, carbs: 20, fat: 1 } }]);
     expect(editor.meals).toMatchObject([{ items: [{ foodId: "own", foodName: "Historical food", macros: { kcal: 100 } }] }]);
     // HU-018d: las medidas de los SARA 2 llegan al editor.
     expect(mocks.listMeasuresForPicker).toHaveBeenCalled();
@@ -207,7 +207,7 @@ describe("SARA2-only new food selections", () => {
     const page = await TemplatePage({ params: Promise.resolve({ id: "template" }) });
     expect(mocks.getTemplate).toHaveBeenCalledWith("template", "tenant");
     expect(mocks.listFoods).toHaveBeenCalledWith(ANY_TENANT, { activeOnly: true, source: "SARA2" });
-    expect(propsWith(page, "foods")[0]?.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100 }]);
+    expect(propsWith(page, "foods")[0]?.foods).toEqual([{ id: "sara", name: "SARA food", group: "FRUTAS", source: "SARA2", kcalPer100: 100, macrosPer100: { protein: 1, carbs: 20, fat: 1 } }]);
     expect(propsWith(page, "foods")[0]?.meals).toMatchObject([{ items: [{ foodId: "own", foodName: "Historical food" }] }]);
   });
 

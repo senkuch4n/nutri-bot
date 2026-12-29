@@ -20,7 +20,7 @@ import { templateMeals, templateShape } from "@/app/(panel)/plantillas/template-
 import type { MealItemView, MealView } from "@/components/meals-editor";
 import { TooltipProvider } from "@/components/primitives/tooltip";
 import type { DaySelection } from "@/components/weekly-menu/day-selector";
-import { freeTextError, gramsError } from "./add-food";
+import { gramsError } from "./add-item";
 import { addMealNamed } from "./add-meal";
 import { titleError } from "./menu-heading";
 import { TemplateEditor } from "./template-editor";
@@ -310,19 +310,6 @@ describe("titleError", () => {
   });
 });
 
-describe("freeTextError", () => {
-  it("un texto en blanco se avisa en el campo", () => {
-    const form = (text: string) => {
-      const data = new FormData();
-      data.set("customLabel", text);
-      return data;
-    };
-    expect(freeTextError(form("   "))).toBe("Escribí el texto.");
-    expect(freeTextError(new FormData())).toBe("Escribí el texto.");
-    expect(freeTextError(form(" Fruta "))).toBeNull();
-  });
-});
-
 describe("gramsError", () => {
   it.each([["0", null], ["80", null], ["", null], ["99999999", null]])("«%s» se manda, como en el formulario anterior", (value, expected) => {
     expect(gramsError(value, false)).toBe(expected);
@@ -339,12 +326,17 @@ describe("gramsError", () => {
 describe("addMealNamed", () => {
   it("sin nombre (o solo espacios) no agrega nada y dice qué falta", async () => {
     const add = vi.fn(async () => {});
-    expect(await addMealNamed("t1", "   ", add)).toEqual({ ok: false, error: "Poné un nombre." });
+    expect(await addMealNamed({ id: "t1", field: "templateId", addMeal: add }, "   ")).toEqual({ ok: false, error: "Poné un nombre." });
     expect(add).not.toHaveBeenCalled();
   });
   it("con nombre la agrega a este menú", async () => {
     const add = vi.fn<(data: FormData) => Promise<void>>(async () => {});
-    expect(await addMealNamed("t1", " Colación ", add)).toEqual({ ok: true });
+    expect(await addMealNamed({ id: "t1", field: "templateId", addMeal: add }, " Colación ")).toEqual({ ok: true });
     expect(Object.fromEntries(add.mock.calls[0]![0])).toEqual({ templateId: "t1", name: "Colación" });
+  });
+  it("en el plan de un paciente manda el id del plan", async () => {
+    const add = vi.fn<(data: FormData) => Promise<void>>(async () => {});
+    await addMealNamed({ id: "p1", field: "planId", addMeal: add }, "Cena");
+    expect(Object.fromEntries(add.mock.calls[0]![0])).toEqual({ planId: "p1", name: "Cena" });
   });
 });
