@@ -1,7 +1,7 @@
 // HU-029b: suscripción de Arzium con Mercado Pago. Lógica pura (sin base ni red).
 // SDD: Refactorizaciones/suscripcion-arzium-mercadopago.md §B.5.1 y §B.7; valores reales de la corrida en
 // sandbox del 2026-11-27 (docs/mp-suscripciones-sandbox.md, bloque §B.0 R1–R15).
-import { addMonths } from "date-fns";
+import { addMonths, getDaysInMonth, isLastDayOfMonth, setDate } from "date-fns";
 import { formatPrice } from "./format";
 
 export type BillingMode = "SANDBOX" | "LIVE";
@@ -124,9 +124,15 @@ export function toCents(value: string | number): number {
 
 // ---- Fechas ----
 
-/** MONTHS: date-fns addMonths sobre el instante (clamp a fin de mes); DAYS: + length × 24 h. */
+/** DAYS: + length × 24 h. MONTHS: date-fns addMonths sobre el instante (hora local del proceso); desde el último día
+ *  del mes, el último del mes destino (31 ene → 28 feb → 31 mar). No sabemos si MP vuelve al 31 o se queda en el 28
+ *  (2026-12-23): así lo pago no vence antes del débito siguiente en ninguno de los dos casos; a lo sumo regala tres
+ *  días, una vez. */
 export function addBillingPeriod(from: Date, length: number, unit: BillingPeriodUnit): Date {
-  if (unit === "MONTHS") return addMonths(from, length);
+  if (unit === "MONTHS") {
+    const to = addMonths(from, length);
+    return isLastDayOfMonth(from) ? setDate(to, getDaysInMonth(to)) : to;
+  }
   return new Date(from.getTime() + length * DAY_MS);
 }
 
@@ -529,7 +535,16 @@ export function checkAuthorizedPaymentAgainstSubscription(
   return { ok: true };
 }
 
-/** X11. periodStart = latestValidPeriodEnd ?? trialEndsAt ?? approvedAt; periodEnd = addBillingPeriod(periodStart, ...). */
+/** Margen para confirmar un cobro (X11): hasta 24 h, inclusive, después de que vence lo pago o la prueba. La HU-030
+ *  mantiene el acceso en ese plazo; por eso los meses encadenan exactos. */
+export const CHARGE_CONFIRMATION_MARGIN_MS = 24 * HOUR_MS;
+
+/** X11 (2026-12-23, decisión del usuario: el mes cuenta "desde que se cobra"). Ancla = latestValidPeriodEnd ??
+ *  trialEndsAt ?? approvedAt. Aprobado antes del ancla o hasta CHARGE_CONFIRMATION_MARGIN_MS después, el período
+ *  empieza en el ancla; más tarde, en approvedAt. Motivo: encadenando siempre, el pago posterior a una cuota impaga
+ *  cubría el mes viejo y el consultorio que acababa de pagar seguía suspendido. Así cada pago da un período completo
+ *  y, si MP corre el día de cobro, no queda un hueco todos los meses. Usa approvedAt y no debit_date: no se pudo
+ *  verificar qué fecha informa MP en un reintento (S11). */
 export function assignChargePeriod(input: {
   approvedAt: Date;
   latestValidPeriodEnd: Date | null;
@@ -537,7 +552,9 @@ export function assignChargePeriod(input: {
   frequency: number;
   frequencyUnit: BillingPeriodUnit;
 }): { periodStart: Date; periodEnd: Date } {
-  const periodStart = input.latestValidPeriodEnd ?? input.trialEndsAt ?? input.approvedAt;
+  const anchor = input.latestValidPeriodEnd ?? input.trialEndsAt ?? input.approvedAt;
+  const late = input.approvedAt.getTime() - anchor.getTime() > CHARGE_CONFIRMATION_MARGIN_MS;
+  const periodStart = late ? input.approvedAt : anchor;
   return { periodStart, periodEnd: addBillingPeriod(periodStart, input.frequency, input.frequencyUnit) };
 }
 
