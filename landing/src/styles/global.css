@@ -4,6 +4,7 @@
 @import "./materials.css";
 @import "./statement.css";
 @import "./closing.css";
+@import "./phone.css";
 
 /* Tokens del sistema de diseño de Numa (los mismos valores que usa el panel). */
 @theme {

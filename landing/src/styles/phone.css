@@ -1,0 +1,37 @@
+/*
+ * El celular, con menos capas. Cada canto, brillo y desenfoque es otra pantalla entera para la placa de
+ * video, y en un teléfono de gama media la suma traba el scroll. Se saca lo que a ese tamaño casi no se
+ * ve; las pantallas, las sombras y el movimiento quedan iguales. La condición es la de `tall`.
+ */
+@media (max-width: 760px), (max-width: 1024px) and (orientation: portrait) {
+  /* Cantos: alcanza con el de atrás, que lleva la sombra. */
+  .slab:not(.slab-back),
+  .sheen,
+  .phone-glass,
+  .phone-edge:nth-child(5),
+  [data-sideways] > .phone-edge[data-side]:nth-child(even) {
+    display: none;
+  }
+  /* El filo que dibujaba el brillo, sin otra capa. */
+  .slab-back + div {
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.07);
+  }
+
+  /* Los textos entran y salen con opacidad y movimiento, sin desenfoque. El script lo escribe en línea. */
+  .js .word,
+  .js .scene-copy {
+    filter: none !important;
+  }
+  .word-intro {
+    --word-blur: 0px;
+  }
+  /* El degradé de los acentos queda quieto: moverlo vuelve a componer toda la pantalla. */
+  [data-awake] .accent {
+    animation: none;
+  }
+
+  /* El fundido entre temas recalcula la página entera en cada cuadro: acá el color cambia de una. */
+  .js:not(.still) {
+    transition: none;
+  }
+}
