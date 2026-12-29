@@ -2,7 +2,7 @@ import { arc, clamp, ease, easeOut, progress } from "../math.ts";
 import type { Pose, TrackName } from "../poses/types.ts";
 import { onScreen, poseBetween, transformOf } from "../geometry.ts";
 import { SCENE } from "../timeline.ts";
-import { heldAt, isNear, show, type Frame } from "./frame.ts";
+import { heldAt, show, type Frame } from "./frame.ts";
 
 const CALENDAR_ROW = 32;
 /** Coseno del giro por debajo del cual el celular muestra el canto. */
@@ -52,7 +52,7 @@ export function paintPhone(frame: Frame): void {
 export const calendarRow = ({ appointment, view }: Frame) => Math.min(appointment.calendarRow, view.mobile ? 1 : 2);
 
 export function paintCalendar(frame: Frame): void {
-  if (!isNear(frame, SCENE.hero)) return;
+  if (!frame.poses.calendar) return;
   const { refs, hero, appointment, position } = frame;
   refs.booked.forEach((event, i) => {
     const row = i + (appointment.pushed[i] ? hero.shift : 0);
@@ -75,19 +75,34 @@ export function paintPayments(frame: Frame): void {
   refs.totalAfter.style.transform = `translateY(${(1 - roll) * 40}px)`;
 }
 
-/** La evolución se dibuja al llegar a la ficha. */
+/** La curva de peso se dibuja al llegar a la ficha, y cada punto aparece a su paso. */
 export function paintRecord(frame: Frame): void {
   if (!frame.poses.record) return;
   const { refs, position, travel } = frame;
   const at = position.scene;
-  const grow = at < SCENE.record ? progress(travel, 0.72, 1) * 0.55 : at === SCENE.record ? 0.55 + 0.45 * progress(position.hold, 0, 0.6) : 1;
-  refs.weightBars.forEach(({ value, bar }, i) => {
-    const v = easeOut(progress(grow, i * 0.15, i * 0.15 + 0.4));
-    bar.style.transform = `scaleY(${v})`;
-    value.style.opacity = `${progress(v, 0.6, 1)}`;
+  const drawn = at < SCENE.record ? progress(travel, 0.72, 1) * 0.45 : at === SCENE.record ? 0.45 + 0.55 * progress(position.hold, 0, 0.7) : 1;
+  refs.weightCurve.style.clipPath = `inset(-12px ${(1 - drawn) * 100}% -12px -12px)`;
+  refs.weightDots.forEach((dot, i, { length }) => {
+    const own = (i / (length - 1)) * 0.94;
+    const v = easeOut(progress(drawn, own, own + 0.06));
+    dot.style.opacity = `${v}`;
+    dot.style.transform = `scale(${v})`;
   });
-  refs.measures.forEach((line, i) => {
-    line.style.transform = `scaleX(${easeOut(progress(grow, 0.2 + i * 0.12, 0.6 + i * 0.12))})`;
+}
+
+/** Las piezas de la receta caen de a una sobre la hoja en blanco. */
+export function paintDesigner(frame: Frame): void {
+  if (!frame.poses.designer) return;
+  const { refs, position, travel, view } = frame;
+  const at = position.scene;
+  const drawn = at < SCENE.designs ? progress(travel, 0.66, 1) * 0.3 : at === SCENE.designs ? 0.3 + 0.7 * progress(position.hold, 0, 0.75) : 1;
+  refs.designPieces.forEach((piece, i) => {
+    const start = i * 0.13;
+    const v = ease(progress(drawn, start, start + 0.35));
+    const up = 1 - v;
+    piece.style.opacity = `${progress(v, 0, 0.35)}`;
+    // Apoyadas quedan apenas separadas entre sí: a la misma altura se mezclarían al inclinarse la hoja.
+    piece.style.transform = `translate3d(0,${-up * 70}px,${up * (view.mobile ? 240 : 420) + (i + 1) * 1.2}px) rotateZ(${up * (i % 2 ? 9 : -9)}deg)`;
   });
 }
 
@@ -98,7 +113,7 @@ export function paintPlan(frame: Frame): void {
   const at = position.scene;
   const drawn = at < SCENE.plan ? progress(travel, 0.6, 1) * 0.3 : at === SCENE.plan ? 0.3 + 0.7 * progress(position.hold, 0, 0.7) : 1;
   const back = at > SCENE.plan ? 1 - ease(progress(travel, 0, 0.5)) : 1;
-  const [rise, step, drop] = view.mobile ? [70, 6, 60] : [120, 14, 104];
+  const [rise, step, drop] = view.mobile ? [26, 5, 24] : [44, 10, 40];
   refs.meals.forEach(({ el, shadow, sheet, foods }, i) => {
     const start = i * 0.17;
     const v = easeOut(progress(drawn, start, start + 0.45)) * back;

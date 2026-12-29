@@ -1,0 +1,69 @@
+---
+/** El editor de diseños de PDF: una hoja en blanco sobre la que caen las piezas de una receta. */
+import { designer } from "../../data/designs.ts";
+import Icon from "../shared/Icon.astro";
+import Pill from "../shared/Pill.astro";
+import Plate from "../shared/Plate.astro";
+
+const { page, pieces, tools } = designer;
+// La hoja, en sus medidas de PDF, achicada para entrar en el editor.
+const paper = "absolute top-[118px] left-[416px] origin-top-left scale-[0.84] tall:top-[70px] tall:left-[34px] tall:scale-[0.61]";
+const size = `width:${page.width}px;height:${page.height}px`;
+const tile = "rounded-[16px] bg-black/4";
+---
+
+<Plate part="designer" class="mt-[-425px] ml-[-530px] h-[850px] w-[1060px] tall:mt-[-310px] tall:ml-[-215px] tall:h-[620px] tall:w-[430px]">
+  <div class="flex h-[62px] items-center gap-[20px] px-[22px] text-[14.5px] tall:h-[50px] tall:px-[16px]">
+    <span class="flex items-center gap-[4px] font-medium"><Icon name="chevronLeft" class="text-[16px]" />Diseños</span>
+    <span class="text-[16px] font-semibold tracking-[-0.013em]">{designer.name}</span>
+    <span class="ml-auto flex gap-[18px] text-[17px] text-muted-foreground tall:hidden"><Icon name="undo" /><Icon name="redo" /></span>
+    <Pill class="h-[38px] px-[15px] tall:hidden"><Icon name="eye" class="text-[16px]" />Vista previa</Pill>
+    <Pill tone="ink" class="h-[38px] px-[17px] tall:ml-auto">Guardar</Pill>
+  </div>
+  <div class="absolute top-[62px] left-0 w-[270px] px-[18px] text-[14.5px] tall:hidden">
+    <div class="grid grid-cols-4 rounded-full bg-secondary p-[3px] text-center text-[13px] font-medium">
+      {tools.tabs.map((tab, i) => <span class:list={["rounded-full py-[8px]", i === 0 && "bg-white shadow-thumb"]}>{tab}</span>)}
+    </div>
+    <p class="mt-[22px] mb-[9px] text-[16px] font-semibold tracking-[-0.013em]">Receta</p>
+    <p class={`${tile} flex items-center justify-between px-[15px] py-[13px]`}><span>Elegir una receta<span class="block text-[12.5px] text-muted-foreground">Entra con su foto y sus textos</span></span><Icon name="chevronRight" class="text-[16px] text-muted-foreground" /></p>
+    <p class="mt-[22px] mb-[9px] text-[16px] font-semibold tracking-[-0.013em]">Texto</p>
+    <div class="grid grid-cols-2 gap-[8px] [&>*]:flex [&>*]:h-[54px] [&>*]:items-center [&>*]:px-[15px]">
+      <span class={`${tile} col-span-2 text-[25px] font-bold tracking-[-0.03em]`}>Título</span>
+      <span class={`${tile} text-[16px] font-semibold`}>Subtítulo</span>
+      <span class={tile}>Texto</span>
+      <span class={`${tile} font-hand text-[25px]`}>A mano</span>
+      <span class={tile}>• Lista</span>
+    </div>
+    <p class="mt-[22px] mb-[9px] text-[16px] font-semibold tracking-[-0.013em]">Papeles</p>
+    <div class="grid grid-cols-3 gap-[8px]">
+      {tools.papers.map((paperClass) => <span class={`${tile} grid h-[74px] place-items-center`}><i class={`paper-sample ${paperClass}`} /></span>)}
+    </div>
+    <p class="mt-[22px] mb-[9px] text-[16px] font-semibold tracking-[-0.013em]">Formas</p>
+    <div class="grid grid-cols-4 gap-[8px]">
+      {tools.shapes.map((d) => <span class={`${tile} grid h-[54px] place-items-center`}><svg class="size-[24px] fill-foreground" viewBox="0 0 24 24"><path d={d} /></svg></span>)}
+    </div>
+  </div>
+  <div class="absolute inset-[62px_0_0_270px] isolate overflow-hidden rounded-tl-[30px] tall:inset-[50px_0_0_0] tall:rounded-none">
+    <div class="bloom grain"></div>
+  </div>
+  <div class={`${paper} bg-[#ede5d8] shadow-[0_2px_4px_rgb(0_0_0/0.08),0_24px_60px_-16px_rgb(0_0_0/0.3)]`} style={size}></div>
+  <Fragment slot="floating">
+    <div class={`${paper} transform-3d`} style={size}>
+      {
+        pieces.map(({ box: [x, y, w, h, turn], paths, text, hand }) => (
+          <div data-part="design-piece" class="absolute" style={`left:${x}px;top:${y}px;width:${w}px;height:${h}px`}>
+            <div class="size-full" style={turn ? `transform:rotate(${turn}deg)` : undefined}>
+              {paths && (
+                <svg class="absolute inset-0 size-full overflow-visible" viewBox={`0 0 ${w} ${h}`}>
+                  {paths.map(({ d, fill, stroke, width, opacity }) => <path d={d} fill={fill ?? "none"} stroke={stroke} stroke-width={width} opacity={opacity} />)}
+                </svg>
+              )}
+              {text && !hand && <p class="text-[74px] leading-none font-bold tracking-[-0.045em] text-[#14352a]">{text[0]}</p>}
+              {text && hand && <ul class="font-hand text-[38px] leading-[38px] text-[#14352a]">{text.map((line) => <li>• {line}</li>)}</ul>}
+            </div>
+          </div>
+        ))
+      }
+    </div>
+  </Fragment>
+</Plate>

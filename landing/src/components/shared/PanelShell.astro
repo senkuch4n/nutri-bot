@@ -14,26 +14,26 @@ interface Props {
 const { active, class: className } = Astro.props;
 ---
 
-<div class="absolute inset-0 flex gap-[10px] bg-canvas p-[10px] tall:p-[8px]">
+<div class="absolute inset-0 flex bg-white p-[10px] tall:p-[8px]">
   {
     active && (
-      <div class="flex w-[216px] flex-col px-[6px] py-[8px] text-[14px] tall:hidden">
-        <div class="flex items-center gap-[8px] px-[6px] pt-[4px] pb-[14px] text-[17px] font-semibold">
-          <Mark size={32} />
+      <div class="flex w-[226px] flex-col px-[8px] py-[8px] text-[14px] tall:hidden">
+        <div class="flex items-center gap-[10px] px-[6px] pt-[8px] pb-[18px] text-[18px] font-semibold tracking-[-0.013em]">
+          <Mark size={34} />
           <span>Numa</span>
         </div>
         {navigation.map(({ title, items }) => (
           <>
-            {title && <p class="px-[12px] pt-[14px] pb-[5px] text-[12px] font-semibold text-muted-foreground">{title}</p>}
+            {title && <p class="px-[12px] pt-[14px] pb-[6px] text-[12.5px] text-muted-foreground">{title}</p>}
             <ul>
               {items.map(({ icon, label, badge }) => (
                 <li
                   class:list={[
-                    "mb-[2px] flex h-[36px] items-center gap-[10px] rounded-[14px] px-[12px]",
-                    label === active && "bg-white font-semibold shadow-panel",
+                    "mb-[2px] flex h-[36px] items-center gap-[12px] rounded-[13px] px-[12px]",
+                    label === active ? "bg-brand-soft font-semibold" : "text-muted-vibrant",
                   ]}
                 >
-                  <Icon name={icon} class={`text-[18px] ${label === active ? "fill-brand-soft! text-brand" : "text-muted-foreground"}`} />
+                  <Icon name={icon} class="text-[18px]" />
                   <span>{label}</span>
                   {badge && <span class="ml-auto rounded-full bg-brand-soft px-[7px] text-[11px]/[20px] font-semibold text-brand">{badge}</span>}
                 </li>
@@ -41,12 +41,13 @@ const { active, class: className } = Astro.props;
             </ul>
           </>
         ))}
-        <div class="mt-auto flex items-center gap-[10px] px-[8px] py-[6px] font-medium">
-          <Avatar person="lucia" />
+        <div class="mt-auto flex items-center gap-[10px] px-[6px] py-[6px] font-semibold">
+          <Avatar person="lucia" class="size-[34px]" />
           <span>{people.lucia.name}</span>
+          <Icon name="settings" class="ml-auto text-[17px] text-muted-foreground" />
         </div>
       </div>
     )
   }
-  <div class:list={["min-w-0 flex-1 rounded-[28px] bg-white shadow-panel", className]}><slot /></div>
+  <div class:list={["min-w-0 flex-1", className]}><slot /></div>
 </div>

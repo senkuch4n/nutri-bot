@@ -27,7 +27,7 @@ export interface Frame {
   measures: Measures;
   view: View;
   position: FilmPosition;
-  /** Escena de la que se sale, 0..8. */
+  /** Escena de la que se sale, 0..10. */
   scene: number;
   /** Avance hacia la siguiente. */
   travel: number;

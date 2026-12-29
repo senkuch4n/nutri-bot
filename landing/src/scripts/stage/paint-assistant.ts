@@ -10,7 +10,7 @@ export class AssistantPainter {
 
   paint(frame: Frame): void {
     const { refs, scene, travel, position, appointment, measures } = frame;
-    const aurora = scene === SCENE.templates ? ease(progress(travel, 0.4, 1)) : scene === SCENE.assistant ? 1 - ease(progress(travel, 0, 0.6)) : 0;
+    const aurora = scene === SCENE.assistant - 1 ? ease(progress(travel, 0.4, 1)) : scene === SCENE.assistant ? 1 - ease(progress(travel, 0, 0.6)) : 0;
     show(refs.aurora, aurora);
     if (!frame.poses.orb) return;
 

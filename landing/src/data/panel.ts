@@ -92,6 +92,7 @@ export const directory = {
     { label: "Total", value: 21, highlighted: true },
     { label: "En proceso", value: 17 },
     { label: "De baja", value: 4 },
+    { label: "Por completar", value: 2 },
     { label: "Archivados", value: 3 },
   ],
   patients: [
@@ -115,15 +116,27 @@ interface DirectoryRow {
 }
 
 export const templates = {
-  description: "Planes reutilizables que podés aplicar a cualquier paciente en un click.",
-  tabs: ["Planes", "Diseños de PDF"],
-  rows: [
-    { name: "Alta en proteínas", notes: "Para quienes entrenan cuatro días o más" },
-    { name: "Embarazo, segundo trimestre", notes: "Sumar colación a media mañana" },
-    { name: "Plan sin lácteos", notes: "Reemplazos de calcio en los textos del plan", selected: true },
-    { name: "Primera semana", notes: "Pocas reglas, para arrancar" },
-    { name: "Vegetariano de 4 comidas", notes: "Con legumbres todos los días" },
-    { name: "Vuelta a la rutina", notes: "Viandas para la semana de trabajo" },
-    { name: "Mantenimiento", notes: "Los mismos horarios, porciones más libres" },
-  ],
+  tabs: ["Menús", "Diseños de PDF"],
+  groups: [
+    {
+      title: "Un día",
+      unit: "kcal por día",
+      rows: [
+        { name: "Primera semana", energy: "1.480" },
+        { name: "Plan sin lácteos", energy: "1.234", selected: true },
+        { name: "Vuelta a la rutina", energy: "1.760" },
+        { name: "Embarazo, segundo trimestre", energy: "2.150" },
+        { name: "Alta en proteínas", energy: "2.310" },
+      ],
+    },
+    {
+      title: "Semana completa",
+      unit: "promedio por día",
+      rows: [
+        { name: "Vegetariano de 4 comidas", energy: "1.620" },
+        { name: "Mantenimiento", energy: "1.850" },
+        { name: "Viandas para el trabajo", energy: "1.700" },
+      ],
+    },
+  ] as { title: string; unit: string; rows: { name: string; energy: string; selected?: boolean }[] }[],
 };

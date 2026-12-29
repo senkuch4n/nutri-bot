@@ -6,7 +6,7 @@ import { broadcast } from "../../data/messages.ts";
 {
   broadcast.inboxes.map(() => (
     <div class="object mt-[-43px] ml-[-130px] h-[86px] w-[260px]" data-part="flyer" aria-hidden="true">
-      <p class="absolute inset-0 rounded-[24px] rounded-bl-[8px] bg-white px-[18px] py-[13px] text-[16px] leading-[1.35] tracking-[-0.01em] text-balance shadow-[0_0_0_1px_rgb(0_0_0/0.05),0_30px_46px_-16px_oklch(0.4_0.1_var(--hue)/0.5)]">
+      <p class="absolute inset-0 rounded-[24px] rounded-bl-[8px] bg-white px-[18px] py-[13px] text-[16px] leading-[1.35] tracking-[-0.01em] text-balance shadow-[0_0_0_1px_rgb(0_0_0/0.05),0_30px_46px_-16px_oklch(0.4_calc(0.1*var(--chroma))_var(--hue)/0.5)]">
         {broadcast.text}
       </p>
     </div>

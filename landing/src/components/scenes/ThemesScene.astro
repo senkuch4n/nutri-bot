@@ -1,0 +1,35 @@
+---
+import { DEFAULT_THEME, themeById, themes, themeVars } from "../../data/themes.ts";
+import Icon from "../shared/Icon.astro";
+import Scene from "./Scene.astro";
+import Statement from "./Statement.astro";
+
+const styleOf = (theme: (typeof themes)[number]) => Object.entries(themeVars(theme)).map(([name, value]) => `${name}:${value}`).join(";");
+---
+
+<Scene class="pt-mid-372 text-center tall:pt-u-72 tall:text-left">
+  <Statement
+    title={[{ text: "Elegí" }, { text: "tu color.", accent: true, class: "whitespace-nowrap" }]}
+    text="Todo Numa lo acompaña."
+    split class="text-u-92 leading-none"
+  />
+  <div class="mt-u-28 js-only tall:mt-u-18" data-word>
+    <div role="group" aria-label="Color de la página" class="flex justify-center gap-[14px] tall:justify-between tall:gap-0">
+      {
+        themes.map((theme) => (
+          <button
+            type="button"
+            class="swatch"
+            style={styleOf(theme)}
+            data-theme-choice={theme.id}
+            aria-pressed={`${theme.id === DEFAULT_THEME}`}
+            aria-label={theme.label}
+          >
+            <Icon name="check" class="swatch-check" />
+          </button>
+        ))
+      }
+    </div>
+    <p class="mt-[14px] text-body-lg font-medium text-statement tall:text-center" data-theme-name aria-hidden="true">{themeById(DEFAULT_THEME).label}</p>
+  </div>
+</Scene>

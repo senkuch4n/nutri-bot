@@ -13,7 +13,7 @@ export interface Track {
   windows?: Readonly<Record<number, readonly [number, number]>>;
 }
 
-export type TrackName = "calendar" | "phone" | "payments" | "directory" | "record" | "plan" | "templates" | "orb" | "answer" | "broadcast";
+export type TrackName = "calendar" | "phone" | "payments" | "directory" | "record" | "plan" | "templates" | "designer" | "sheet" | "orb" | "answer" | "broadcast";
 
 export interface PoseSet {
   tracks: Readonly<Record<TrackName, Track>>;

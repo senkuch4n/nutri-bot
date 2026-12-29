@@ -5,6 +5,7 @@ import { appointmentFor, DEFAULT_SLOT } from "./slot.ts";
 import { Stage } from "./stage/stage.ts";
 import { StatementPainter } from "./stage/paint-statement.ts";
 import { needsReveal } from "./statement-motion.ts";
+import { ThemeControl } from "./theme.ts";
 import { approach, FILM_SCREENS, LAST_SCENE, locate, SCENE, SCENE_START, type FilmPosition } from "./timeline.ts";
 import { readView } from "./viewport.ts";
 
@@ -30,6 +31,11 @@ export function startFilm({ film, stage: stageEl, scenes, status }: FilmElements
   let last = 0;
   let resized = false;
   let drawn = false;
+
+  const theme = new ThemeControl(scenes[SCENE.themes]!, status, () => {
+    drawn = false;
+    wake();
+  });
 
   const target = () => locate((scrollY - film.offsetTop) / screen);
 
@@ -60,6 +66,7 @@ export function startFilm({ film, stage: stageEl, scenes, status }: FilmElements
     const next = approach(position, target(), seconds);
     const { scene, hold } = position;
     position = next.position;
+    theme.follow(position.scene === SCENE.themes ? position.hold : position.scene > SCENE.themes ? 1 : 0);
     const { busy, landed } = clock.step(Math.min(0.034, seconds), position.scene, stage.measures.chatTail);
     if (landed && touched) status.textContent = stage.appointment.announcement;
     // Al levantarse la última escena la película está quieta: no se vuelve a dibujar.

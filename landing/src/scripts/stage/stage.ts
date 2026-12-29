@@ -3,7 +3,7 @@ import { LAST_SCENE, type FilmPosition } from "../timeline.ts";
 import type { Frame, HeroState, View } from "./frame.ts";
 import { AssistantPainter } from "./paint-assistant.ts";
 import { paintBroadcast } from "./paint-broadcast.ts";
-import { paintCalendar, paintPayments, paintPhone, paintPlan, paintPoses, paintRecord } from "./paint-objects.ts";
+import { paintCalendar, paintDesigner, paintPayments, paintPhone, paintPlan, paintPoses, paintRecord } from "./paint-objects.ts";
 import { paintToken } from "./paint-token.ts";
 import { collectRefs, measure, type Measures, type Refs } from "./refs.ts";
 
@@ -57,6 +57,7 @@ export class Stage {
     paintPayments(frame);
     paintRecord(frame);
     paintPlan(frame);
+    paintDesigner(frame);
     this.assistant.paint(frame);
     paintBroadcast(frame);
     paintToken(frame);

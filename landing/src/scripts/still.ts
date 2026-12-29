@@ -1,4 +1,5 @@
 import { appointmentFor, DEFAULT_SLOT } from "./slot.ts";
+import { ThemeControl } from "./theme.ts";
 import { SCENE } from "./timeline.ts";
 import { Stage } from "./stage/stage.ts";
 import { readView } from "./viewport.ts";
@@ -33,6 +34,7 @@ export function startStill({ stage: hero, scenes, status }: FilmElements): void 
     return appointment;
   };
 
+  new ThemeControl(scenes[SCENE.themes]!, status, draw);
   choose(DEFAULT_SLOT);
   // Un solo redibujo por cuadro, aunque lleguen varios avisos de tamaño.
   let raf = 0;

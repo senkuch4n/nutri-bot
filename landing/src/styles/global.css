@@ -29,12 +29,12 @@
   --color-violet: #4b05f8;
   --color-violet-hover: #5f22fb;
 
-  /* Verde de marca: todo sale de un solo matiz. */
-  --color-brand: oklch(0.48 0.11 var(--hue));
-  --color-brand-soft: oklch(0.48 0.11 var(--hue) / 0.12);
-  --color-mint: oklch(0.915 0.05 var(--hue));
-  --color-mint-ink: oklch(0.31 0.065 var(--hue));
-  --color-mint-faint: oklch(0.972 0.01 var(--hue));
+  /* Color de marca: todo sale de las variables del tema (data/themes.ts). */
+  --color-brand: oklch(var(--tone) calc(0.11 * var(--chroma)) var(--hue));
+  --color-brand-soft: oklch(var(--tone) calc(0.11 * var(--chroma)) var(--hue) / 0.12);
+  --color-mint: oklch(0.915 calc(0.05 * var(--glow)) var(--hue));
+  --color-mint-ink: oklch(0.31 calc(0.065 * var(--chroma)) var(--hue));
+  --color-mint-faint: oklch(0.972 calc(0.01 * var(--glow)) var(--hue));
 
   /* Superficies suaves del panel */
   --color-panel: #fcfbfd;
@@ -60,8 +60,46 @@
   --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
+/* Registradas para que un cambio de tema se funda en vez de saltar. */
+@property --hue {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 158;
+}
+@property --tone {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.48;
+}
+@property --chroma {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --glow {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --spread {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --mark-tint {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 :root {
+  /* El verde Numa. Un tono nuevo de marca multiplica su intensidad por --chroma (oscuros) o --glow (claros). */
   --hue: 158;
+  --tone: 0.48;
+  --chroma: 1;
+  --glow: 1;
+  --spread: 1;
+  --mark-tint: 0;
   /* Escala del diseño. El script la ajusta al tamaño de la pantalla. */
   --u: 1;
 }

@@ -1,42 +1,48 @@
-/** La ficha y el plan de Sofía: los mismos datos en el panel y en el portal del paciente. */
+/** La ficha y el plan de Sofía: los mismos datos en el panel, en el PDF y en el portal del paciente. */
 export const record = {
   stage: "En proceso",
-  summary: ["Femenino · 34 años", "Nació el 18/03/1992 · 11 5555-0142"],
-  tabs: [{ label: "Resumen" }, { label: "Consultas", count: 5 }, { label: "Plan" }, { label: "Historial", active: true }],
+  contact: "34 años · 11 5555-0142",
+  tabs: [{ label: "Resumen", active: true }, { label: "Consultas", count: 5 }, { label: "Plan" }, { label: "Historial" }] as { label: string; count?: number; active?: boolean }[],
   weight: {
     current: "69,4",
-    change: "1,5 kg",
-    /** `height` en px: la barra con el peso más alto mide 153. */
+    change: "Bajó 5,4 kg desde el 10/09",
     history: [
-      { value: "74,8", date: "08/10", height: 153 },
-      { value: "73,6", date: "05/11", height: 151 },
-      { value: "72,1", date: "03/12", height: 148 },
-      { value: "70,9", date: "07/01", height: 145 },
-      { value: "69,4", date: "04/02", height: 142, latest: true },
+      { kg: 74.8, date: "10/09" },
+      { kg: 73.6, date: "08/10" },
+      { kg: 72.1, date: "05/11" },
+      { kg: 70.9, date: "03/12" },
+      { kg: 69.4, date: "07/01" },
     ],
   },
-  perimeters: [
-    { label: "Cintura", value: "81", width: 79 },
-    { label: "Cadera", value: "102", width: 92 },
-    { label: "Brazo relajado", value: "29,5", width: 34 },
-    { label: "Muslo medio", value: "54", width: 56 },
+  consultation: { title: "Consulta del 07/01", note: "Bajó 1,5 kg. Cocina para toda la semana." },
+  summary: [
+    { label: "Última consulta", title: "Hace 4 semanas · 07/01", detail: "Mediciones, plan y notas" },
+    { label: "Plan", title: "Descenso gradual", detail: "Desde el 10/09" },
   ],
-  measurements: {
-    columns: ["Fecha", "Peso", "IMC", "Cintura", "Cadera", "ICC", "Grasa"],
-    rows: [
-      ["04/02/2027", "69,4 kg", "25,5", "81 cm", "102 cm", "0,79", "29,8 %"],
-      ["07/01/2027", "70,9 kg", "26", "82,5 cm", "102,5 cm", "0,8", "30,9 %"],
-      ["03/12/2026", "72,1 kg", "26,5", "84 cm", "103,5 cm", "0,81", "32 %"],
-      ["05/11/2026", "73,6 kg", "27", "86,5 cm", "105 cm", "0,82", "33,2 %"],
-    ],
-  },
+  facts: [
+    ["Nacimiento", "18/03/1992"],
+    ["Altura", "1,65 m"],
+    ["Cintura", "81 cm"],
+  ],
+  /** La columna de datos del PDF. */
+  pdf: [
+    ["Edad", "34 años"],
+    ["Peso", "69,4 kg"],
+    ["Altura", "1,65 m"],
+  ],
 };
 
 export const plan = {
   name: "Plan sin lácteos",
-  patient: "Sofía Romero · 34 años · 69,4 kg",
+  patient: "Sofía Romero, 34 años, 69,4 kg",
+  /** La suma de las comidas. */
+  energy: "1.234",
+  macros: [
+    ["Proteínas", "83 g"],
+    ["Carbohidratos", "132 g"],
+    ["Grasas", "44 g"],
+  ],
   instructions: "sin lácteos",
-  aiNote: "Usa la ficha clínica y la base de alimentos para armar un borrador. Revisalo y ajustalo antes de enviarlo al paciente.",
   lead: "Cuatro comidas por día. Tomá agua entre comidas.",
   meals: [
     {

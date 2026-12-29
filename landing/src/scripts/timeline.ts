@@ -9,15 +9,17 @@ export const SCENE = {
   record: 4,
   plan: 5,
   templates: 6,
-  assistant: 7,
-  broadcast: 8,
-  price: 9,
+  designs: 7,
+  assistant: 8,
+  broadcast: 9,
+  themes: 10,
+  price: 11,
 } as const;
 
 export const LAST_SCENE = SCENE.price;
 
 /** Cuánto queda quieta cada escena y cuánto dura la transición, en altos de pantalla. */
-const HOLD = [0.1, 0.55, 0.38, 0.38, 0.42, 0.55, 0.4, 0.45, 0.9, 0.42] as const;
+const HOLD = [0.1, 0.55, 0.38, 0.38, 0.42, 0.55, 0.4, 0.6, 0.45, 0.9, 1, 0.42] as const;
 const TRANSITION = 0.72;
 
 export const SCENE_START: readonly number[] = HOLD.map((_, scene) =>

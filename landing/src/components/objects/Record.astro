@@ -1,91 +1,111 @@
 ---
+/** La ficha del paciente, abierta en Resumen: la curva de peso sobre la nube. */
 import { record } from "../../data/patient.ts";
+import { CHAT_SLOTS, DEFAULT_SLOT } from "../../scripts/slot.ts";
 import Icon from "../shared/Icon.astro";
+import Pill from "../shared/Pill.astro";
 import Plate from "../shared/Plate.astro";
 
-const card = "rounded-[18px] bg-white px-[20px] py-[18px] shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_2px_6px_rgb(0_0_0/0.04)]";
-const { weight, perimeters, measurements } = record;
+const { weight, consultation, summary, facts } = record;
+
+// La curva, en una caja de 100 × 100 que se estira a lo ancho. Con margen arriba y abajo para los puntos.
+const values = weight.history.map(({ kg }) => kg);
+const [low, high] = [Math.min(...values), Math.max(...values)];
+const points = weight.history.map(({ kg, date }, i) => ({
+  x: (i / (values.length - 1)) * 100,
+  y: 6 + ((high - kg) / (high - low)) * 88,
+  date,
+  latest: i === values.length - 1,
+}));
+const curve = points.slice(1).reduce((path, { x, y }, i) => {
+  const from = points[i]!;
+  const middle = (from.x + x) / 2;
+  return `${path}C${middle} ${from.y} ${middle} ${y} ${x} ${y}`;
+}, `M${points[0]!.x} ${points[0]!.y}`);
 ---
 
 <Plate part="record" class="mt-[-425px] ml-[-530px] h-[850px] w-[1060px] tall:mt-[-400px] tall:ml-[-215px] tall:h-[800px] tall:w-[430px]">
-  <div class="p-[22px] tall:p-[12px]">
-    <div class="relative h-[176px] rounded-[26px] bg-canvas px-[26px] py-[24px] tall:h-[148px] tall:p-[16px]">
-      <div data-part="record-header" class="h-[76px] w-[430px] tall:h-[58px] tall:w-[330px]"></div>
-      <span class="absolute top-[26px] right-[26px] rounded-[7px] bg-success-muted px-[10px] py-[4px] text-[13px] font-medium text-success tall:top-auto tall:right-[14px] tall:bottom-[16px]">
-        {record.stage}
-      </span>
-      <p class="mt-[10px] ml-[6px] text-[14.5px] leading-[1.5]">{record.summary[0]}<br />{record.summary[1]}</p>
+  <div class="p-[26px] tall:p-[14px]">
+    <div class="flex items-center justify-between">
+      <div data-part="record-header" class="h-[76px] w-[440px] tall:h-[58px] tall:w-[330px]"></div>
+      <div class="flex items-center gap-[26px] text-[15px] tall:hidden">
+        <span>WhatsApp</span>
+        <span>Agendar turno</span>
+        <Pill tone="ink" class="h-[44px] px-[20px]"><Icon name="plus" class="text-[16px]" />Nueva consulta</Pill>
+      </div>
     </div>
-    <div class="flex gap-[6px] pt-[14px] pb-[12px] text-[15px] tall:gap-0 tall:py-[10px] tall:text-[14px]">
+    <p class="mt-[12px] ml-[8px] flex items-center gap-[12px] text-[15.5px] text-muted-foreground tall:mt-[10px] tall:text-[14.5px]">
+      {record.contact}
+      <span class="rounded-[7px] bg-success-muted px-[9px] py-[3px] text-[13px] font-medium text-success">{record.stage}</span>
+    </p>
+    <div class="flex gap-[6px] pt-[16px] pb-[14px] text-[15.5px] tall:gap-0 tall:py-[12px] tall:text-[14px]">
       {
         record.tabs.map(({ label, count, active }) => (
-          <span class:list={["rounded-full px-[18px] py-[9px] tall:px-[13px] tall:py-[8px]", active && "bg-black/5 font-medium"]}>
+          <span class:list={["rounded-full px-[18px] py-[10px] tall:px-[13px] tall:py-[8px]", active && "bg-black/5 font-medium"]}>
             {label} {count && <span class="text-muted-foreground">{count}</span>}
           </span>
         ))
       }
     </div>
-    <div class="grid grid-cols-[1.45fr_1fr] gap-[16px] tall:grid-cols-1">
-      <div class={card}>
-        <div class="flex justify-between text-[17px]">
-          <p class="font-semibold">Peso</p>
-          <div class="text-right">
-            <p class="text-[26px] font-semibold tracking-[-0.02em] tabular-nums">{weight.current} <span class="text-[15px] font-normal text-muted-foreground">kg</span></p>
-            <p class="flex items-center justify-end gap-[3px] text-[13px] text-muted-foreground"><Icon name="arrowDown" />{weight.change}</p>
-          </div>
+
+    <div class="relative isolate h-[366px] overflow-hidden rounded-[32px] px-[32px] py-[26px] tall:h-[336px] tall:rounded-[26px] tall:px-[20px] tall:py-[18px]">
+      <div class="bloom grain"></div>
+      <div class="flex">
+        <div class="w-[38%] tall:w-auto">
+          <p class="text-[72px] leading-none font-semibold tracking-[-0.045em] tabular-nums tall:text-[54px]">{weight.current}<span class="ml-[5px] text-[22px] font-medium tracking-[-0.02em]">kg</span></p>
+          <p class="mt-[10px] text-[15px] font-medium">{weight.change}</p>
         </div>
-        <div class="mt-[-6px] flex h-[200px] items-end gap-[22px] tall:gap-[12px]">
-          {
-            weight.history.map(({ value, date, height, latest }) => (
-              <div data-part="weight-bar" class="flex-1 text-center text-[13px] tabular-nums">
-                <p class="mb-[5px] font-semibold">{value}</p>
-                <i
-                  class:list={[
-                    "block origin-bottom rounded-[9px_9px_3px_3px] bg-linear-to-b",
-                    latest ? "from-[oklch(0.56_0.12_var(--hue))] to-brand" : "from-[oklch(0.85_0.06_var(--hue))] to-mint",
-                  ]}
-                  style={`height:${height}px`}
-                />
-                <p class="mt-[7px] text-muted-foreground">{date}</p>
+        <div class="tall:hidden">
+          <p class="mt-[6px] text-[14.5px] text-foreground/75">{consultation.title}</p>
+          <p class="mt-[4px] text-[20px] tracking-[-0.017em]">{consultation.note}</p>
+        </div>
+      </div>
+      <div class="absolute top-[176px] left-[52px] h-[104px] w-[700px] tall:top-[134px] tall:left-[32px] tall:h-[118px] tall:w-[338px]">
+        <svg data-part="weight-curve" class="absolute inset-0 size-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <path d={curve} class="weight-line" />
+        </svg>
+        {
+          points.map(({ x, y, latest }) => (
+            <span data-part="weight-dot" class="absolute" style={`left:${x}%;top:${y}%`}>
+              <i class:list={["absolute mt-[-8px] ml-[-8px] size-[16px] rounded-full", latest ? "weight-dot-latest" : "weight-dot"]} />
+            </span>
+          ))
+        }
+        {
+          points.map(({ x, date, latest }) => (
+            <span
+              class:list={["absolute top-[126px] w-[60px] -translate-x-1/2 text-center text-[13.5px] tabular-nums tall:top-[138px] tall:text-[12.5px]", latest ? "font-semibold" : "text-foreground/70"]}
+              style={`left:${x}%`}
+            >
+              {date}
+            </span>
+          ))
+        }
+      </div>
+      <div class="absolute right-[32px] bottom-[26px] text-right tall:hidden">
+        <p class="text-[13.5px] text-foreground/70">Próximo turno</p>
+        <p class="mt-[2px] text-[17px] font-semibold tracking-[-0.013em]">Jueves, <span data-time>{CHAT_SLOTS[DEFAULT_SLOT]!.time}</span></p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-[56px] px-[8px] pt-[24px] tall:grid-cols-1 tall:gap-0 tall:pt-[10px]">
+      <ul>
+        {
+          summary.map(({ label, title, detail }) => (
+            <li class="mb-[18px] flex items-center justify-between tall:mb-[8px]">
+              <div>
+                <p class="text-[13px] text-muted-foreground">{label}</p>
+                <p class="text-[18px] font-semibold tracking-[-0.017em]">{title}</p>
+                <p class="text-[14px] text-muted-foreground">{detail}</p>
               </div>
-            ))
-          }
-        </div>
-      </div>
-      <div class={card}>
-        <p class="text-[17px] font-semibold">Perímetros</p>
-        <ul class="mt-[8px]">
-          {
-            perimeters.map(({ label, value, width }) => (
-              <li class="py-[9px] text-[15px]">
-                <p class="flex items-baseline justify-between">
-                  {label}
-                  <span class="font-semibold tabular-nums">{value} <span class="text-[0.83em] font-normal text-muted-foreground">cm</span></span>
-                </p>
-                <i class="mt-[7px] block h-[5px] rounded-full bg-secondary">
-                  <i data-part="measure" class="block h-full origin-left rounded-full bg-brand" style={`width:${width}%`} />
-                </i>
-              </li>
-            ))
-          }
-        </ul>
-      </div>
-      <div class={`${card} col-span-full pb-[8px] tall:hidden`}>
-        <p class="text-[17px] font-semibold">Mediciones</p>
-        <table class="mt-[8px] w-full text-right text-[14px] tabular-nums [&_:is(td,th)]:px-[6px] [&_:is(td,th)]:py-[8px] [&_:is(td,th):first-child]:text-left">
-          <thead>
-            <tr>{measurements.columns.map((column) => <th class="text-[13px] font-medium text-muted-foreground">{column}</th>)}</tr>
-          </thead>
-          <tbody>
-            {
-              measurements.rows.map((cells, i) => (
-                <tr class:list={["border-t border-border", i === 0 && "font-semibold"]}>
-                  {cells.map((cell) => <td>{cell}</td>)}
-                </tr>
-              ))
-            }
-          </tbody>
-        </table>
+              <Icon name="chevronRight" class="text-[17px] text-muted-foreground" />
+            </li>
+          ))
+        }
+      </ul>
+      <div class="tall:hidden">
+        <p class="mb-[6px] text-[18px] font-semibold tracking-[-0.017em]">Datos de la paciente</p>
+        {facts.map(([label, value]) => <p class="flex h-[37px] items-center justify-between text-[15px]"><span class="text-muted-foreground">{label}</span>{value}</p>)}
       </div>
     </div>
   </div>

@@ -21,7 +21,7 @@ const badgeTone = { booked: "bg-mint", done: "bg-white", missed: "bg-missed" };
     <div class="flex items-center justify-between tall:hidden">
       <p class="text-[28px] font-semibold tracking-[-0.02em]">{calendar.month}</p>
       <div class="flex gap-[8px] text-[14px]">
-        <Pill class="h-[44px] px-[16px]"><Icon name="filter" class="text-[16px]" />Filtros</Pill>
+        <Pill class="h-[44px] bg-white! px-[16px] shadow-[0_0_0_1px_rgb(0_0_0/0.08)]"><Icon name="filter" class="text-[16px]" />Filtros</Pill>
         <div class="flex items-center rounded-full bg-secondary p-[4px] text-[16px] text-muted-foreground">
           <Icon name="day" class="w-[44px]" />
           <Icon name="week" class="w-[44px]" />
@@ -52,7 +52,7 @@ const badgeTone = { booked: "bg-mint", done: "bg-white", missed: "bg-missed" };
               <>
                 <div
                   data-part="glow"
-                  class="absolute inset-0 z-[-1] rounded-[inherit] bg-mint opacity-0 shadow-[0_0_0_2px_oklch(0.7_0.1_var(--hue)/0.6)]"
+                  class="absolute inset-0 z-[-1] rounded-[inherit] bg-mint opacity-0 shadow-[0_0_0_2px_oklch(0.7_calc(0.1*var(--glow))_var(--hue)/0.6)]"
                 />
                 <div class="relative mt-[4px] h-[92px]">
                   <EventPill event={events[0]!} part="booked-morning" class="absolute inset-x-0 top-0" />
