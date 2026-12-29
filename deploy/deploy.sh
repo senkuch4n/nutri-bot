@@ -53,7 +53,12 @@ main() {
   ls -1t "$backups"/nutribot-*.dump | tail -n +$((keep_backups + 1)) | xargs -r rm --
 
   echo "==> Build"
-  docker compose build --pull web bot
+  docker compose build --pull web bot landing
+
+  # Si el Caddyfile no carga (por ejemplo, LANDING_DOMAIN igual a DOMAIN), caddy no arrancaría y se caería también la app:
+  # se valida antes de tocar la base o los contenedores.
+  echo "==> Caddyfile"
+  docker compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile </dev/null
 
   echo "==> Migraciones"
   docker compose run --rm migrate
@@ -78,6 +83,9 @@ main() {
   # el caddy de nutribot está apagado por deploy/compose.override.yml y el proxy es el de Factum.
   for svc in $(docker compose config --services); do
     grep -qx "$svc" <<<"$running" || { echo "El servicio $svc no está corriendo." >&2; docker compose logs --tail 50 "$svc"; exit 1; }
+    # La página pública se mira por dentro: su dominio puede no tener DNS ni certificado todavía.
+    [[ "$svc" != landing ]] || docker compose exec -T landing wget -q -O /dev/null http://127.0.0.1/ </dev/null ||
+      { echo "La página pública no responde." >&2; docker compose logs --tail 50 landing; exit 1; }
   done
 
   # Limpieza: el deploy ya salió bien, así que si algo de esto falla solo se avisa. La caché de build crece con cada

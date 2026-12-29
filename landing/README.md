@@ -25,7 +25,28 @@ npm test          # lógica pura (vitest)
 - `PUBLIC_SITE_URL`: el dominio de esta página, para el canonical y la imagen de Open Graph. No tiene
   valor por defecto: **hay que definirla al publicar**; sin ella, esas etiquetas no se generan.
 
-Las dos se leen al construir.
+Las dos se leen al construir. En producción las pone `deploy/compose.yml`.
+
+El precio de la página no sale de la base: si cambia el plan que cobra la app (`SubscriptionPlan`), hay que cambiarlo
+también acá.
+
+## Dónde corre
+
+En el mismo servidor que la app, en https://numa.arzium.online. Es el servicio `landing` de `deploy/compose.yml`:
+`Dockerfile` construye el sitio y lo sirve con un Caddy (`Caddyfile` de esta carpeta: un año de caché para `/_astro/`,
+el HTML se revalida y lo que no existe da 404). El Caddy de `deploy/` pone el HTTPS.
+
+- **Precio:** `MONTHLY_PRICE_ARS` en `src/config/site.ts` (y su test), por PR. Sale con el deploy siguiente.
+- **Dominio:** `LANDING_DOMAIN` en `deploy/.env` del servidor, y reconstruir.
+- **Bajarla sin tocar la app:** apagar el servicio `landing` en el servidor.
+
+Los pasos de las dos últimas están en [`deploy/README.md`](../deploy/README.md#página-pública-landing). Para probar la
+imagen:
+
+```bash
+docker build -t numa-landing-prueba .
+docker run --rm -p 8080:80 numa-landing-prueba
+```
 
 ## Dónde está cada cosa
 

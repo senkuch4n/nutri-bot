@@ -1,7 +1,8 @@
 # Producción en el VPS
 
 Desde 2026-11-12 producción usa un VPS propio en vez de Vercel + Neon: Postgres, web, bot y Caddy en Docker Compose.
-URL: https://numa.arzium.com.ar (desde 2026-11-17).
+URL: https://numa.arzium.com.ar (desde 2026-11-17). La página pública sale del mismo servidor, en
+https://numa.arzium.online: ver [Página pública](#página-pública-landing).
 
 **El VPS original (`169.58.151.56`) dejó de responder** (verificado el 2026-12-22). El servidor nuevo es de DonWeb, con
 Ubuntu 26.04, y **Numa todavía no está instalado ahí** (al 2026-12-29). Arranca con la base vacía: ver
@@ -14,8 +15,8 @@ anterior y ya no sirve.
 - Respaldos: `deploy.sh` deja un dump en el VPS antes de cada deploy y `backup.sh` sube uno cifrado a otro lugar todos los
   días (paso 7 de la instalación). Cómo volver atrás: [Restaurar](#restaurar).
 - Solo Caddy publica puertos (80/443). ufw permite 22/80/443; Docker se saltea ufw en los puertos
-  publicados, así que **no** publicar `db` ni `web`.
-- El dominio sale de `DOMAIN` en `.env`. Para pasar a un dominio propio: registro A al VPS, cambiar
+  publicados, así que **no** publicar `db`, `web` ni `landing`.
+- El dominio del panel sale de `DOMAIN` en `.env` (el de la página pública, de `LANDING_DOMAIN`). Para pasar a un dominio propio: registro A al VPS, cambiar
   `DOMAIN` y las URLs de Mercado Pago, `docker compose up -d`, y agregar el dominio en Google OAuth.
 
 ## Instalar en un VPS nuevo (base vacía)
@@ -149,13 +150,14 @@ nano /opt/nutribot/deploy/.env
 
 **3. DNS:** registro A de `numa.arzium.com.ar` a la IP nueva, **antes** de levantar Caddy (lo necesita para sacar
 el certificado). Confirmar con `getent ahostsv4 numa.arzium.com.ar`. El dominio no cambia, así que las URLs
-registradas en Google OAuth y en Mercado Pago siguen siendo las mismas.
+registradas en Google OAuth y en Mercado Pago siguen siendo las mismas. El registro A de `numa.arzium.online` (la
+página pública) puede venir después: sin él solo esa página queda sin certificado, y Caddy reintenta solo.
 
 **4. Primer arranque, a mano y en este orden.** En el servidor. Si algo falla se corta ahí: corregir y volver a pegar.
 
 ```bash
 cd /opt/nutribot/deploy &&
-  docker compose build --pull web bot &&
+  docker compose build --pull web bot landing &&
   docker compose up -d db &&
   docker compose run --rm migrate &&      # usa la imagen del bot: por eso el build va primero
   docker compose up -d
@@ -168,7 +170,7 @@ cd /opt/nutribot/deploy &&
 
 ```bash
 cd /opt/nutribot/deploy
-docker compose ps                                                   # db, web, bot y caddy corriendo
+docker compose ps                                                   # db, web, bot, landing y caddy corriendo
 curl -fsS -o /dev/null -w '%{http_code}\n' https://numa.arzium.com.ar/login   # 200
 docker compose exec -T db psql -U nutri -d nutribot -c 'SELECT id, name FROM "Tenant";'
 docker compose exec -T db psql -U nutri -d nutribot -c 'SELECT mode, code, amount, "trialLength" FROM "SubscriptionPlan";'
@@ -276,10 +278,11 @@ pasa, entra por SSH al VPS y ejecuta `deploy/deploy.sh <sha>`:
 
 1. Pone `/opt/nutribot` en ese commit (tiene que estar en `origin/main`).
 2. `pg_dump` a `/root/backups/nutribot-<fecha>-<sha>.dump` (se guardan los últimos 14).
-3. `docker compose build`, `run --rm migrate` y `up -d`. Si falla el build o la migración, los
-   contenedores viejos siguen corriendo.
-4. Chequea que `https://$DOMAIN/login` responda y que todos los servicios activos del compose estén
-   corriendo (db, web, bot y, si no está apagado, caddy).
+3. `docker compose build` (web, bot y landing), `caddy validate` del `Caddyfile`, `run --rm migrate` y `up -d`. Si
+   falla el build, el `Caddyfile` o la migración, los contenedores viejos siguen corriendo.
+4. Chequea que `https://$DOMAIN/login` responda, que todos los servicios activos del compose estén
+   corriendo (db, web, bot y, si no están apagados, landing y caddy) y que la página pública responda dentro de su
+   contenedor. No pide nada a `numa.arzium.online`: su DNS o su certificado no hacen fallar el deploy.
 5. Si todo salió bien, borra las imágenes sueltas y recorta la caché de build de Docker a 5 GB: las capas recientes
    quedan y el build siguiente sigue siendo rápido. Si falla alguna de las dos limpiezas, solo avisa: el deploy queda OK.
 
@@ -338,7 +341,7 @@ lo cargado después del último respaldo (hasta un día).
      ./backup.sh restic restore latest --tag nutribot --target /root/restaurar
      [ ! -e .env ] || cmp /root/restaurar/deploy.env .env      # si ya hay uno distinto, no lo pisa
      install -m 600 /root/restaurar/deploy.env .env            # reemplaza al paso 2: trae las claves del VPS anterior
-     docker compose build --pull web bot
+     docker compose build --pull web bot landing
      docker compose up -d --wait db
      echo '==> Listo para restaurar /root/restaurar/nutribot.dump' )
    ```
@@ -707,10 +710,53 @@ cd /opt/nutribot/deploy && docker compose ps
 docker compose logs -f web bot caddy
 ```
 
+## Página pública (landing)
+
+`landing/` es un sitio estático (ver [`landing/README.md`](../landing/README.md)). En producción es el servicio `landing`
+del compose: su imagen lo construye y lo sirve con un Caddy propio, sin puertos publicados. El Caddy de siempre lo
+publica en https://numa.arzium.online con su propio certificado. `deploy.sh` lo construye y lo revisa con el resto, así
+que un build de la página que falla corta el deploy entero (la app que está andando no se toca). La app no depende de
+él: con la página caída, sin DNS o sin certificado, el panel sigue igual.
+
+**DNS:** registro A de `numa.arzium.online` a la IP del servidor. Mientras no exista, Caddy no saca ese certificado y
+reintenta solo, cada vez más espaciado; para que no espere, `docker compose restart caddy` (corta unos segundos también
+el panel).
+
+**Cambiar el dominio:** primero el registro A nuevo. Después `LANDING_DOMAIN=<dominio>` en `deploy/.env` (sin `https://`,
+y distinto de `DOMAIN`) y, en el servidor, reconstruir (el dominio queda dentro de las páginas), validar y recrear:
+
+```bash
+cd /opt/nutribot/deploy &&
+  docker compose build landing &&
+  docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile &&
+  docker compose up -d
+```
+
+**Cambiar el precio** o un texto: en el repo (`landing/src/config/site.ts`), por PR; sale con el deploy siguiente. El
+número de la página es independiente del que cobra la app (`SubscriptionPlan`): cambiar los dos.
+
+**Un cambio en `deploy/Caddyfile`** no lo toma solo un `up -d`: `docker compose up -d --force-recreate caddy`.
+
+**Bajar la página sin tocar la app:** en el servidor, agregar a `deploy/compose.override.yml` (no versionado; si ya
+existe, sumar solo las dos líneas bajo su `services:`) y borrar el contenedor:
+
+```yaml
+services:
+  landing: { profiles: [apagado] }
+```
+
+```bash
+cd /opt/nutribot/deploy && docker compose rm -sf landing
+```
+
+Con el perfil, los deploys la siguen construyendo pero no la levantan ni la revisan. Su dominio responde 502. Para
+volver, sacar esas líneas y `docker compose up -d`.
+
 ## VPS compartido con Factum
 
 **Solo aplica al VPS original.** En un VPS nuevo dedicado a Numa no hace falta el `compose.override.yml`: el `caddy`
-de este compose atiende 80/443.
+de este compose atiende 80/443. En el VPS original la página pública no tendría quién la publique: su `caddy` está
+apagado.
 
 Desde el 2026-11-16 el VPS original también corría Factum (`/srv/factum`), y los puertos 80/443 los atendía el
 Caddy de Factum para los dos sitios. En ese VPS había un `deploy/compose.override.yml` **no versionado**

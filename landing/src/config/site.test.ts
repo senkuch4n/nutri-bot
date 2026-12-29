@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildLinks, DEFAULT_APP_URL, formatPesos, MONTHLY_PRICE_ARS, monthlyPrice } from "./site.ts";
+import { buildLinks, DEFAULT_APP_URL, formatPesos, MONTHLY_PRICE_ARS, monthlyPrice, site } from "./site.ts";
 
 describe("precio", () => {
   it("se escribe con punto de miles y el signo pegado", () => {
-    expect(MONTHLY_PRICE_ARS).toBe(50000);
-    expect(monthlyPrice).toBe("$50.000");
+    expect(MONTHLY_PRICE_ARS).toBe(60000);
+    expect(monthlyPrice).toBe("$60.000");
+    expect(site.description).toContain("$60.000 por mes");
   });
 
   it.each([

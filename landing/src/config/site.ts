@@ -1,5 +1,5 @@
 /** Precio y links de la landing. Es el único lugar donde se cambian. */
-export const MONTHLY_PRICE_ARS = 50_000;
+export const MONTHLY_PRICE_ARS = 60_000;
 
 /** El panel publicado. Se reemplaza con la variable pública PUBLIC_APP_URL al construir. */
 export const DEFAULT_APP_URL = "https://numa.arzium.com.ar";
