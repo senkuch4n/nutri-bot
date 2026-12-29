@@ -7,7 +7,6 @@ import {
   servicesForAi,
 } from "./bot-ai-tools";
 import { formatPrice } from "./format";
-import { PAYMENT_METHODS } from "./payment-methods";
 
 const BA = "America/Argentina/Buenos_Aires";
 
@@ -29,6 +28,12 @@ describe("BOT_AI_TOOLS", () => {
       expect(t.description.length).toBeGreaterThan(20);
     }
     expect(BOT_AI_TOOLS[1]!.inputSchema.required).toEqual(["servicio"]);
+  });
+
+  it("ninguna tool promete datos de pago", () => {
+    for (const t of BOT_AI_TOOLS) {
+      expect(t.description).not.toMatch(/medios de pago|tarjeta|cuota|recargo|inter[eé]s/i);
+    }
   });
 });
 
@@ -132,7 +137,6 @@ describe("clinicInfoForAi", () => {
     expect(clinicInfoForAi(base)).toEqual({
       nutricionista: "Lic. Daiana Ponce",
       obrasSociales: ["OSDE", "Swiss Medical", "IOMA"],
-      mediosDePago: PAYMENT_METHODS,
       moneda: "ARS",
       horarioMensajes: "de 9:00 a 22:00",
       ahoraFueraDeHorario: true,

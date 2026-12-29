@@ -78,13 +78,13 @@ export function BotAiForm({
             className="mt-2"
             aria-describedby={`${helpId} ${countId}`}
             aria-invalid={tooLong || undefined}
-            placeholder="Ej.: Atiendo en Av. Siempre Viva 123, consultorio 4. Acepto efectivo, transferencia, débito y crédito en 1 cuota con 10% de recargo. Para cancelar, avisá con 24 h de anticipación."
+            placeholder="Ej.: Atiendo en Av. Siempre Viva 123, consultorio 4. Para cancelar, avisá con 24 h de anticipación."
             value={values.botAiInfo}
             onChange={(e) => set("botAiInfo", e.currentTarget.value)}
           />
           <div className="mt-1.5 flex items-start justify-between gap-4">
             <p id={helpId} className="text-footnote text-muted-foreground">
-              Dirección, medios de pago, cuotas, política de cancelación. No pongas datos de pacientes.
+              Dirección, política de cancelación, preguntas frecuentes. No pongas datos de pacientes.
             </p>
             <p
               id={countId}

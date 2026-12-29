@@ -421,7 +421,7 @@ export async function registerManualPayment(
 }
 
 /** Bloquea los pagos y después el turno: el mismo orden que la conciliación y el vencimiento. */
-async function lockAppointmentForPayment(tx: Prisma.TransactionClient, t: TenantRef, appointmentId: string) {
+export async function lockAppointmentForPayment(tx: Prisma.TransactionClient, t: TenantRef, appointmentId: string) {
   await tx.$queryRaw`SELECT id FROM "Payment" WHERE "appointmentId" = ${appointmentId}
     AND EXISTS (SELECT 1 FROM "Appointment" WHERE id = "Payment"."appointmentId" AND "tenantId" = ${t.tenantId})
     ORDER BY id FOR UPDATE`;
