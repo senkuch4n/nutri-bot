@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PAYMENT_METHODS, messages } from "@nutri-bot/core";
+import { BOT_AI_SYSTEM_PROMPT, BOT_AI_TOOLS, messages } from "@nutri-bot/core";
 
 const mocks = vi.hoisted(() => ({
   getTenantProfessional: vi.fn(),
@@ -247,16 +247,7 @@ describe("runBotAiTool", () => {
     const r = await runBotAiTool({ ...base, name: "datos_consultorio", input: {} });
     expect(r.isError).toBe(false);
     const parsed = JSON.parse(r.content);
-    expect(parsed.mediosDePago).toEqual(PAYMENT_METHODS);
-    expect(parsed.mediosDePago).toEqual([
-      "Tarjeta de débito",
-      "Tarjeta de crédito",
-      "Crédito: únicamente en 1 cuota con 10% de interés",
-    ]);
-    const prices = messages.pricesMessage("Consulta: $ 25.000", PRO.acceptedInsurances);
-    for (const method of parsed.mediosDePago) {
-      expect(prices).toContain(`• ${method}`);
-    }
+    expect(parsed).not.toHaveProperty("mediosDePago");
     expect(parsed.informacionAdicional).toBe("Av. Siempre Viva 123");
     expect(parsed.nutricionista).toBe("Lic. Daiana Ponce");
     expect(mocks.getTenantProfessional).toHaveBeenCalledWith("tenant-a");
@@ -268,6 +259,25 @@ describe("runBotAiTool", () => {
       afterHours: { enabled: false, start: "22:00", end: "09:00" },
     });
     expect(JSON.parse(day.content).ahoraFueraDeHorario).toBe(false);
+  });
+
+  it("ni las tools, ni el prompt, ni la lista de precios traen condiciones de pago", async () => {
+    mocks.prisma.service.findMany.mockResolvedValue([SERVICE]);
+    mocks.prisma.appointment.findMany.mockResolvedValue([]);
+    mocks.getAvailableSlotsForService.mockResolvedValue([]);
+    const outputs = [
+      messages.pricesMessage("Consulta: $ 25.000", PRO.acceptedInsurances),
+      BOT_AI_SYSTEM_PROMPT,
+      JSON.stringify(BOT_AI_TOOLS),
+    ];
+    for (const t of BOT_AI_TOOLS) {
+      const r = await runBotAiTool({ ...base, name: t.name, input: { servicio: "svc-1" } });
+      expect(r.isError, t.name).toBe(false);
+      outputs.push(r.content);
+    }
+    for (const out of outputs) {
+      expect(out).not.toMatch(/tarjeta de (d[eé]bito|cr[eé]dito)|cr[eé]dito:?\s*[uú]nicamente|1 cuota con 10\s?%|10\s?% de inter[eé]s/i);
+    }
   });
 
   it("un tenantId en el input de la IA no cambia ningún where (D-c1 b)", async () => {

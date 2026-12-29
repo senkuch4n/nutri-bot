@@ -1,24 +1,25 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { pricesMessage } from "./messages";
-import { PAYMENT_METHODS } from "./payment-methods";
 import { reasonForAlert } from "./booking-reason";
 import { formatDateTime, formatPrice } from "./format";
 import * as messages from "./messages";
 
 describe("pricesMessage", () => {
+  const head = "💲 *Precios*\n\nConsulta: $ 25.000";
+  const tail = "\n\nEscribí *menú* para volver.";
+
   it.each([undefined, null, "", "OSDE, IOMA"])(
-    "includes payment methods with insurances %s",
+    "no menciona medios de pago, con obras sociales %s",
     (insurances) => {
+      const insuranceBlock = insurances ? "\n\n🏥 Obras sociales:\n• OSDE\n• IOMA" : "";
+
       const message = pricesMessage("Consulta: $ 25.000", insurances);
 
+      expect(message).toBe(`${head}${insuranceBlock}${tail}`);
       expect(message).toContain("Consulta: $ 25.000");
-      expect(message).toContain("💳 Medios de pago:");
-      expect(message).toContain("Tarjeta de débito");
-      expect(message).toContain("Tarjeta de crédito");
-      expect(message).toContain("únicamente en 1 cuota con 10% de interés");
-      for (const method of PAYMENT_METHODS) {
-        expect(message).toContain(`• ${method}`);
-      }
       expect(message).toContain("Escribí *menú* para volver.");
       if (insurances) {
         expect(message).toContain("🏥 Obras sociales:\n• OSDE\n• IOMA");
@@ -27,6 +28,27 @@ describe("pricesMessage", () => {
       }
     },
   );
+});
+
+// Hasta que cada consultorio cargue los suyos (HU-037), ningún texto del bot puede traer las condiciones
+// de pago de un consultorio en particular.
+describe("condiciones de pago fijas", () => {
+  const FIXED_TERMS = /tarjeta de (d[eé]bito|cr[eé]dito)|cr[eé]dito:?\s*[uú]nicamente|1 cuota con 10\s?%|10\s?% de inter[eé]s/i;
+  const coreSrc = fileURLToPath(new URL(".", import.meta.url));
+  const roots = [coreSrc, join(coreSrc, "../../db/domain"), join(coreSrc, "../../../apps/bot/src")];
+
+  it("no están en el código que arma mensajes, prompts ni herramientas del bot", () => {
+    const files = roots.flatMap((dir) =>
+      readdirSync(dir, { recursive: true, encoding: "utf8" })
+        .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+        .map((name) => join(dir, name)),
+    );
+    for (const name of ["messages.ts", "bot-ai.ts", "bot-ai-tools.ts", "botAi.ts", "conversation.ts"]) {
+      expect(files.some((file) => file.endsWith(`/${name}`))).toBe(true);
+    }
+
+    expect(files.filter((file) => FIXED_TERMS.test(readFileSync(file, "utf8")))).toEqual([]);
+  });
 });
 
 const startsAt = new Date("2026-10-12T13:00:00Z");
