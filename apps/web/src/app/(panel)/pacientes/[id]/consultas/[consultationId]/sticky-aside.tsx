@@ -9,7 +9,7 @@ const GAP_PX = 24;
 
 /**
  * Columna lateral de la consulta (HU-017c-3): desde 1280 px acompaña al scroll (sticky) **solo si** su
- * alto entra en la ventana; si no, queda estática (un sticky más alto que la ventana esconde su final).
+ * alto entra en la ventana (o en el modal); si no, queda estática (un sticky más alto que la ventana esconde su final).
  * Se mide con `ResizeObserver` (cambia al abrir el formulario de plan o escribir notas) e `innerHeight`.
  */
 export function StickyAside({ label, children }: { label: string; children: ReactNode }) {
@@ -20,7 +20,10 @@ export function StickyAside({ label, children }: { label: string; children: Reac
     const el = ref.current;
     if (!el) return;
     const mql = window.matchMedia(XL);
-    const check = () => setSticky(mql.matches && el.offsetHeight + GAP_PX * 2 <= window.innerHeight);
+    // En el modal de la ficha, lo que scrollea es el cuerpo del diálogo, más bajo que la ventana.
+    const scroller = el.closest<HTMLElement>("[data-morph-scroll-body]");
+    const check = () =>
+      setSticky(mql.matches && el.offsetHeight + GAP_PX * 2 <= (scroller?.clientHeight ?? window.innerHeight));
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
