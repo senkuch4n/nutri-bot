@@ -1,0 +1,23 @@
+---
+import { people, type PersonId } from "../../data/people.ts";
+
+interface Props {
+  person: PersonId;
+  /** El tamaño, como utilidad: `size-[42px]`. */
+  class?: string;
+  part?: string;
+  grain?: boolean;
+}
+
+const { person, class: className = "size-[28px]", part, grain = true } = Astro.props;
+const { initials, palette } = people[person];
+const [x1, y1, x2, y2, warm, cool] = palette;
+---
+
+<span
+  class:list={["avatar", { grain }, className]}
+  data-part={part}
+  style={`--x1:${x1}%;--y1:${y1}%;--x2:${x2}%;--y2:${y2}%;--warm:${warm};--cool:${cool}`}
+>
+  <span>{initials}</span>
+</span>

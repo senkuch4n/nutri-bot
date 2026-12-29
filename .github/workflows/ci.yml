@@ -27,3 +27,23 @@ jobs:
         run: ./ops/harness/verify.sh
       - run: npm run typecheck
       - run: npm run test
+
+  # La página pública no es un workspace: tiene su lockfile y pide Node 22.23.4 o más nuevo. Va en un job aparte,
+  # en paralelo, para no alargar el de arriba.
+  landing:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: landing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          check-latest: true # el 22 que trae la máquina puede ser anterior a 22.23.4
+          cache: npm
+          cache-dependency-path: landing/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build

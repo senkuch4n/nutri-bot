@@ -1,0 +1,50 @@
+---
+/** El cierre: debajo de la película, de noche, la firma de Arzium. El violeta vive solo acá. */
+import { Image } from "astro:assets";
+import wordmark from "../../assets/arzium-wordmark.webp";
+import { studio } from "../../config/site.ts";
+import { closing } from "../../data/closing.ts";
+import Words from "../scenes/Words.astro";
+import Icon from "./Icon.astro";
+
+const year = new Date().getFullYear();
+---
+
+<footer class="closing" data-closing>
+  <div class="mx-auto flex w-full max-w-[1880px] flex-1 flex-col px-10 tall:px-5">
+    <div data-closing-copy class="pt-u-104 tall:pt-u-64">
+      <div class="max-w-u-1240 text-u-72 leading-[1.03] font-semibold tracking-[-0.045em] text-balance text-statement tall:max-w-none tall:text-u-35 tall:leading-[1.05]">
+        <h2 class="text-balance text-foreground"><Words phrase={closing.title} /></h2>
+        <p class="text-balance"><Words phrase={closing.text} /></p>
+      </div>
+      <a
+        href={studio.url}
+        target="_blank"
+        rel="noopener"
+        data-word
+        class="group mt-u-32 inline-flex min-h-[50px] items-center gap-2.5 rounded-full bg-violet px-[26px] text-body-lg font-medium text-white transition-[background-color] duration-150 hover:bg-violet-hover tall:mt-u-24"
+      >
+        {closing.cta}
+        <Icon name="arrowOut" class="transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none" />
+        <span class="sr-only">(se abre en otra pestaña)</span>
+      </a>
+    </div>
+
+    <div class="closing-wordmark" data-wordmark>
+      <Image src={wordmark} alt={`<${studio.name.toLowerCase()}/>`} width={480} height={96} loading="eager" class="h-auto w-full" />
+      <canvas aria-hidden="true"></canvas>
+    </div>
+
+    <div class="flex items-center justify-between gap-x-8 gap-y-1 pb-5 text-callout text-statement tall:flex-col tall:items-start tall:pb-4">
+      <p class="closing-comment font-mono text-[0.8125rem]">{closing.comment}</p>
+      <div class="flex flex-wrap items-center gap-x-1 tall:-ml-3">
+        <nav aria-label="Pie" class="flex flex-wrap">
+          {closing.links.map(({ label, href }) => (
+            <a href={href} class="inline-flex min-h-11 items-center px-3 underline-offset-4 hover:text-foreground hover:underline">{label}</a>
+          ))}
+        </nav>
+        <p class="px-3 py-2">© {year} {studio.name}</p>
+      </div>
+    </div>
+  </div>
+</footer>

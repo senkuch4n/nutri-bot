@@ -60,6 +60,24 @@ services:
       - whatsapp-auth:/app/.whatsapp-auth
       - whatsapp-auth-sessions:/app/.whatsapp-auth.sessions
 
+  # La página pública (landing/): archivos estáticos, sin base ni secretos y sin puertos publicados. Nada de la app
+  # depende de ella. Sus dos URLs quedan dentro de las páginas: al cambiarlas hay que reconstruirla.
+  landing:
+    build:
+      context: ../landing
+      args:
+        PUBLIC_SITE_URL: https://${LANDING_DOMAIN:-numa.arzium.online}
+        PUBLIC_APP_URL: https://${DOMAIN}
+    image: nutribot-landing
+    restart: unless-stopped
+    logging: *logging
+    # Arranca al final: si no puede arrancar, `up -d` falla, pero la app ya quedó levantada. Sin esto, ese error la deja
+    # parada. Solo espera a que arranquen. `required: false`: en el VPS compartido con Factum caddy está apagado.
+    depends_on:
+      web: { condition: service_started }
+      bot: { condition: service_started }
+      caddy: { condition: service_started, required: false }
+
   # Migraciones: usa la imagen del bot (la de la web es standalone, sin la CLI de Prisma).
   migrate:
     image: nutribot-bot
@@ -77,6 +95,7 @@ services:
     logging: *logging
     environment:
       DOMAIN: ${DOMAIN}
+      LANDING_DOMAIN: ${LANDING_DOMAIN:-numa.arzium.online}
     ports:
       - "80:80"
       - "443:443"

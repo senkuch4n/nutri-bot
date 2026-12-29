@@ -1,0 +1,24 @@
+# Servidor de la página dentro de su contenedor. Solo lo ve el Caddy de deploy/, que pone el HTTPS y comprime.
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	root * /srv
+
+	# Lo que Astro deja en /_astro/ lleva un hash en el nombre: si cambia, cambia el nombre. Solo si el archivo
+	# existe, para que un 404 no quede guardado un año.
+	@hasheado {
+		path /_astro/*
+		file
+	}
+	header @hasheado Cache-Control "public, max-age=31536000, immutable"
+
+	# El HTML se vuelve a validar siempre: así un deploy se ve enseguida.
+	@resto not path /_astro/*
+	header @resto Cache-Control "no-cache"
+
+	# Sin página de respaldo: una ruta que no existe responde 404.
+	file_server
+}

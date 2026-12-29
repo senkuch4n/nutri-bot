@@ -1,0 +1,25 @@
+---
+/**
+ * El texto de una escena como una sola frase grande: el título en tinta y, en el mismo párrafo y al
+ * mismo tamaño, lo que lo explica en gris.
+ */
+import type { Phrase } from "../../data/statement.ts";
+import Words from "./Words.astro";
+
+interface Props {
+  title: Phrase;
+  text: Phrase;
+  /** El título ocupa sus propias líneas en pantallas anchas. */
+  split?: boolean;
+  /** Tamaño y ancho en pantallas anchas. */
+  class: string;
+}
+
+const { title, text, split = false, class: className } = Astro.props;
+const flow = split ? "block text-balance tall:inline" : "inline";
+---
+
+<div class:list={["font-semibold tracking-[-0.042em] text-balance text-statement", className, "tall:text-u-35 tall:leading-[1.05] tall:tracking-[-0.038em]"]}>
+  <h2 class:list={["text-foreground", flow]}><Words phrase={title} /></h2>{" "}
+  <p class={flow}><Words phrase={text} /></p>
+</div>

@@ -1,0 +1,47 @@
+---
+import SiteFooter from "../components/shared/SiteFooter.astro";
+import SiteHeader from "../components/shared/SiteHeader.astro";
+import Stage from "../components/Stage.astro";
+import AssistantScene from "../components/scenes/AssistantScene.astro";
+import BroadcastScene from "../components/scenes/BroadcastScene.astro";
+import DepositScene from "../components/scenes/DepositScene.astro";
+import DesignsScene from "../components/scenes/DesignsScene.astro";
+import DirectoryScene from "../components/scenes/DirectoryScene.astro";
+import HeroScene from "../components/scenes/HeroScene.astro";
+import PaymentsScene from "../components/scenes/PaymentsScene.astro";
+import PlanScene from "../components/scenes/PlanScene.astro";
+import PriceScene from "../components/scenes/PriceScene.astro";
+import RecordScene from "../components/scenes/RecordScene.astro";
+import TemplatesScene from "../components/scenes/TemplatesScene.astro";
+import ThemesScene from "../components/scenes/ThemesScene.astro";
+import Base from "../layouts/Base.astro";
+---
+
+<Base>
+  <a href="#contenido" class="fixed top-[-60px] left-4 z-60 rounded-full bg-ink px-[18px] py-3 text-white focus:top-2.5">Ir al contenido</a>
+  <SiteHeader />
+  <main id="contenido" tabindex="-1" class="outline-none">
+    <!-- El orden de las escenas es el de SCENE en scripts/timeline.ts. -->
+    <div class="film" data-film>
+      <Stage />
+      <HeroScene />
+      <DepositScene />
+      <PaymentsScene />
+      <DirectoryScene />
+      <RecordScene />
+      <PlanScene />
+      <TemplatesScene />
+      <DesignsScene />
+      <AssistantScene />
+      <BroadcastScene />
+      <ThemesScene />
+      <PriceScene />
+    </div>
+  </main>
+  <SiteFooter />
+  <p class="sr-only" role="status" data-status></p>
+</Base>
+
+<script>
+  import "../scripts/main.ts";
+</script>

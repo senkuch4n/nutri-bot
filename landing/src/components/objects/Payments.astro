@@ -1,0 +1,135 @@
+---
+import { payments } from "../../data/panel.ts";
+import { people } from "../../data/people.ts";
+import Avatar from "../shared/Avatar.astro";
+import Icon from "../shared/Icon.astro";
+import PanelShell from "../shared/PanelShell.astro";
+import Pill from "../shared/Pill.astro";
+import Plate from "../shared/Plate.astro";
+
+const { collected, pending, comparison, months, awaiting, toCollect, history } = payments;
+const card = "rounded-[28px] border border-black/5 bg-panel px-[24px] py-[22px]";
+const chip = "rounded-full bg-white/72 px-[14px] py-[6px] text-[14px] font-medium";
+const row = "flex h-[62px] items-center gap-[13px]";
+---
+
+<Plate part="payments" class="mt-[-450px] ml-[-740px] h-[900px] w-[1480px] tall:mt-[-430px] tall:ml-[-215px] tall:h-[860px] tall:w-[430px]">
+  <PanelShell active="Pagos" class="px-[26px] py-[24px] tall:px-[16px] tall:py-[18px]">
+    <div class="mb-[18px] flex h-[44px] items-center gap-[8px] text-[14px] tall:mb-[14px]">
+      <p class="mr-[10px] text-[28px] font-medium tracking-[-0.021em]">Pagos</p>
+      <Pill class="size-[40px] justify-center"><Icon name="arrowLeft" class="text-[16px]" /></Pill>
+      <span class="w-[96px] text-center font-medium">Febrero</span>
+      <Pill class="size-[40px] justify-center opacity-35"><Icon name="arrowRight" class="text-[16px]" /></Pill>
+      <span class="ml-auto flex h-[44px] w-[250px] items-center gap-[10px] rounded-full bg-field px-[16px] text-muted-foreground tall:hidden">
+        <Icon name="search" class="text-[18px]" />Paciente o servicio
+      </span>
+      <Pill tone="ink" class="h-[40px] px-[16px] tall:ml-auto tall:w-[40px] tall:justify-center tall:px-0">
+        <Icon name="plus" class="text-[16px]" /><span class="tall:hidden">Registrar pago</span>
+      </Pill>
+    </div>
+
+    <div class="grid grid-cols-[3fr_2fr] gap-[16px] tall:grid-cols-1 tall:gap-[12px]">
+      <div class="flex h-[248px] overflow-hidden rounded-[28px] bg-trough tall:h-[234px] tall:flex-col">
+        <div class="relative isolate flex flex-[98] flex-col items-start overflow-hidden rounded-[28px] p-[28px] tall:flex-1 tall:px-[20px] tall:py-[18px]">
+          <div class="bloom grain"></div>
+          <span class={chip}>Cobrado</span>
+          <p class="relative mt-auto h-[66px] self-stretch text-[60px] leading-[1.1] font-medium tracking-[-0.035em] tabular-nums tall:h-[50px] tall:text-[44px]">
+            <span class="absolute top-0 left-0" data-part="total-before">{collected.before}</span>
+            <span class="absolute top-0 left-0" data-part="total-after">{collected.after}</span>
+          </p>
+          <span class="text-[14px] text-foreground/80">de {collected.expected}</span>
+        </div>
+        <div class="flex flex-[63] flex-col items-end justify-between p-[28px] text-right tall:flex-none tall:flex-row tall:items-center tall:px-[20px] tall:py-[10px]">
+          <span class={chip}>Por cobrar</span>
+          <div>
+            <p class="text-[32px] font-medium tracking-[-0.02em] tall:text-[21px]">{pending.total}</p>
+            <p class="text-[14px] text-muted-foreground">{pending.detail}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class={`${card} flex h-[248px] flex-col text-[19px] tracking-[-0.017em] tall:hidden`}>
+        <p class="text-muted-foreground">{comparison.title}</p>
+        <p class="font-medium">{comparison.value}</p>
+        <div class="flex flex-1 gap-[10px] pt-[14px]">
+          {
+            months.map((month) => (
+              <div
+                class:list={[
+                  "flex flex-1 flex-col items-center justify-end gap-[6px] text-[12px]",
+                  "current" in month ? "font-semibold text-brand" : "text-muted-foreground",
+                ]}
+              >
+                <i class="flex max-h-[90px] w-full items-end overflow-hidden rounded-[12px] bg-[oklch(0.91_calc(0.03*var(--glow))_var(--hue))]" style={`height:${month.expected}%`}>
+                  <i
+                    class:list={["w-full rounded-[12px]", "current" in month ? "bg-brand" : "bg-[oklch(0.76_calc(0.07*var(--glow))_var(--hue))]"]}
+                    style={`height:${month.collected}%`}
+                  />
+                </i>
+                <span>{month.label}</span>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+
+      <div class={`${card} text-[14px] tall:hidden`}>
+        <div class="mb-[12px] flex items-center justify-between">
+          <p class="text-[22px] font-medium tracking-[-0.018em]">Por cobrar</p>
+          <Pill tone="soft" class="px-[18px] py-[9px]">Cobrar todos</Pill>
+        </div>
+        <div class="mb-[8px] flex h-[66px] items-center gap-[13px] rounded-[20px] bg-[#f3f3f5] px-[12px]">
+          <Avatar person={awaiting.person} class="size-[42px]" />
+          <div class="flex-1">
+            <p class="font-medium">{people[awaiting.person].name}</p>
+            <p class="text-[13px] text-muted-foreground">{awaiting.detail}</p>
+          </div>
+          <span class="text-[13px] text-muted-foreground">{awaiting.due}</span>
+          <span class="rounded-full bg-white px-[16px] py-[10px] font-medium shadow-[0_1px_3px_rgb(0_0_0/0.08)]">Registrar seña</span>
+        </div>
+        <ul>
+          {
+            toCollect.map(({ person, detail, amount }) => (
+              <li class={row}>
+                <Avatar person={person} class="size-[42px]" />
+                <div class="flex-1">
+                  <p class="font-medium">{people[person].name}</p>
+                  <p class="text-[13px] text-muted-foreground">{detail}</p>
+                </div>
+                <span class="font-medium tabular-nums">{amount}</span>
+                <Pill tone="soft" class="px-[18px] py-[9px]">Cobrar</Pill>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+
+      <div class={`${card} text-[14px] tall:px-[18px] tall:pt-[16px]`}>
+        <p class="mb-[12px] text-[22px] font-medium tracking-[-0.018em]">Cobrado</p>
+        {
+          history.map(({ day, total, rows }) => (
+            <>
+              <p class="mt-[12px] mb-[2px] flex justify-between text-[13px] text-muted-foreground">
+                <span class="font-medium">{day}</span>
+                <span>{total}</span>
+              </p>
+              <ul>
+                {rows.map(({ person, detail, amount, automatic, target }) => (
+                  <li class={row} data-part={target && "payment-row"}>
+                    <Avatar person={person} class="size-[42px]" />
+                    <div class="flex-1">
+                      <p class="font-medium">{people[person].name}</p>
+                      <p class="text-[13px] text-muted-foreground">{detail}</p>
+                    </div>
+                    {automatic && <Icon name="bolt" class="text-[16px] text-brand" />}
+                    <span class="font-medium tabular-nums">{amount}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ))
+        }
+      </div>
+    </div>
+  </PanelShell>
+</Plate>

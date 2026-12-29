@@ -1,0 +1,23 @@
+---
+import { Image } from "astro:assets";
+import mark from "../../assets/numa-mark.png";
+
+interface Props {
+  size: number;
+  /** La marca del encabezado se carga de entrada; las del escenario, cuando hagan falta. */
+  eager?: boolean;
+  class?: string;
+}
+
+const { size, eager = false, class: className } = Astro.props;
+---
+
+<span class:list={["numa-mark flex-none", className]} style={`--mark:url("${mark.src}")`}><Image
+  src={mark}
+  alt=""
+  width={size}
+  height={size}
+  densities={size > 64 ? undefined : [1, 2]}
+  loading={eager ? "eager" : "lazy"}
+  class="block"
+/></span>

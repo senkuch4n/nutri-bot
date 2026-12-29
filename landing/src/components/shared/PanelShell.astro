@@ -1,0 +1,53 @@
+---
+import { navigation, type Section } from "../../data/panel.ts";
+import { people } from "../../data/people.ts";
+import Avatar from "./Avatar.astro";
+import Icon from "./Icon.astro";
+import Mark from "./Mark.astro";
+
+interface Props {
+  /** Con sección activa se dibuja la barra lateral; sin ella, solo el espacio de trabajo. */
+  active?: Section;
+  class?: string;
+}
+
+const { active, class: className } = Astro.props;
+---
+
+<div class="absolute inset-0 flex bg-white p-[10px] tall:p-[8px]">
+  {
+    active && (
+      <div class="flex w-[226px] flex-col px-[8px] py-[8px] text-[14px] tall:hidden">
+        <div class="flex items-center gap-[10px] px-[6px] pt-[8px] pb-[18px] text-[18px] font-semibold tracking-[-0.013em]">
+          <Mark size={34} />
+          <span>Numa</span>
+        </div>
+        {navigation.map(({ title, items }) => (
+          <>
+            {title && <p class="px-[12px] pt-[14px] pb-[6px] text-[12.5px] text-muted-foreground">{title}</p>}
+            <ul>
+              {items.map(({ icon, label, badge }) => (
+                <li
+                  class:list={[
+                    "mb-[2px] flex h-[36px] items-center gap-[12px] rounded-[13px] px-[12px]",
+                    label === active ? "bg-brand-soft font-semibold" : "text-muted-vibrant",
+                  ]}
+                >
+                  <Icon name={icon} class="text-[18px]" />
+                  <span>{label}</span>
+                  {badge && <span class="ml-auto rounded-full bg-brand-soft px-[7px] text-[11px]/[20px] font-semibold text-brand">{badge}</span>}
+                </li>
+              ))}
+            </ul>
+          </>
+        ))}
+        <div class="mt-auto flex items-center gap-[10px] px-[6px] py-[6px] font-semibold">
+          <Avatar person="lucia" class="size-[34px]" />
+          <span>{people.lucia.name}</span>
+          <Icon name="settings" class="ml-auto text-[17px] text-muted-foreground" />
+        </div>
+      </div>
+    )
+  }
+  <div class:list={["min-w-0 flex-1", className]}><slot /></div>
+</div>

@@ -1,0 +1,17 @@
+---
+/** Botón dibujado dentro de las pantallas del panel: es parte de la imagen, no un control. */
+interface Props {
+  tone?: "ink" | "neutral" | "soft" | "glass";
+  class?: string;
+}
+
+const tones = {
+  ink: "bg-foreground text-white",
+  neutral: "bg-secondary",
+  soft: "bg-brand-soft text-brand",
+  glass: "bg-white/80",
+};
+const { tone = "neutral", class: className } = Astro.props;
+---
+
+<span class:list={["flex items-center gap-[7px] rounded-full font-medium whitespace-nowrap", tones[tone], className]}><slot /></span>
