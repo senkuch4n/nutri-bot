@@ -76,10 +76,10 @@ export function LogoForm({
             alt="Logo actual"
             width={64}
             height={64}
-            className="size-16 rounded-md border bg-white object-contain p-1"
+            className="size-16 rounded-[1rem] border bg-white object-contain p-1"
           />
         ) : (
-          <div className="flex size-16 flex-col items-center justify-center gap-1 rounded-md border border-dashed text-footnote text-muted-foreground">
+          <div className="flex size-16 flex-col items-center justify-center gap-1 rounded-[1rem] border border-dashed border-input bg-card text-footnote text-muted-foreground">
             <ImageIcon className="size-5" aria-hidden />
             {T.noLogo}
           </div>
@@ -99,10 +99,10 @@ export function LogoForm({
           inputLabel="Archivo del logo"
           disabled={pending}
           onChange={(file) => setChosen(file !== null)}
-          previewClassName="size-24 rounded-md border bg-white object-contain p-1"
+          previewClassName="size-24 rounded-[1rem] border bg-white object-contain p-1"
         />
         {chosen ? (
-          <Button type="submit" loading={pending} disabled={removing}>
+          <Button type="submit" className="rounded-full px-5" loading={pending} disabled={removing}>
             {pending ? T.uploadingLogo : T.uploadLogo}
           </Button>
         ) : null}

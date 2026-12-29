@@ -5,6 +5,7 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import { MessageCircle, Settings } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover";
 import type { BotShellStatus } from "@/lib/shell";
+import { setSettingsOrigin } from "@/lib/settings-route";
 import { cn } from "@/lib/utils";
 import { AccountAvatar } from "./account-avatar";
 import { settingsItem, sidebarItemClass } from "./nav-config";
@@ -124,6 +125,7 @@ export function SidebarAccount({
           aria-label={settingsItem.label}
           aria-current={settingsActive ? "page" : undefined}
           onClick={(e) => {
+            setSettingsOrigin(e.currentTarget);
             markPending(settingsItem.href, e);
             onNavigate?.();
           }}

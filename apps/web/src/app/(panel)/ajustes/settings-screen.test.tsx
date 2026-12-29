@@ -45,6 +45,8 @@ vi.mock("@/components/grouped-list", () => ({ GroupedList: UI.GroupedList, Group
 vi.mock("@/components/ui", () => ({ Alert: UI.Alert, Button: Null, ButtonLink: Null }));
 vi.mock("../pacientes/[id]/detail-disclosure", () => ({ DetailDisclosure: UI.DetailDisclosure }));
 vi.mock("./after-hours-form", () => ({ AfterHoursForm: Null }));
+vi.mock("./settings-topic", () => ({ SETTINGS_PILL: "", SETTINGS_PILL_SOFT: "", SettingsNotice: Null, SettingsTopic: Null, SettingsList: Null }));
+vi.mock("./appearance-section", () => ({ AppearanceSection: Null }));
 vi.mock("./ajustes-tabs", () => ({ AjustesTabs: Null }));
 vi.mock("./bot-ai-form", () => ({ BotAiForm: Null }));
 vi.mock("./bot-toggle", () => ({ BotToggle: Null }));
@@ -57,7 +59,7 @@ vi.mock("./signature-form", () => ({ SignatureForm: SigForm }));
 vi.mock("./signature-identity-form", () => ({ SignatureIdentityForm: Null }));
 vi.mock("./team-section", () => ({ TeamSection: Null }));
 
-import AjustesPage from "./page";
+import AjustesPage from "./settings-screen";
 
 const ctx = (role: "OWNER" | "STAFF") => ({
   userId: "u-1", tenantId: "tenant-a", agendaId: "agenda-a", professionalId: 1,

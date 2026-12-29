@@ -6,12 +6,13 @@ import { useSearchParams } from "next/navigation";
 import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
 import { GOOGLE_CALENDAR_TEXT as G, SETTINGS_TEXT as T, type GoogleCalendarCallbackResult } from "@nutri-bot/core";
 import { useConfirm } from "@/components/confirm";
-import { Alert, Button, FormError, Input } from "@/components/ui";
+import { Alert, Button, FormError, Input, cn } from "@/components/ui";
 import { fades } from "@/lib/motion";
 import { notify } from "@/lib/notify";
 import { replaceUrlInRouter } from "@/lib/patient-tab-route";
 import { connectGoogleCalendarAction, disconnectGoogleAction, saveGoogleCalendarIdAction } from "./actions";
-import { useSettingsForm } from "./settings-ui";
+import { SETTINGS_PILL, SETTINGS_PILL_SOFT } from "./settings-topic";
+import { settingsFieldClass, useSettingsForm } from "./settings-ui";
 
 // HU-028b: piezas cliente de Ajustes → Google Calendar. Solo reciben lo de GoogleCalendarConnectionView
 // (sin tokens). Conectar usa el OAuth propio del calendario, no el login (D15).
@@ -19,7 +20,13 @@ import { useSettingsForm } from "./settings-ui";
 function SubmitButton({ label, variant, disabled }: { label: string; variant: "primary" | "secondary"; disabled?: boolean }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant={variant} loading={pending} disabled={disabled}>
+    <Button
+      type="submit"
+      variant={variant}
+      loading={pending}
+      disabled={disabled}
+      className={variant === "secondary" ? SETTINGS_PILL_SOFT : SETTINGS_PILL}
+    >
       {label}
     </Button>
   );
@@ -108,12 +115,12 @@ export function GoogleCalendarForm({ defaultId }: { defaultId: string }) {
           autoComplete="off"
           spellCheck={false}
           translate="no"
-          className="min-w-0 flex-1 basis-60"
+          className={cn(settingsFieldClass, "min-w-0 flex-1 basis-60")}
           aria-describedby={helpId}
           value={form.values.calendarId}
           onChange={(e) => form.set("calendarId", e.currentTarget.value)}
         />
-        <Button type="submit" variant="secondary" loading={form.pending}>
+        <Button type="submit" variant="secondary" className={SETTINGS_PILL_SOFT} loading={form.pending} disabled={!form.dirty}>
           {form.pending ? T.saving : T.save}
         </Button>
       </div>
@@ -150,7 +157,7 @@ export function GoogleDisconnectButton() {
   }
 
   return (
-    <Button type="button" variant="plain" loading={pending} onClick={handleClick}>
+    <Button type="button" variant="plain" className="rounded-full" loading={pending} onClick={handleClick}>
       {T.googleDisconnect}
     </Button>
   );

@@ -4,10 +4,11 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { SUPPORT_TEXT, TEAM_TEXT as T, type MembershipRole } from "@nutri-bot/core";
 import { useConfirm } from "@/components/confirm";
-import { GroupedList, GroupedListRow } from "@/components/grouped-list";
-import { Badge, Button, SectionLabel } from "@/components/ui";
+import { GroupedListRow } from "@/components/grouped-list";
+import { Badge, Button } from "@/components/ui";
 import { notify } from "@/lib/notify";
 import { removeTeamMemberAction } from "./team-actions";
+import { SettingsTopic, SettingsList } from "./settings-topic";
 
 /** Solo datos planos desde el server component (T9a): la fecha ya formateada en la zona de la profesional. */
 export type TeamMemberView = { userId: string; email: string; role: MembershipRole; sinceLabel: string; isSelf: boolean };
@@ -26,46 +27,46 @@ export function TeamSection({ members, supportGrants = [] }: { members: TeamMemb
 
   return (
     <div>
-      <SectionLabel>{T.sectionLabel}</SectionLabel>
-      <GroupedList footer={T.footer}>
-        {visible.map((member) => (
-          <GroupedListRow
-            key={member.userId}
-            label={<span className="block truncate" title={member.email} translate="no">{member.email}</span>}
-            description={T.since(member.sinceLabel)}
-            accessory={
-              <span className="flex items-center gap-2">
-                <Badge tone={member.role === "OWNER" ? "info" : "neutral"}>{T.roleLabel[member.role]}</Badge>
-                {member.isSelf ? (
-                  <Badge>{T.you}</Badge>
-                ) : (
-                  <RemoveMemberButton
-                    member={member}
-                    onRemoved={(id) => setRemoved((prev) => new Set(prev).add(id))}
-                    onRestored={(id) =>
-                      setRemoved((prev) => {
-                        const next = new Set(prev);
-                        next.delete(id);
-                        return next;
-                      })
-                    }
-                  />
-                )}
-              </span>
-            }
-          />
-        ))}
-      </GroupedList>
+      <SettingsTopic title={T.sectionLabel} description={T.footer}>
+        <SettingsList>
+          {visible.map((member) => (
+            <GroupedListRow
+              key={member.userId}
+              label={<span className="block truncate" title={member.email} translate="no">{member.email}</span>}
+              description={T.since(member.sinceLabel)}
+              accessory={
+                <span className="flex items-center gap-2">
+                  <Badge tone={member.role === "OWNER" ? "info" : "neutral"}>{T.roleLabel[member.role]}</Badge>
+                  {member.isSelf ? (
+                    <Badge>{T.you}</Badge>
+                  ) : (
+                    <RemoveMemberButton
+                      member={member}
+                      onRemoved={(id) => setRemoved((prev) => new Set(prev).add(id))}
+                      onRestored={(id) =>
+                        setRemoved((prev) => {
+                          const next = new Set(prev);
+                          next.delete(id);
+                          return next;
+                        })
+                      }
+                    />
+                  )}
+                </span>
+              }
+            />
+          ))}
+        </SettingsList>
+      </SettingsTopic>
       {/* 025d (C4): transparencia del acceso de soporte. Sin acciones: se crea y revoca por script. */}
       {supportGrants.length > 0 ? (
-        <div className="mt-6">
-          <SectionLabel>{SUPPORT_TEXT.teamTitle}</SectionLabel>
-          <GroupedList footer={SUPPORT_TEXT.teamFooter}>
+        <SettingsTopic title={SUPPORT_TEXT.teamTitle} description={SUPPORT_TEXT.teamFooter}>
+          <SettingsList>
             {supportGrants.map((grant, i) => (
               <GroupedListRow key={`${i}-${grant.label}`} label={grant.label} />
             ))}
-          </GroupedList>
-        </div>
+          </SettingsList>
+        </SettingsTopic>
       ) : null}
     </div>
   );

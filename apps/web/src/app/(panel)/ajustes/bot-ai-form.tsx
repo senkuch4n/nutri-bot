@@ -2,12 +2,12 @@
 
 import { useId } from "react";
 import { BOT_AI_INFO_MAX, SETTINGS_TEXT as T } from "@nutri-bot/core";
-import { GroupedList } from "@/components/grouped-list";
 import { Switch } from "@/components/primitives/switch";
 import { Alert, Textarea, cn } from "@/components/ui";
 import { DetailDisclosure } from "../pacientes/[id]/detail-disclosure";
 import { saveBotAiAction } from "./actions";
-import { GroupFooter, SwitchRow, useSettingsForm } from "./settings-ui";
+import { SettingsTopic } from "./settings-topic";
+import { SaveBar, settingsTextareaClass, useSettingsForm } from "./settings-ui";
 
 const numberFormat = new Intl.NumberFormat("es-AR");
 
@@ -36,38 +36,44 @@ export function BotAiForm({
   const countId = useId();
 
   return (
-    <form onSubmit={form.onSubmit} className="space-y-3">
+    <form onSubmit={form.onSubmit}>
       {!keyStatus.hasKey ? (
-        <Alert tone="info">
-          <p>{T.aiUnavailable}</p>
-          <DetailDisclosure label={T.technicalDetail}>
-            <p className="text-footnote text-muted-foreground">
-              <code translate="no">{T.aiKeyDetail(keyStatus.apiKeyEnvName)}</code>
-            </p>
-          </DetailDisclosure>
-        </Alert>
+        <div className="pb-4">
+          <Alert tone="info">
+            <p>{T.aiUnavailable}</p>
+            <DetailDisclosure label={T.technicalDetail}>
+              <p className="text-footnote text-muted-foreground">
+                <code translate="no">{T.aiKeyDetail(keyStatus.apiKeyEnvName)}</code>
+              </p>
+            </DetailDisclosure>
+          </Alert>
+        </div>
       ) : null}
-      <GroupedList
-        header={T.aiTitle}
-        footer="Un asistente responde dudas sobre servicios, precios, turnos y pagos con tus datos. No da indicaciones de salud ni de alimentación."
+      <SettingsTopic
+        title="Responder preguntas con IA"
+        descriptionId="bot-ai-activo-desc"
+        description={
+          <>
+            <p>
+              Un asistente responde dudas sobre servicios, precios, turnos y pagos con tus datos. No da indicaciones de salud ni de
+              alimentación.
+            </p>
+            <p className="mt-1">{enabled ? "Las pacientes ven la opción 5 en el menú del bot." : "La opción 5 no aparece en el menú."}</p>
+          </>
+        }
+        control={
+          <Switch
+            id="bot-ai-activo"
+            aria-label="Responder preguntas con IA"
+            aria-describedby="bot-ai-activo-desc"
+            checked={enabled}
+            onCheckedChange={(checked) => set("botAiEnabled", checked ? "1" : "0")}
+            disabled={!keyStatus.hasKey && !enabled}
+          />
+        }
       >
-        <SwitchRow
-          label="Responder preguntas con IA"
-          labelFor="bot-ai-activo"
-          descriptionId="bot-ai-activo-desc"
-          description={enabled ? "Las pacientes ven la opción 5 en el menú del bot." : "La opción 5 no aparece en el menú."}
-          control={
-            <Switch
-              id="bot-ai-activo"
-              checked={enabled}
-              onCheckedChange={(checked) => set("botAiEnabled", checked ? "1" : "0")}
-              disabled={!keyStatus.hasKey && !enabled}
-              aria-describedby="bot-ai-activo-desc"
-            />
-          }
-        />
-        <li className="relative px-4 py-3">
-          <label htmlFor={infoId} className="block text-callout text-foreground">
+        <div>
+          <label htmlFor={infoId} className="block text-callout font-medium text-foreground">
             Información para el asistente
           </label>
           <Textarea
@@ -75,7 +81,7 @@ export function BotAiForm({
             name="botAiInfo"
             rows={5}
             autoComplete="off"
-            className="mt-2"
+            className={cn(settingsTextareaClass, "mt-2")}
             aria-describedby={`${helpId} ${countId}`}
             aria-invalid={tooLong || undefined}
             placeholder="Ej.: Atiendo en Av. Siempre Viva 123, consultorio 4. Acepto efectivo, transferencia, débito y crédito en 1 cuota con 10% de recargo. Para cancelar, avisá con 24 h de anticipación."
@@ -94,10 +100,10 @@ export function BotAiForm({
               {numberFormat.format(length)} / {numberFormat.format(BOT_AI_INFO_MAX)}
             </p>
           </div>
-        </li>
-      </GroupedList>
+        </div>
+      </SettingsTopic>
       <input type="hidden" name="botAiEnabled" value={values.botAiEnabled} />
-      <GroupFooter dirty={form.dirty} pending={form.pending} error={form.error} />
+      <SaveBar dirty={form.dirty} pending={form.pending} error={form.error} />
     </form>
   );
 }

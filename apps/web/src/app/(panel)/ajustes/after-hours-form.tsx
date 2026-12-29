@@ -2,11 +2,11 @@
 
 import { useId } from "react";
 import { SETTINGS_TEXT as T } from "@nutri-bot/core";
-import { GroupedList } from "@/components/grouped-list";
 import { Switch } from "@/components/primitives/switch";
-import { Input } from "@/components/ui";
+import { Input, cn } from "@/components/ui";
 import { saveAfterHoursAction } from "./actions";
-import { GroupFooter, SwitchRow, useSettingsForm } from "./settings-ui";
+import { SettingsTopic } from "./settings-topic";
+import { SaveBar, settingsFieldClass, useSettingsForm } from "./settings-ui";
 
 /**
  * HU-011 (D1): horario de atención de la opción 0. Fuera de él, el bot toma la consulta y la resume al
@@ -30,24 +30,23 @@ export function AfterHoursForm({
 
   return (
     <form onSubmit={form.onSubmit}>
-      <GroupedList
-        header={T.afterHoursTitle}
-        footer={enabled ? T.afterHoursOn(values.attendFrom || "—") : T.afterHoursOff}
+      <SettingsTopic
+        title={T.afterHoursToggle}
+        description={enabled ? T.afterHoursOn(values.attendFrom || "—") : T.afterHoursOff}
+        descriptionId="after-hours-desc"
+        control={
+          <Switch
+            id="after-hours-activo"
+            aria-label={T.afterHoursToggle}
+            aria-describedby="after-hours-desc"
+            checked={enabled}
+            onCheckedChange={(checked) => set("afterHoursEnabled", checked ? "1" : "0")}
+          />
+        }
       >
-        <SwitchRow
-          label={T.afterHoursToggle}
-          labelFor="after-hours-activo"
-          control={
-            <Switch
-              id="after-hours-activo"
-              checked={enabled}
-              onCheckedChange={(checked) => set("afterHoursEnabled", checked ? "1" : "0")}
-            />
-          }
-        />
         {/* Los horarios siguen editables con el switch apagado, así no se pierden. */}
-        <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-          <label htmlFor={fromId} className="text-callout text-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <label htmlFor={fromId} className="text-callout text-muted-foreground">
             {T.attendFrom}
           </label>
           <Input
@@ -56,11 +55,11 @@ export function AfterHoursForm({
             name="attendFrom"
             required
             autoComplete="off"
-            className="w-32"
+            className={cn(settingsFieldClass, "w-40")}
             value={values.attendFrom}
             onChange={(e) => set("attendFrom", e.currentTarget.value)}
           />
-          <label htmlFor={toId} className="text-callout text-foreground">
+          <label htmlFor={toId} className="text-callout text-muted-foreground">
             {T.attendTo}
           </label>
           <Input
@@ -69,14 +68,14 @@ export function AfterHoursForm({
             name="attendTo"
             required
             autoComplete="off"
-            className="w-32"
+            className={cn(settingsFieldClass, "w-40")}
             value={values.attendTo}
             onChange={(e) => set("attendTo", e.currentTarget.value)}
           />
-        </li>
-      </GroupedList>
+        </div>
+      </SettingsTopic>
       <input type="hidden" name="afterHoursEnabled" value={values.afterHoursEnabled} />
-      <GroupFooter dirty={form.dirty} pending={form.pending} error={form.error} />
+      <SaveBar dirty={form.dirty} pending={form.pending} error={form.error} />
     </form>
   );
 }

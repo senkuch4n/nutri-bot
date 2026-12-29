@@ -11,24 +11,44 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
+import { ChevronDown } from "lucide-react";
 import { SETTINGS_TEXT as T } from "@nutri-bot/core";
-import { Button, FormError, cn } from "@/components/ui";
+import { Button, FormError, cn, filledInputClass } from "@/components/ui";
 import { useActionToast } from "@/lib/notify";
 import type { SettingsState } from "./actions";
 
 // HU-017b-4 (D19): piezas compartidas de Ajustes. Cada grupo es su propio <form>, guarda solo lo suyo y
 // avisa si quedó con cambios sin guardar; el índice marca la sección con un punto.
 
-export type SettingsSection = "general" | "whatsapp" | "google" | "mercadopago" | "suscripcion" | "pdf" | "equipo";
+export type SettingsSection = "general" | "whatsapp" | "google" | "mercadopago" | "suscripcion" | "apariencia" | "pdf" | "equipo";
+
+/** Campo de Ajustes: relleno y sin borde, como en el resto de los modales. */
+export const settingsFieldClass = cn(filledInputClass, "h-11 rounded-[1rem] bg-[#f1f0f3] px-4 text-callout");
+export const settingsTextareaClass = cn(settingsFieldClass, "h-auto py-3");
+
+/** `<select>` nativo de Ajustes, con la flecha separada del borde. */
+export function SettingsSelect({ className, ...props }: ComponentProps<"select">) {
+  return (
+    <span className="relative block w-full">
+      <select {...props} className={cn(settingsFieldClass, "w-full appearance-none truncate bg-none pr-11", className)} />
+      <ChevronDown
+        aria-hidden
+        strokeWidth={1.75}
+        className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+      />
+    </span>
+  );
+}
 
 type DirtyApi = { report: (key: string, section: SettingsSection, dirty: boolean) => void };
 
 const DirtyContext = createContext<DirtyApi | null>(null);
 const DirtySectionsContext = createContext<ReadonlySet<SettingsSection>>(new Set());
 
-/** Junta qué grupos tienen cambios sin guardar. Lo monta `AjustesTabs`. */
+/** Junta qué grupos tienen cambios sin guardar. Lo monta el modal, que pregunta antes de cerrar. */
 export function SettingsDirtyProvider({ children }: { children: ReactNode }) {
   const [dirtyKeys, setDirtyKeys] = useState<ReadonlyMap<string, SettingsSection>>(new Map());
   const report = useCallback((key: string, section: SettingsSection, dirty: boolean) => {
@@ -127,105 +147,19 @@ export function useSettingsForm<V extends Values>(
   return { values, set, dirty, pending, error: state.ok ? undefined : state.error, onSubmit };
 }
 
-/**
- * Fila de una lista agrupada con un control: etiqueta a la izquierda y el control a la derecha desde
- * 640 px; en el celular, uno abajo del otro. Mismo separador hairline que `GroupedListRow`.
- */
-export function SettingRow({
-  label,
-  htmlFor,
-  help,
-  helpId,
-  children,
-  stacked = false,
-}: {
-  label: ReactNode;
-  htmlFor?: string;
-  help?: ReactNode;
-  helpId?: string;
-  children: ReactNode;
-  /** El control ocupa todo el ancho, debajo de la etiqueta (textos largos). */
-  stacked?: boolean;
-}) {
+/** "Guardar" aparece recién cuando hay algo para guardar y queda a la vista aunque el formulario sea largo. */
+export function SaveBar({ dirty, pending, error }: { dirty: boolean; pending: boolean; error?: string }) {
+  if (!dirty && !pending && !error) return null;
   return (
-    <li className="relative px-4 py-3 after:absolute after:bottom-0 after:left-4 after:right-0 after:h-px after:bg-border last:after:hidden">
-      <div className={cn("flex flex-col gap-2", !stacked && "sm:flex-row sm:items-center sm:justify-between sm:gap-6")}>
-        {htmlFor ? (
-          <label htmlFor={htmlFor} className="shrink-0 text-callout text-foreground">
-            {label}
-          </label>
-        ) : (
-          <span className="shrink-0 text-callout text-foreground">{label}</span>
-        )}
-        <div className={cn("min-w-0", !stacked && "sm:w-80 sm:max-w-[60%]")}>{children}</div>
-      </div>
-      {help ? (
-        <div id={helpId} className="mt-1.5 text-footnote text-muted-foreground">
-          {help}
-        </div>
-      ) : null}
-    </li>
-  );
-}
-
-/** Fila con un switch a la derecha (también en el celular): etiqueta, descripción y control. */
-export function SwitchRow({
-  label,
-  description,
-  descriptionId,
-  control,
-  labelFor,
-}: {
-  label: string;
-  description?: ReactNode;
-  descriptionId?: string;
-  control: ReactNode;
-  labelFor: string;
-}) {
-  return (
-    <li className="relative flex min-h-11 items-center gap-4 px-4 py-3 after:absolute after:bottom-0 after:left-4 after:right-0 after:h-px after:bg-border last:after:hidden">
-      <div className="min-w-0 flex-1">
-        <label htmlFor={labelFor} className="block text-callout text-foreground">
-          {label}
-        </label>
-        {description ? (
-          <p id={descriptionId} className="mt-0.5 text-footnote text-muted-foreground">
-            {description}
-          </p>
-        ) : null}
-      </div>
-      <div className="shrink-0">{control}</div>
-    </li>
-  );
-}
-
-/** Pie del grupo: "Cambios sin guardar" (si corresponde), el error y "Guardar". */
-export function GroupFooter({
-  dirty,
-  pending,
-  error,
-  aside,
-}: {
-  dirty: boolean;
-  pending: boolean;
-  error?: string;
-  aside?: ReactNode;
-}) {
-  return (
-    <div className="mt-3 space-y-2 px-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 text-footnote text-muted-foreground">{aside}</div>
-        <div className="ml-auto flex items-center gap-3">
-          {dirty && !pending ? (
-            <span className="inline-flex items-center gap-1.5 text-footnote text-muted-foreground">
-              <span aria-hidden className="size-2 rounded-full bg-primary" />
-              {T.unsaved}
-            </span>
-          ) : null}
-          <Button type="submit" loading={pending}>
-            {pending ? T.saving : T.save}
-          </Button>
-        </div>
+    <div className="home-swap sticky bottom-0 z-10 mb-5 space-y-2 rounded-[1.5rem] bg-card p-2 pl-5 shadow-float">
+      <div className="flex items-center justify-between gap-3">
+        <span className="inline-flex items-center gap-2 text-callout text-muted-foreground">
+          <span aria-hidden className="size-2 rounded-full bg-[var(--brand)]" />
+          {T.unsaved}
+        </span>
+        <Button type="submit" loading={pending} disabled={!dirty} className="rounded-full px-5">
+          {pending ? T.saving : T.save}
+        </Button>
       </div>
       <FormError message={error} />
     </div>

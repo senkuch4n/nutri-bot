@@ -1,4 +1,4 @@
-import { CircleCheck, CircleSlash } from "lucide-react";
+import { CircleCheck, CircleSlash, MessageCircle, MessageCircleOff, Wallet } from "lucide-react";
 import {
   GOOGLE_CALENDAR_TEXT as G,
   MERCADOPAGO_TEXT as MP,
@@ -24,7 +24,7 @@ import {
   type TenantSubscriptionView,
 } from "@nutri-bot/db/domain";
 import { getGoogleCalendarConnectionView } from "@nutri-bot/db/domain/googleCalendar";
-import { GroupedList, GroupedListRow } from "@/components/grouped-list";
+import { GroupedListRow } from "@/components/grouped-list";
 import { Alert, ButtonLink } from "@/components/ui";
 import { getBotAiKeyStatus } from "@/lib/bot-ai";
 import { getTenantProfessional } from "@/lib/professional";
@@ -32,6 +32,7 @@ import { tenantProfessionalWhere } from "@/lib/tenant-professional";
 import { requirePageContext } from "@/lib/tenant-context";
 import { DetailDisclosure } from "../pacientes/[id]/detail-disclosure";
 import { AfterHoursForm } from "./after-hours-form";
+import { AppearanceSection } from "./appearance-section";
 import { AjustesTabs, type AjustesTabValue } from "./ajustes-tabs";
 import { BotAiForm } from "./bot-ai-form";
 import { BotToggle } from "./bot-toggle";
@@ -49,11 +50,10 @@ import {
   MercadoPagoDisconnectButton,
 } from "./mercadopago-section";
 import { PdfStyleForm } from "./pdf-style-form";
+import { SETTINGS_PILL, SETTINGS_PILL_SOFT, SettingsTopic, SettingsList, SettingsNotice } from "./settings-topic";
 import { SignatureForm } from "./signature-form";
 import { SignatureIdentityForm } from "./signature-identity-form";
 import { TeamSection } from "./team-section";
-
-export const dynamic = "force-dynamic";
 
 /** Ícono + texto: el estado no depende solo del color. */
 function StatusValue({ ok, children }: { ok: boolean; children: string }) {
@@ -94,7 +94,7 @@ function subscriptionSummary(view: TenantSubscriptionView): string {
   return SUBSCRIPTION_TEXT.summary[sub.status];
 }
 
-export default async function AjustesPage() {
+export default async function SettingsScreen() {
   const ctx = await requirePageContext();
   // HU-025 (7.2.1, D4): Equipo solo para la responsable; soporte (025d) nunca.
   const isOwner = ctx.access.kind === "member" && ctx.access.role === "OWNER";
@@ -122,12 +122,18 @@ export default async function AjustesPage() {
   const phoneDigits = pro.phoneJid?.split("@")[0] ?? "";
 
   const banner = botConnected ? null : (
-    <Alert tone="danger" title={T.botDisconnected}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p>{T.botDisconnectedHelp}</p>
-        <ButtonLink href="/ajustes/whatsapp">{T.connectWhatsapp}</ButtonLink>
-      </div>
-    </Alert>
+    <SettingsNotice
+      tone="danger"
+      icon={MessageCircleOff}
+      title={T.botDisconnected}
+      action={
+        <ButtonLink href="/ajustes/whatsapp" className="rounded-full">
+          {T.connectWhatsapp}
+        </ButtonLink>
+      }
+    >
+      {T.botDisconnectedHelp}
+    </SettingsNotice>
   );
 
   const general = (
@@ -143,14 +149,23 @@ export default async function AjustesPage() {
 
   const whatsapp = (
     <>
-      <GroupedList>
-        <GroupedListRow
-          label={T.connection}
-          href="/ajustes/whatsapp"
-          value={<StatusValue ok={botConnected}>{botConnected ? T.connected : T.disconnected}</StatusValue>}
-        />
-        <BotToggle paused={pro.botPaused} />
-      </GroupedList>
+      <SettingsTopic
+        icon={botConnected ? MessageCircle : MessageCircleOff}
+        tone={botConnected ? "brand" : "danger"}
+        cloud={botConnected}
+        title={botConnected ? T.botConnected : T.botDisconnected}
+        description={botConnected ? T.botConnectedHelp : T.botDisconnectedHelp}
+        control={
+          <ButtonLink
+            href="/ajustes/whatsapp"
+            variant={botConnected ? "secondary" : "primary"}
+            className={botConnected ? SETTINGS_PILL_SOFT : SETTINGS_PILL}
+          >
+            {botConnected ? T.viewConnection : T.connectWhatsapp}
+          </ButtonLink>
+        }
+      />
+      <BotToggle paused={pro.botPaused} />
       <AfterHoursForm
         defaults={{
           enabled: pro.afterHoursEnabled,
@@ -164,24 +179,26 @@ export default async function AjustesPage() {
 
   const google = (
     <>
-      <GoogleCalendarCallbackBanner />
-      {gc.syncError ? (
-        <Alert tone="danger">
-          <p>{T.googleSyncError}</p>
-          <DetailDisclosure label={T.technicalDetail}>
-            <p className="break-words text-footnote text-muted-foreground" translate="no">
-              {gc.syncError}
-            </p>
-          </DetailDisclosure>
-        </Alert>
-      ) : null}
-      {gc.status === "not_configured" ? (
-        <Alert tone="warning">
-          <p>{G.callback.not_configured}</p>
-        </Alert>
-      ) : null}
-      <div>
-        <GroupedList footer={T.googleHelp}>
+      <div className="space-y-3 pb-4 empty:hidden">
+        <GoogleCalendarCallbackBanner />
+        {gc.syncError ? (
+          <Alert tone="danger">
+            <p>{T.googleSyncError}</p>
+            <DetailDisclosure label={T.technicalDetail}>
+              <p className="break-words text-footnote text-muted-foreground" translate="no">
+                {gc.syncError}
+              </p>
+            </DetailDisclosure>
+          </Alert>
+        ) : null}
+        {gc.status === "not_configured" ? (
+          <Alert tone="warning">
+            <p>{G.callback.not_configured}</p>
+          </Alert>
+        ) : null}
+      </div>
+      <SettingsTopic title={T.googleTitle} description={T.googleHelp} cloud={googleConnected && !gc.syncError}>
+        <SettingsList>
           <GroupedListRow
             label="Estado"
             value={
@@ -204,10 +221,10 @@ export default async function AjustesPage() {
               value={usesMainCalendar ? T.googleMainCalendar : T.googleOtherCalendar}
             />
           ) : null}
-        </GroupedList>
+        </SettingsList>
         {/* HU-028b (D4b): solo el OWNER conecta, reconecta, desconecta y elige el calendario. */}
         {isOwner ? (
-          <div className="mt-3 flex flex-wrap items-center gap-3 px-4">
+          <div className="flex flex-wrap items-center gap-3">
             {googleConnected ? (
               <>
                 <GoogleCalendarConnectButton reconnect variant="secondary" />
@@ -218,14 +235,12 @@ export default async function AjustesPage() {
             )}
           </div>
         ) : null}
-      </div>
-      {googleConnected && isOwner ? (
-        <div className="px-4">
+        {googleConnected && isOwner ? (
           <DetailDisclosure label={T.googleAdvanced}>
             <GoogleCalendarForm defaultId={calendarId} />
           </DetailDisclosure>
-        </div>
-      ) : null}
+        ) : null}
+      </SettingsTopic>
     </>
   );
 
@@ -241,25 +256,31 @@ export default async function AjustesPage() {
     );
   const mercadopago = (
     <>
-      <MercadoPagoCallbackBanner />
-      {mp.status === "needs_reconnect" && mp.errorCode ? (
-        <Alert tone="danger">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p>{MP.errorAlert(MP.errorReasons[mp.errorCode])}</p>
-            {/* HU-028a (D4b): solo el OWNER conecta, reconecta o desconecta. */}
-            {isOwner ? <MercadoPagoConnectButton reconnect /> : null}
-          </div>
-        </Alert>
-      ) : null}
-      {mp.status === "not_configured" ? (
-        <Alert tone="warning">
-          <p>{MP.callback.not_configured}</p>
-        </Alert>
-      ) : null}
-      <div>
-        <GroupedList footer={mpHasAccount ? undefined : MP.help}>
+      <div className="space-y-3 pb-4 empty:hidden">
+        <MercadoPagoCallbackBanner />
+        {mp.status === "needs_reconnect" && mp.errorCode ? (
+          <Alert tone="danger">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p>{MP.errorAlert(MP.errorReasons[mp.errorCode])}</p>
+              {/* HU-028a (D4b): solo el OWNER conecta, reconecta o desconecta. */}
+              {isOwner ? <MercadoPagoConnectButton reconnect /> : null}
+            </div>
+          </Alert>
+        ) : null}
+        {mp.status === "not_configured" ? (
+          <Alert tone="warning">
+            <p>{MP.callback.not_configured}</p>
+          </Alert>
+        ) : null}
+      </div>
+      <SettingsTopic
+        title="Tu cuenta de Mercado Pago"
+        description={mpHasAccount ? undefined : MP.help}
+        cloud={mp.status === "connected"}
+      >
+        <SettingsList>
           <GroupedListRow
-            label={MP.account}
+            label="Estado"
             value={mpStatusValue}
             description={mpHasAccount && mp.liveMode === false ? MP.testAccount : undefined}
           />
@@ -282,9 +303,9 @@ export default async function AjustesPage() {
           {mpHasAccount && mp.connectedAt ? (
             <GroupedListRow label={MP.connectedAt} value={formatConnectedAt(mp.connectedAt, pro.timezone)} />
           ) : null}
-        </GroupedList>
+        </SettingsList>
         {isOwner ? (
-          <div className="mt-3 flex flex-wrap items-center gap-3 px-4">
+          <div className="flex flex-wrap items-center gap-3">
             {mp.status === "connected" ? (
               <>
                 <MercadoPagoConnectButton reconnect variant="secondary" />
@@ -297,19 +318,24 @@ export default async function AjustesPage() {
             )}
           </div>
         ) : null}
-      </div>
+      </SettingsTopic>
     </>
   );
 
   const mercadoPagoBanner = shouldWarnDepositWithoutMercadoPago(mp) ? (
-    <Alert tone="warning" title={MP.depositWarningTitle}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p>{MP.depositWarningBody}</p>
-        <ButtonLink href="/ajustes?tab=mercadopago" variant="secondary">
+    <SettingsNotice
+      tone="warning"
+      icon={Wallet}
+      title={MP.depositWarningTitle}
+      action={
+        // `replace`: es otra sección de este mismo modal, no un paso más para volver.
+        <ButtonLink href="/ajustes?tab=mercadopago" replace scroll={false} variant="secondary" className={SETTINGS_PILL_SOFT}>
           {MP.depositWarningAction}
         </ButtonLink>
-      </div>
-    </Alert>
+      }
+    >
+      {MP.depositWarningBody}
+    </SettingsNotice>
   ) : null;
 
   const pdf = (
@@ -318,28 +344,21 @@ export default async function AjustesPage() {
         defaults={{ title: pro.title ?? "", licenseNumber: pro.licenseNumber ?? "" }}
         description={PROFESSIONAL_TEXT.cardDescription}
       />
-      <section>
-        <h3 className="px-4 pb-1.5 text-subheadline font-medium text-muted-foreground">Firma</h3>
-        <div className="rounded-xl bg-card p-4 shadow-card more-contrast:border more-contrast:border-input">
-          <SignatureForm
-            hasSignature={pro.signatureMimeType !== null}
-            version={pro.updatedAt.getTime()}
-            lines={professionalSignatureLines({ title: pro.title, name: pro.name, licenseNumber: pro.licenseNumber })}
-            hiddenInSupport={isSupport}
-          />
-        </div>
-      </section>
-      <section>
-        <h3 className="px-4 pb-1.5 text-subheadline font-medium text-muted-foreground">{T.logoTitle}</h3>
-        <div className="rounded-xl bg-card p-4 shadow-card more-contrast:border more-contrast:border-input">
-          <LogoForm
-            hasLogo={Boolean(logo?.logoData)}
-            version={pro.updatedAt.getTime()}
-            unsupportedNotice={logo?.logoData ? professionalLogoNotice(pro.logoMimeType) : null}
-          />
-        </div>
-        <p className="px-4 pt-1.5 text-footnote text-muted-foreground">{PROFESSIONAL_TEXT.logoDescription}</p>
-      </section>
+      <SettingsTopic title="Firma">
+        <SignatureForm
+          hasSignature={pro.signatureMimeType !== null}
+          version={pro.updatedAt.getTime()}
+          lines={professionalSignatureLines({ title: pro.title, name: pro.name, licenseNumber: pro.licenseNumber })}
+          hiddenInSupport={isSupport}
+        />
+      </SettingsTopic>
+      <SettingsTopic title={T.logoTitle} description={PROFESSIONAL_TEXT.logoDescription}>
+        <LogoForm
+          hasLogo={Boolean(logo?.logoData)}
+          version={pro.updatedAt.getTime()}
+          unsupportedNotice={logo?.logoData ? professionalLogoNotice(pro.logoMimeType) : null}
+        />
+      </SettingsTopic>
       <PdfStyleForm defaults={{ pdfAccentColor: pro.pdfAccentColor ?? "", pdfFooterText: pro.pdfFooterText ?? "" }} />
     </>
   );
@@ -361,22 +380,23 @@ export default async function AjustesPage() {
   ) : undefined;
   // HU-029b (§B.6.3): visible para todos los miembros; la gestión vive en /ajustes/suscripcion.
   const suscripcion = (
-    <GroupedList>
-      <GroupedListRow label="Estado" value={subscriptionText} />
-      <li className="px-4 py-3">
-        <ButtonLink href="/ajustes/suscripcion" variant="secondary">
+    <SettingsTopic
+      title={`Tu ${SUBSCRIPTION_TEXT.tabLabel.toLowerCase()}`}
+      description={subscriptionText}
+      control={
+        <ButtonLink href="/ajustes/suscripcion" variant="secondary" className={SETTINGS_PILL_SOFT}>
           {SUBSCRIPTION_TEXT.openScreen}
         </ButtonLink>
-      </li>
-    </GroupedList>
+      }
+    />
   );
   // Lista literal: AJUSTES_TABS vive en un módulo "use client" y no se puede leer desde el servidor.
-  const tabs: AjustesTabValue[] = ["general", "whatsapp", "google", "mercadopago", "suscripcion", "pdf", ...(equipo ? (["equipo"] as const) : [])];
+  const tabs: AjustesTabValue[] = ["general", "whatsapp", "google", "mercadopago", "suscripcion", "apariencia", "pdf", ...(equipo ? (["equipo"] as const) : [])];
 
   return (
     <AjustesTabs
       tabs={tabs}
-      panels={{ general, whatsapp, google, mercadopago, suscripcion, pdf, ...(equipo ? { equipo } : {}) }}
+      panels={{ general, whatsapp, google, mercadopago, apariencia: <AppearanceSection />, suscripcion, pdf, ...(equipo ? { equipo } : {}) }}
       summaries={{
         whatsapp: botConnected ? T.connected : T.disconnected,
         google: googleConnected ? T.googleConnected : T.googleNotConnected,

@@ -2,10 +2,10 @@
 
 import { useId } from "react";
 import { SETTINGS_TEXT as T } from "@nutri-bot/core";
-import { GroupedList } from "@/components/grouped-list";
+import { SettingsTopic } from "./settings-topic";
 import { Input } from "@/components/ui";
 import { saveSignatureIdentityAction } from "./actions";
-import { GroupFooter, SettingRow, useSettingsForm } from "./settings-ui";
+import { SaveBar, settingsFieldClass, useSettingsForm } from "./settings-ui";
 
 export type SignatureIdentityDefaults = { title: string; licenseNumber: string };
 
@@ -24,10 +24,15 @@ export function SignatureIdentityForm({
 
   return (
     <form onSubmit={form.onSubmit} noValidate>
-      <GroupedList header={T.identityTitle} footer={description}>
-        <SettingRow label={T.titleLabel} htmlFor={titleId} help={T.titleHelp}>
+      <SettingsTopic
+        wide
+        title={T.titleLabel}
+        htmlFor={titleId}
+        description={T.titleHelp}
+        control={
           <Input
             id={titleId}
+            className={settingsFieldClass}
             name="title"
             maxLength={20}
             placeholder="Lic."
@@ -35,10 +40,17 @@ export function SignatureIdentityForm({
             value={values.title}
             onChange={(e) => set("title", e.currentTarget.value)}
           />
-        </SettingRow>
-        <SettingRow label={T.licenseLabel} htmlFor={licenseId}>
+        }
+      />
+      <SettingsTopic
+        wide
+        title={T.licenseLabel}
+        htmlFor={licenseId}
+        description={description}
+        control={
           <Input
             id={licenseId}
+            className={settingsFieldClass}
             name="licenseNumber"
             maxLength={40}
             placeholder="M.P. 852"
@@ -47,9 +59,9 @@ export function SignatureIdentityForm({
             value={values.licenseNumber}
             onChange={(e) => set("licenseNumber", e.currentTarget.value)}
           />
-        </SettingRow>
-      </GroupedList>
-      <GroupFooter dirty={form.dirty} pending={form.pending} error={form.error} />
+        }
+      />
+      <SaveBar dirty={form.dirty} pending={form.pending} error={form.error} />
     </form>
   );
 }

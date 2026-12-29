@@ -7,10 +7,7 @@ import { getTenantProfessional } from "@/lib/professional";
 import { requirePageContext } from "@/lib/tenant-context";
 import { connectWhatsAppAction, disconnectWhatsAppAction } from "./actions";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
-
-export default async function WhatsAppStatusPage() {
+export default async function WhatsAppStatusScreen() {
   const ctx = await requirePageContext();
   const canLink = ctx.access.kind === "member" && ctx.access.role === "OWNER";
   const [pro, status] = await Promise.all([
@@ -28,13 +25,13 @@ export default async function WhatsAppStatusPage() {
   const StatusIcon = connected ? CircleCheck : CircleSlash;
 
   return (
-    <div className="max-w-3xl">
+    <div className="mx-auto max-w-2xl">
       {active ? <AutoRefresh seconds={5} /> : null}
 
       <PageHeader title={T.linkTitle} description={T.linkDescription} back={{ href: "/ajustes?tab=whatsapp", label: T.back }} />
 
       <div className="space-y-6">
-        <div className="flex items-center gap-3 rounded-xl bg-card px-5 py-4 shadow-card more-contrast:border more-contrast:border-input">
+        <div className="flex items-center gap-3 border-t border-border pt-5">
           <StatusIcon
             className={connected ? "size-8 shrink-0 text-success" : "size-8 shrink-0 text-destructive"}
             strokeWidth={1.75}
@@ -52,7 +49,7 @@ export default async function WhatsAppStatusPage() {
 
         {canLink ? (
           <form action={active ? disconnectWhatsAppAction : connectWhatsAppAction}>
-            <Button type="submit" variant={active ? "secondary" : "primary"}>
+            <Button type="submit" className="rounded-full px-5" variant={active ? "secondary" : "primary"}>
               {active ? "Desvincular WhatsApp" : "Vincular WhatsApp"}
             </Button>
           </form>
@@ -61,14 +58,14 @@ export default async function WhatsAppStatusPage() {
         {connected ? (
           <div className="space-y-4">
             <p className="text-body">{T.linkDone}</p>
-            <ButtonLink href="/ajustes?tab=whatsapp" variant="secondary">
+            <ButtonLink href="/ajustes?tab=whatsapp" variant="secondary" className="rounded-full">
               {T.backToSettings}
             </ButtonLink>
           </div>
         ) : null}
 
         {qr ? (
-          <div className="flex flex-col gap-6 rounded-xl bg-card p-6 shadow-card more-contrast:border more-contrast:border-input md:flex-row md:items-start">
+          <div className="flex flex-col gap-6 border-t border-border pt-6 md:flex-row md:items-start">
             <ol className="flex-1 space-y-4">
               {T.linkSteps.map((step, i) => (
                 <li key={step} className="flex items-start gap-3">

@@ -19,7 +19,7 @@ vi.mock("@/components/ui", () => ({
   ButtonLink: () => null, PageHeader: () => null,
 }));
 
-import WhatsAppStatusPage from "./page";
+import WhatsAppStatusPage from "./whatsapp-screen";
 
 const owner = { userId: "u", tenantId: "tenant-b", agendaId: "agenda-b", professionalId: 7,
   access: { kind: "member", role: "OWNER" } };
